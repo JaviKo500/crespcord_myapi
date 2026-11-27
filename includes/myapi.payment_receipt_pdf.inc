@@ -383,7 +383,34 @@ function myapi_payment_receipt_pdf_logo_path($condominium) {
     return NULL;
   }
 
+  // A file can carry the right magic/MIME yet be a broken image (e.g. a
+  // truncated PNG with a CRC error); require that it actually loads, so a
+  // corrupt logo leaves a blank slot and never emits a warning.
+  if (!myapi_payment_receipt_pdf_image_loadable($path, $mime)) {
+    return NULL;
+  }
+
   return $path;
+}
+
+/**
+ * Whether GD can actually decode the image (no warning, returns bool).
+ */
+function myapi_payment_receipt_pdf_image_loadable($path, $mime) {
+  // A header-level sanity check first.
+  if (@getimagesize($path) === FALSE) {
+    return FALSE;
+  }
+  if (function_exists('imagecreatefrompng') && function_exists('imagecreatefromjpeg')) {
+    $image = ($mime === 'image/png') ? @imagecreatefrompng($path) : @imagecreatefromjpeg($path);
+    if ($image === FALSE) {
+      return FALSE;
+    }
+    imagedestroy($image);
+    return TRUE;
+  }
+  // No GD: header check is all we can do here; TCPDF re-checks on draw.
+  return TRUE;
 }
 
 /**
@@ -511,10 +538,14 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $logo_path = isset($condominium['logo_path']) ? $condominium['logo_path'] : NULL;
   if (myapi_payment_receipt_pdf_drawable_logo($logo_path)) {
     try {
-      $pdf->Image($logo_path, 12, 12, 46, 20, '', '', 'T', TRUE, 150, '', FALSE, FALSE, 0, FALSE, FALSE, FALSE);
+      // @ suppression: GD/TCPDF must not emit a warning for a broken image.
+      @$pdf->Image($logo_path, 12, 12, 46, 20, '', '', 'T', TRUE, 150, '', FALSE, FALSE, 0, FALSE, FALSE, FALSE);
     }
     catch (Exception $e) {
       // Corrupt/unreadable image: leave the slot blank, do not fail.
+    }
+    catch (Throwable $e) {
+      // PHP 8 TypeError from GD on a broken file: leave the slot blank.
     }
   }
 
@@ -668,7 +699,10 @@ function myapi_payment_receipt_pdf_drawable_logo($path) {
   if ($info === FALSE) {
     return FALSE;
   }
-  return isset($info['mime']) && in_array($info['mime'], ['image/png', 'image/jpeg'], TRUE);
+  if (!isset($info['mime']) || !in_array($info['mime'], ['image/png', 'image/jpeg'], TRUE)) {
+    return FALSE;
+  }
+  return myapi_payment_receipt_pdf_image_loadable($path, $info['mime']);
 }
 
 /**

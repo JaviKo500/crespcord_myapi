@@ -316,7 +316,7 @@ class PaymentReceiptPdfTest extends TestCase {
   public function testLogoPathReturnsLocalPathForPng(): void {
     $tmp = tempnam(sys_get_temp_dir(), 'myapi_logo') . '.png';
     // 1x1 transparent PNG.
-    file_put_contents($tmp, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+    file_put_contents($tmp, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC'));
     try {
       $id = $this->seedValidScenario([], [], [
         'field_logo' => [LANGUAGE_NONE => [['fid' => 77]]],
