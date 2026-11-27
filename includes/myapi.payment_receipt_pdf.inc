@@ -486,14 +486,29 @@ function myapi_payment_receipt_pdf_build(array $data) {
     define('PDF_FONT_NAME_MAIN', 'dejavusans');
   }
 
+  // TCPDF 6.11+ raises an E_USER_DEPRECATED "TCPDF is deprecated" from its
+  // constructor; the move to tc-lib-pdf is a known, documented risk (SPEC 139),
+  // not something to report on every receipt.
+  if (!defined('TCPDF_SILENCE_DEPRECATION')) {
+    define('TCPDF_SILENCE_DEPRECATION', TRUE);
+  }
+
   require_once myapi_payment_receipt_pdf_tcpdf_path();
 
   if (!class_exists('MyapiReceiptPdf', FALSE)) {
     // TCPDF prints "Powered by TCPDF" in Close() when $tcpdflink is true; the
-    // protected property has no setter in 6.x, so a subclass disables it. The
+    // protected property has no setter in 6.x and the parent constructor
+    // resets it to true, so the subclass clears it after construction. The
     // default header and footer are also switched off on the instance.
     class MyapiReceiptPdf extends TCPDF {
-      protected $tcpdflink = FALSE;
+
+      public function __construct(...$arguments) {
+        parent::__construct(...$arguments);
+        // Conditionally-declared class: PHPStan cannot resolve $this here.
+        // @phpstan-ignore-next-line class.notFound
+        $this->tcpdflink = FALSE;
+      }
+
     }
   }
 
@@ -631,7 +646,8 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $pdf->SetXY($x, $y);
   // Keep detail inside the page: cap its box height.
   $maxh = max(10.0, 280.0 - $y);
-  $pdf->MultiCell($w, 5, myapi_payment_receipt_pdf_esc($detail), 0, 'L', FALSE, 1, $x, $y, TRUE, 0, FALSE, TRUE, $maxh, 'T', FALSE);
+  // Plain-text cell (ishtml FALSE): the value goes raw, never HTML-escaped.
+  $pdf->MultiCell($w, 5, $detail, 0, 'L', FALSE, 1, $x, $y, TRUE, 0, FALSE, TRUE, $maxh, 'T', FALSE);
 
   return $pdf->Output('comprobante.pdf', 'S');
 }
@@ -706,14 +722,19 @@ function myapi_payment_receipt_pdf_drawable_logo($path) {
 }
 
 /**
- * K_PATH_CACHE: Drupal's temp directory; TCPDF appends its own slash handling.
+ * K_PATH_CACHE: Drupal's temp directory, always with a trailing slash.
+ *
+ * TCPDF builds temp file names as K_PATH_CACHE . '__tcpdf_...' (e.g. the
+ * alpha masks of a transparent PNG logo), so without the slash "/tmp" would
+ * become "/tmp__tcpdf_..." in the filesystem root. TCPDF only adds the slash
+ * itself when it defines the constant, not when we do.
  */
 function myapi_payment_receipt_pdf_temp_dir() {
   $dir = function_exists('file_directory_temp') ? file_directory_temp() : sys_get_temp_dir();
   if ($dir === NULL || $dir === '' || $dir === FALSE) {
     $dir = sys_get_temp_dir();
   }
-  return $dir;
+  return rtrim((string) $dir, '/') . '/';
 }
 
 /**
