@@ -3791,3 +3791,21 @@ if (!defined('MENU_DEFAULT_LOCAL_TASK')) {
 if (!defined('WATCHDOG_INFO')) {
   define('WATCHDOG_INFO', 6);
 }
+
+if (!function_exists('drupal_realpath')) {
+  /**
+   * SPEC 139: resolve a stream-wrapper URI to a local path. Faithful in the
+   * one way the caller checks afterwards: it returns what it was given, and
+   * the test points it at a real (or non-existent) file; is_file() then
+   * decides. FALSE for an empty URI, as Drupal answers.
+   */
+  function drupal_realpath($uri) {
+    if ($uri === NULL || $uri === '' || $uri === FALSE) {
+      return FALSE;
+    }
+    if (isset($GLOBALS['myapi_test_realpath_map'][(string) $uri])) {
+      return $GLOBALS['myapi_test_realpath_map'][(string) $uri];
+    }
+    return (string) $uri;
+  }
+}

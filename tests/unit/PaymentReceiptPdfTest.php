@@ -1,0 +1,332 @@
+<?php
+
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../includes/myapi.payment_receipt_pdf.inc';
+
+/**
+ * Unit tests for the payment receipt PDF (SPEC 139).
+ *
+ * myapi_payment_receipt_pdf_data() reads myapi_payment_receipts, the issuing
+ * 'condominio', the 'pagos' node and the billing snapshot; it returns a plain
+ * array and touches no TCPDF. These cases pin the data contract the drawing
+ * half consumes: which keys exist, that every text is a string and never
+ * NULL, empty -> '', the Spanish period, the 2-decimal amount, the barcode,
+ * the logo rules, and exactly which situations throw.
+ */
+class PaymentReceiptPdfTest extends TestCase {
+
+  /** A valid snapshot with all six keys. */
+  private static function snapshot(array $overrides = []): string {
+    return json_encode(array_merge([
+      'first_name'      => 'Ana',
+      'last_name'       => 'Muñoz Peñafiel',
+      'document_number' => '0102030405',
+      'email'           => 'ana@example.com',
+      'address'         => 'Calle 1 # 2-3',
+      'phone'           => '0999999999',
+    ], $overrides));
+  }
+
+  protected function setUp(): void {
+    $GLOBALS['myapi_test_realpath_map'] = [];
+    $GLOBALS['myapi_test_taxonomy_terms'] = [];
+    myapi_test_node_seed();
+    myapi_test_file_seed();
+    myapi_test_db_seed();
+  }
+
+  protected function tearDown(): void {
+    myapi_test_node_seed();
+    myapi_test_file_seed();
+    myapi_test_db_seed();
+    unset($GLOBALS['myapi_test_realpath_map'], $GLOBALS['myapi_test_taxonomy_terms']);
+  }
+
+  /**
+   * Seeds a complete, valid scenario and returns the receipt id.
+   */
+  private function seedValidScenario(array $receiptOverrides = [], array $paymentOverrides = [], array $condominiumOverrides = []): int {
+    $condominium = array_merge([
+      'nid'    => 42,
+      'type'   => 'condominio',
+      'title'  => 'Condominio Galicia',
+      'field_ruc'       => [LANGUAGE_NONE => [['value' => '0999999999001']]],
+      'field_telefono'  => [LANGUAGE_NONE => [['value' => '022345678']]],
+      'field_direccion' => [LANGUAGE_NONE => [['value' => 'Av. Siempre Viva 742']]],
+    ], $condominiumOverrides);
+
+    $payment = array_merge([
+      'nid'  => 500,
+      'type' => 'pagos',
+      'field_fecha_de_pago' => [LANGUAGE_NONE => [['value' => '2026-07-03T10:00:00']]],
+      'field_valor'         => [LANGUAGE_NONE => [['value' => '125.5']]],
+      'field_forma_de_pago' => [LANGUAGE_NONE => [['value' => 'transferencia']]],
+      'field_banco'         => [LANGUAGE_NONE => [['tid' => 5]]],
+      'field_referencia'    => [LANGUAGE_NONE => [['value' => 'REF-123']]],
+      'field_detalle'       => [LANGUAGE_NONE => [['value' => 'Pago Julio']]],
+    ], $paymentOverrides);
+
+    myapi_test_node_seed([
+      42  => $condominium,
+      500 => $payment,
+    ]);
+
+    $receipt = array_merge([
+      'id'               => 1,
+      'condominium_nid'  => 42,
+      'number'           => 277,
+      'version'          => 1,
+      'payment_nid'      => 500,
+      'billing_data_id'  => NULL,
+      'billing_snapshot' => self::snapshot(),
+      'security_code'    => 'K7M2AAAAAAAAAAAAAAAB',
+      'pdf_fid'          => NULL,
+      'status'           => 'pending',
+      'created'          => 1750000000,
+    ], $receiptOverrides);
+
+    myapi_test_db_seed(['myapi_payment_receipts' => [$receipt]]);
+
+    return (int) $receipt['id'];
+  }
+
+  // --- Receipt lookup ----------------------------------------------------
+
+  public function testUnknownReceiptIdThrowsInvalidArgument(): void {
+    myapi_test_db_seed(['myapi_payment_receipts' => []]);
+    $this->expectException(InvalidArgumentException::class);
+    myapi_payment_receipt_pdf_data(999);
+  }
+
+  // --- Shape -------------------------------------------------------------
+
+  public function testCompleteScenarioBuildsFullShape(): void {
+    $id = $this->seedValidScenario();
+    $data = myapi_payment_receipt_pdf_data($id);
+
+    $this->assertSame(277, $data['receipt']['number']);
+    $this->assertSame(1, $data['receipt']['version']);
+    $this->assertSame('K7M2AAAAAAAAAAAAAAAB', $data['receipt']['security_code']);
+    $this->assertSame('42-277', $data['receipt']['barcode']);
+
+    $this->assertSame('Condominio Galicia', $data['condominium']['name']);
+    $this->assertSame('0999999999001', $data['condominium']['ruc']);
+    $this->assertSame('022345678', $data['condominium']['phone']);
+    $this->assertSame('Av. Siempre Viva 742', $data['condominium']['address']);
+    $this->assertNull($data['condominium']['logo_path']);
+
+    $this->assertSame([
+      'first_name'      => 'Ana',
+      'last_name'       => 'Muñoz Peñafiel',
+      'document_number' => '0102030405',
+      'email'           => 'ana@example.com',
+      'address'         => 'Calle 1 # 2-3',
+      'phone'           => '0999999999',
+    ], $data['payer']);
+
+    $this->assertSame('2026-07-03', $data['payment']['date']);
+    $this->assertSame('Julio del 2026', $data['payment']['period']);
+    $this->assertSame('125.50', $data['payment']['amount']);
+    $this->assertSame('transferencia', $data['payment']['method']);
+    $this->assertSame('REF-123', $data['payment']['reference']);
+    $this->assertSame('Pago Julio', $data['payment']['detail']);
+  }
+
+  public function testBarcodeIsCondominiumNidDashNumber(): void {
+    $id = $this->seedValidScenario(['condominium_nid' => 42, 'number' => 277]);
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertSame('42-277', $data['receipt']['barcode']);
+  }
+
+  // --- Payment date / period --------------------------------------------
+
+  public function testPaymentDate20260703GivesJulioDel2026(): void {
+    $id = $this->seedValidScenario([], [
+      'field_fecha_de_pago' => [LANGUAGE_NONE => [['value' => '2026-07-03']]],
+    ]);
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertSame('2026-07-03', $data['payment']['date']);
+    $this->assertSame('Julio del 2026', $data['payment']['period']);
+  }
+
+  public function testNoPaymentDateGivesEmptyDateAndPeriod(): void {
+    // No field at all.
+    $id = $this->seedValidScenario([], ['field_fecha_de_pago' => []]);
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertSame('', $data['payment']['date']);
+    $this->assertSame('', $data['payment']['period']);
+  }
+
+  public function testEmptyPaymentDateStringGivesEmptyDateAndPeriod(): void {
+    $id = $this->seedValidScenario([], [
+      'field_fecha_de_pago' => [LANGUAGE_NONE => [['value' => '']]],
+    ]);
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertSame('', $data['payment']['date']);
+    $this->assertSame('', $data['payment']['period']);
+  }
+
+  public function testPaymentDateTakesFirstTenCharacters(): void {
+    $id = $this->seedValidScenario([], [
+      'field_fecha_de_pago' => [LANGUAGE_NONE => [['value' => '2026-07-03T23:59:59']]],
+    ]);
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertSame('2026-07-03', $data['payment']['date']);
+    $this->assertSame('Julio del 2026', $data['payment']['period']);
+  }
+
+  // --- Amount ------------------------------------------------------------
+
+  public function testFieldValor125Point5GivesAmount125Point50(): void {
+    $id = $this->seedValidScenario([], [
+      'field_valor' => [LANGUAGE_NONE => [['value' => '125.5']]],
+    ]);
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertSame('125.50', $data['payment']['amount']);
+  }
+
+  // --- Empty condominium fields -> '' never NULL -------------------------
+
+  public function testEmptyCondominiumFieldsAreEmptyStringNeverNull(): void {
+    $id = $this->seedValidScenario([], [], [
+      'field_ruc'       => [LANGUAGE_NONE => [['value' => '']]],
+      'field_telefono'  => [LANGUAGE_NONE => [['value' => NULL]]],
+      'field_direccion' => [LANGUAGE_NONE => []],
+      'title'           => '',
+    ]);
+    $data = myapi_payment_receipt_pdf_data($id);
+
+    $this->assertSame('', $data['condominium']['ruc']);
+    $this->assertSame('', $data['condominium']['phone']);
+    $this->assertSame('', $data['condominium']['address']);
+    $this->assertSame('', $data['condominium']['name']);
+
+    // And the key is always present as a string, never NULL.
+    $this->assertArrayHasKey('ruc', $data['condominium']);
+    $this->assertIsString($data['condominium']['ruc']);
+    $this->assertIsString($data['condominium']['phone']);
+    $this->assertIsString($data['condominium']['address']);
+  }
+
+  public function testCondominiumWithoutRucPhoneAddressKeysGivesEmptyStrings(): void {
+    // Keys entirely absent from the node.
+    $id = $this->seedValidScenario([], [], [
+      'field_ruc'       => NULL,
+      'field_telefono'  => NULL,
+      'field_direccion' => NULL,
+    ]);
+    // Remove keys entirely.
+    $nodes = $GLOBALS['myapi_test_nodes'];
+    unset($nodes[42]->field_ruc, $nodes[42]->field_telefono, $nodes[42]->field_direccion);
+    myapi_test_node_seed($nodes);
+
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertSame('', $data['condominium']['ruc']);
+    $this->assertSame('', $data['condominium']['phone']);
+    $this->assertSame('', $data['condominium']['address']);
+  }
+
+  // --- billing_snapshot --------------------------------------------------
+
+  public function testBillingSnapshotInvalidJsonThrowsRuntime(): void {
+    $id = $this->seedValidScenario(['billing_snapshot' => '{not json']);
+    $this->expectException(RuntimeException::class);
+    myapi_payment_receipt_pdf_data($id);
+  }
+
+  /** @dataProvider provideMissingSnapshotKey */
+  public function testBillingSnapshotMissingAnyOfSixKeysThrowsRuntime(string $key): void {
+    $full = json_decode(self::snapshot(), TRUE);
+    unset($full[$key]);
+    $id = $this->seedValidScenario(['billing_snapshot' => json_encode($full)]);
+    $this->expectException(RuntimeException::class);
+    myapi_payment_receipt_pdf_data($id);
+  }
+
+  public static function provideMissingSnapshotKey(): array {
+    return [
+      'first_name'      => ['first_name'],
+      'last_name'       => ['last_name'],
+      'document_number' => ['document_number'],
+      'email'           => ['email'],
+      'address'         => ['address'],
+      'phone'           => ['phone'],
+    ];
+  }
+
+  public function testBillingSnapshotKeysPresentButEmptyStringsAreOk(): void {
+    $id = $this->seedValidScenario(['billing_snapshot' => self::snapshot([
+      'address' => '', 'phone' => '', 'email' => '',
+    ])]);
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertSame('', $data['payer']['address']);
+    $this->assertSame('', $data['payer']['phone']);
+    $this->assertSame('', $data['payer']['email']);
+  }
+
+  // --- Missing nodes -----------------------------------------------------
+
+  public function testMissingPaymentNodeThrowsRuntime(): void {
+    $id = $this->seedValidScenario(['payment_nid' => 999]);
+    $this->expectException(RuntimeException::class);
+    myapi_payment_receipt_pdf_data($id);
+  }
+
+  public function testMissingCondominiumNodeThrowsRuntime(): void {
+    $id = $this->seedValidScenario(['condominium_nid' => 999]);
+    $this->expectException(RuntimeException::class);
+    myapi_payment_receipt_pdf_data($id);
+  }
+
+  // --- Logo --------------------------------------------------------------
+
+  public function testLogoPathNullWhenNoLogo(): void {
+    $id = $this->seedValidScenario(); // no field_logo
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertNull($data['condominium']['logo_path']);
+  }
+
+  public function testLogoPathNullWhenFileDoesNotExist(): void {
+    $id = $this->seedValidScenario([], [], [
+      'field_logo' => [LANGUAGE_NONE => [['fid' => 77]]],
+    ]);
+    myapi_test_file_seed([77 => ['fid' => 77, 'uri' => 'public://logo/does-not-exist.png']]);
+    $GLOBALS['myapi_test_realpath_map']['public://logo/does-not-exist.png'] = sys_get_temp_dir() . '/myapi-does-not-exist.png';
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertNull($data['condominium']['logo_path']);
+  }
+
+  public function testLogoPathNullWhenMimeNotPngOrJpeg(): void {
+    $tmp = tempnam(sys_get_temp_dir(), 'myapi_logo') . '.txt';
+    file_put_contents($tmp, 'this is not an image');
+    try {
+      $id = $this->seedValidScenario([], [], [
+        'field_logo' => [LANGUAGE_NONE => [['fid' => 77]]],
+      ]);
+      myapi_test_file_seed([77 => ['fid' => 77, 'uri' => $tmp]]);
+      $data = myapi_payment_receipt_pdf_data($id);
+      $this->assertNull($data['condominium']['logo_path']);
+    }
+    finally {
+      @unlink($tmp);
+    }
+  }
+
+  public function testLogoPathReturnsLocalPathForPng(): void {
+    $tmp = tempnam(sys_get_temp_dir(), 'myapi_logo') . '.png';
+    // 1x1 transparent PNG.
+    file_put_contents($tmp, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+    try {
+      $id = $this->seedValidScenario([], [], [
+        'field_logo' => [LANGUAGE_NONE => [['fid' => 77]]],
+      ]);
+      myapi_test_file_seed([77 => ['fid' => 77, 'uri' => $tmp]]);
+      $data = myapi_payment_receipt_pdf_data($id);
+      $this->assertSame($tmp, $data['condominium']['logo_path']);
+    }
+    finally {
+      @unlink($tmp);
+    }
+  }
+}
