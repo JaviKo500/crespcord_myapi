@@ -39,6 +39,12 @@ parameters:
         - myapi.module
         - myapi.install
 
+    # Vendored libraries shipped inside the module (e.g. TCPDF, SPEC 139) are
+    # not ours to keep clean; analyzing them only produces noise.
+    excludePaths:
+        analyseAndScan:
+            - lib
+
     # Drupal loads .inc/.module/.install as PHP; PHPStan has to be told.
     fileExtensions:
         - php
