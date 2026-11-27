@@ -1028,3 +1028,6 @@ class Database {
   public static function getConnection(...$arguments) {}
 
 }
+
+/** @see file_directory_temp() in Drupal 7. */
+function file_directory_temp(...$arguments) {}

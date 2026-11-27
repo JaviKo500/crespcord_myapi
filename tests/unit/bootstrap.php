@@ -3809,3 +3809,10 @@ if (!function_exists('drupal_realpath')) {
     return (string) $uri;
   }
 }
+
+if (!function_exists('file_directory_temp')) {
+  /** SPEC 139: local temp dir for TCPDF cache; faithful name only. */
+  function file_directory_temp() {
+    return sys_get_temp_dir();
+  }
+}

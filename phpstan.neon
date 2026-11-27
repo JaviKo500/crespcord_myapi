@@ -58,3 +58,4 @@ parameters:
     # exist, so that the ones it still cannot find are ours.
     scanFiles:
         - tests/stubs/drupal7.stub.php
+        - tests/stubs/tcpdf.stub.php

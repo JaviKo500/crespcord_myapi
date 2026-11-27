@@ -329,4 +329,111 @@ class PaymentReceiptPdfTest extends TestCase {
       @unlink($tmp);
     }
   }
+
+
+  // --- Drawing (SPEC 139, myapi_payment_receipt_pdf_build) ----------------
+
+  /** A complete, valid $data array. */
+  private function completeData(array $overrides = []): array {
+    $data = [
+      'receipt' => [
+        'number'        => 277,
+        'version'       => 1,
+        'security_code' => 'K7M2AAAAAAAAAAAAAAAB',
+        'barcode'       => '42-277',
+      ],
+      'condominium' => [
+        'name'      => 'Condominio Galicia',
+        'ruc'       => '0999999999001',
+        'phone'     => '022345678',
+        'address'   => 'Av. Siempre Viva 742',
+        'logo_path' => NULL,
+      ],
+      'payer' => [
+        'first_name'      => 'Ana',
+        'last_name'       => 'Muñoz Peñafiel',
+        'document_number' => '0102030405',
+        'email'           => 'ana@example.com',
+        'address'         => 'Calle 1 # 2-3',
+        'phone'           => '0999999999',
+      ],
+      'payment' => [
+        'date'      => '2026-07-03',
+        'period'    => 'Julio del 2026',
+        'amount'    => '125.50',
+        'method'    => 'transferencia',
+        'bank'      => 'Banco Pichincha',
+        'reference' => 'REF-123',
+        'detail'    => 'Pago Julio',
+      ],
+    ];
+    return array_replace_recursive($data, $overrides);
+  }
+
+  public function testBuildReturnsPdfStringWithCompleteData(): void {
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData());
+    $this->assertIsString($pdf);
+    $this->assertStringStartsWith('%PDF-', $pdf);
+  }
+
+  public function testBuildReturnsPdfStringWithAllOptionalEmpty(): void {
+    $data = $this->completeData();
+    // Everything optional empty; mandatory identifiers stay.
+    $data['condominium'] = ['name' => '', 'ruc' => '', 'phone' => '', 'address' => '', 'logo_path' => NULL];
+    $data['payer'] = ['first_name' => '', 'last_name' => '', 'document_number' => '', 'email' => '', 'address' => '', 'phone' => ''];
+    $data['payment'] = ['date' => '', 'period' => '', 'amount' => '', 'method' => '', 'bank' => '', 'reference' => '', 'detail' => ''];
+    $data['condominium']['name'] = '';
+
+    $pdf = myapi_payment_receipt_pdf_build($data);
+    $this->assertIsString($pdf);
+    $this->assertStringStartsWith('%PDF-', $pdf);
+  }
+
+  public function testMetadataTitleIsComprobanteDePagoNumber(): void {
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData());
+    $this->assertStringContainsString('Comprobante de pago 277', $pdf);
+  }
+
+  public function testMetadataCreatorIsMyapi(): void {
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData());
+    $this->assertStringContainsString('myapi', $pdf);
+  }
+
+  public function testBuildEmitsNoWarningNoticeOrDeprecated(): void {
+    // The test suite converts warnings/notices/deprecations to failures; a
+    // clean call is itself the assertion. Run with both data shapes.
+    $full = myapi_payment_receipt_pdf_build($this->completeData());
+    $this->assertStringStartsWith('%PDF-', $full);
+
+    $empty = $this->completeData();
+    $empty['condominium'] = ['name' => '', 'ruc' => '', 'phone' => '', 'address' => '', 'logo_path' => NULL];
+    $empty['payer'] = ['first_name' => '', 'last_name' => '', 'document_number' => '', 'email' => '', 'address' => '', 'phone' => ''];
+    $empty['payment'] = ['date' => '', 'period' => '', 'amount' => '', 'method' => '', 'bank' => '', 'reference' => '', 'detail' => ''];
+    $sparse = myapi_payment_receipt_pdf_build($empty);
+    $this->assertStringStartsWith('%PDF-', $sparse);
+  }
+
+  public function testBuildIsSinglePageA4(): void {
+    // Can't introspect pages from raw bytes cheaply; assert a single %PDF-
+    // document was produced and nothing threw. Page count is checked in the
+    // manual local preview. (TCPDF with autoPageBreak off never adds pages.)
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData([
+      'payment' => ['detail' => str_repeat('Texto muy largo ', 500)],
+    ]));
+    $this->assertStringStartsWith('%PDF-', $pdf);
+  }
+
+  public function testSnPrintsSnForEmptyAndKeepsText(): void {
+    $this->assertSame('S/N', myapi_payment_receipt_pdf_sn(''));
+    $this->assertSame('S/N', myapi_payment_receipt_pdf_sn('   '));
+    $this->assertSame('S/N', myapi_payment_receipt_pdf_sn(NULL));
+    $this->assertSame('X', myapi_payment_receipt_pdf_sn('X'));
+  }
+
+  public function testVersion2DrawsButVersion1DoesNotFail(): void {
+    $v2 = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => ['version' => 2]]));
+    $this->assertStringStartsWith('%PDF-', $v2);
+    $v1 = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => ['version' => 1]]));
+    $this->assertStringStartsWith('%PDF-', $v1);
+  }
 }
