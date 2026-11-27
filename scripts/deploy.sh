@@ -16,6 +16,8 @@ scp -i "$KEY" "$SRC/myapi.install" "${SERVER}:${TMP}/"
 scp -i "$KEY" "$SRC/myapi.module"  "${SERVER}:${TMP}/"
 scp -i "$KEY" -r "$SRC/includes"   "${SERVER}:${TMP}/"
 scp -i "$KEY" -r "$SRC/resources"  "${SERVER}:${TMP}/"
+# Vendored libraries shipped inside the module (TCPDF, SPEC 139).
+scp -i "$KEY" -r "$SRC/lib"        "${SERVER}:${TMP}/"
 # Assets of the back-office reservation calendar (SPEC 47). They are loaded
 # with drupal_add_css()/drupal_add_js() and not declared in myapi.info, so
 # nothing fails at cache clear when they are missing: the page just renders
@@ -35,6 +37,7 @@ ssh -i "$KEY" "$SERVER" "
   sudo cp $TMP/myapi.module  $DEST/
   sudo cp -r $TMP/includes   $DEST/
   sudo cp -r $TMP/resources  $DEST/
+  sudo cp -r $TMP/lib        $DEST/
   sudo cp -r $TMP/css        $DEST/
   sudo cp -r $TMP/js         $DEST/
   sudo cp -r $TMP/assets     $DEST/
@@ -43,6 +46,7 @@ ssh -i "$KEY" "$SERVER" "
   # www-data then cannot load MyapiHtmlMailSystem, and the mailsystem module
   # wipes every myapi_* key from mail_system and resets default-system to
   # DefaultMailSystem (no sendmail on the server: every mail fails).
+  # This walks the whole tree, so it covers lib/ (vendored TCPDF, SPEC 139).
   sudo find $DEST -type d -exec chmod 755 {} +
   sudo find $DEST -type f -exec chmod 644 {} +
   rm -rf $TMP
