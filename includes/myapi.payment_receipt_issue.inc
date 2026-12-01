@@ -321,6 +321,23 @@ function myapi_payment_receipt_queue_worker($item) {
   }
   catch (Throwable $e) {
     myapi_payment_receipt_issue_fail($receipt_id, $item, $attempts + 1, $e);
+    return;
+  }
+
+  $receipt->pdf_fid = (int) $file->fid;
+  $receipt->status = MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED;
+
+  // The PDF is stored: from here on the row never goes back to 'failed'. The
+  // mail and the push have their own queues and retries, and a failure to
+  // enqueue them is logged, not retried.
+  try {
+    myapi_payment_receipt_issue_enqueue_mail($receipt);
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Payment receipt @id: the mail could not be enqueued: @message', [
+      '@id'      => $receipt_id,
+      '@message' => $e->getMessage(),
+    ], WATCHDOG_ERROR);
   }
 }
 
@@ -436,4 +453,121 @@ function myapi_payment_receipt_issue_store_pdf($receipt, $pdf) {
   file_usage_add($file, 'myapi', 'node', (int) $receipt->payment_nid);
 
   return $file;
+}
+
+/**
+ * Mail key of the payment receipt, handled by myapi_mail() in myapi.module.
+ */
+define('MYAPI_PAYMENT_RECEIPT_MAIL_KEY', 'payment_receipt');
+
+/**
+ * Enqueues the receipt mail to the payer (SPEC 140).
+ *
+ * Only the payer gets it: the PDF carries their document number, phone and
+ * address. The address is the snapshot's e-mail, or the payer account's when
+ * the snapshot has none; myapi_mail_queue_enqueue() skips an empty or invalid
+ * one with a warning, and the receipt stays 'generated' anyway.
+ *
+ * @param object $receipt
+ *   The receipt row, already 'generated' with its pdf_fid.
+ *
+ * @return bool
+ *   TRUE when the mail was enqueued.
+ *
+ * @throws RuntimeException
+ *   When the payment no longer exists.
+ */
+function myapi_payment_receipt_issue_enqueue_mail($receipt) {
+  module_load_include('inc', 'myapi', 'includes/myapi.mail_queue');
+
+  $payment = node_load((int) $receipt->payment_nid);
+  if (!$payment) {
+    throw new RuntimeException('Payment ' . (int) $receipt->payment_nid . ' does not exist.');
+  }
+
+  $unit_nid = myapi_payment_receipt_issue_unit_nid($payment);
+  $account = user_load(myapi_payment_receipt_issue_payer_uid($payment, (int) $unit_nid));
+
+  $snapshot = json_decode((string) $receipt->billing_snapshot, TRUE);
+  $snapshot = is_array($snapshot) ? $snapshot : [];
+
+  $to = !empty($snapshot['email']) ? (string) $snapshot['email'] : '';
+  if ($to === '' && $account && !empty($account->mail)) {
+    $to = (string) $account->mail;
+  }
+
+  return myapi_mail_queue_enqueue(
+    MYAPI_PAYMENT_RECEIPT_MAIL_KEY,
+    $to,
+    myapi_payment_receipt_issue_mail_params($receipt, $payment, $snapshot, myapi_payment_receipt_issue_mail_lang($account))
+  );
+}
+
+/**
+ * Language of the receipt mail: 'en' when the payer's account says so, 'es'
+ * otherwise, including an empty language (the site default).
+ *
+ * @param object|false $account
+ *   The payer account.
+ *
+ * @return string
+ *   'es' or 'en'.
+ */
+function myapi_payment_receipt_issue_mail_lang($account) {
+  return $account && isset($account->language) && $account->language === 'en' ? 'en' : 'es';
+}
+
+/**
+ * Builds the params of the receipt mail, resolved and escaped now.
+ *
+ * The mail queue drains on cron: everything the formatter prints is frozen
+ * here, as with every other mail of the module. The PDF itself is NOT in the
+ * params, only its fid: the formatter reads the stored file at send time, so
+ * the queue table never holds serialized blobs.
+ *
+ * @param object $receipt
+ *   The receipt row.
+ * @param object $payment
+ *   The 'pagos' node.
+ * @param array $snapshot
+ *   The decoded billing snapshot.
+ * @param string $lang
+ *   'es' or 'en'.
+ *
+ * @return array
+ */
+function myapi_payment_receipt_issue_mail_params($receipt, $payment, array $snapshot, $lang) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_pdf');
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
+
+  $number = sprintf('%06d', (int) $receipt->number);
+  $condominium = node_load((int) $receipt->condominium_nid);
+  $payer_name = trim((isset($snapshot['first_name']) ? $snapshot['first_name'] : '') . ' ' . (isset($snapshot['last_name']) ? $snapshot['last_name'] : ''));
+
+  return [
+    'lang'        => $lang,
+    'receipt_fid' => (int) $receipt->pdf_fid,
+    'filename'    => ($lang === 'en' ? 'receipt-' : 'comprobante-') . $number . '.pdf',
+    'number'      => $number,
+    'code'        => myapi_payment_receipt_issue_code($receipt),
+    'reference'   => check_plain((string) myapi_payment_field_value($payment, 'field_referencia')),
+    'amount'      => myapi_payment_receipt_pdf_amount(myapi_payment_field_value($payment, 'field_valor')),
+    'date'        => myapi_payment_receipt_pdf_date_numeric(myapi_payment_receipt_pdf_date(myapi_payment_field_value($payment, 'field_fecha_de_pago'))),
+    'condominium' => $condominium && isset($condominium->title) ? check_plain((string) $condominium->title) : '',
+    'payer_name'  => check_plain($payer_name),
+  ];
+}
+
+/**
+ * The code shown to people: {condominium_nid}-{number}, the same value the
+ * PDF prints under its barcode. Never the security code, which is the QR's
+ * secret and would be visible on a lock screen.
+ *
+ * @param object $receipt
+ *   The receipt row.
+ *
+ * @return string
+ */
+function myapi_payment_receipt_issue_code($receipt) {
+  return (int) $receipt->condominium_nid . '-' . (int) $receipt->number;
 }

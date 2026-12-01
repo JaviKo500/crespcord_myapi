@@ -694,6 +694,111 @@ function myapi_mail_payment_admin_html($params) {
 }
 
 /* ---------------------------------------------------------------------------
+ * Payment receipt email (SPEC 140).
+ *
+ * One key, 'payment_receipt', enqueued by
+ * myapi_payment_receipt_issue_enqueue_mail() once the receipt PDF is stored.
+ * Unlike every other mail of the module it is translated: the texts come from
+ * the myapi_t() catalogue in $params['lang'] ('es' or 'en'), the payer's
+ * users.language.
+ *
+ * Every printed value arrives ALREADY RESOLVED AND ESCAPED. The PDF does not:
+ * only its fid travels in the queue, and the file is read here, at send time.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * Formats the payment receipt email and attaches the PDF.
+ *
+ * The attachment goes in $message['params']['attachments'], which is where
+ * the smtp module reads it ('filecontent', 'filename', 'filemime').
+ * MyapiHtmlMailSystem hands the whole message to the site's default mail
+ * system, params included.
+ *
+ * When the stored file no longer exists the mail is not sent
+ * ($message['send'] = FALSE) and an error is logged.
+ *
+ * @param array $message  Mail message array, altered by reference.
+ * @param array $params   'lang', 'receipt_fid', 'filename', 'number', 'code',
+ *                        'reference', 'amount', 'date', 'condominium' and
+ *                        'payer_name', already escaped.
+ */
+function myapi_mail_format_payment_receipt(&$message, $params) {
+  $lang = isset($params['lang']) && $params['lang'] === 'en' ? 'en' : 'es';
+
+  $pdf = myapi_mail_payment_receipt_pdf(isset($params['receipt_fid']) ? $params['receipt_fid'] : 0);
+  if ($pdf === NULL) {
+    watchdog('myapi', 'Payment receipt mail @number not sent: the PDF file @fid no longer exists.', [
+      '@number' => isset($params['number']) ? $params['number'] : '',
+      '@fid'    => isset($params['receipt_fid']) ? (int) $params['receipt_fid'] : 0,
+    ], WATCHDOG_ERROR);
+    $message['send'] = FALSE;
+    return;
+  }
+
+  $message['subject'] = myapi_t('payment_receipt_mail_subject', ['@number' => $params['number']], $lang);
+  $message['body'][] = myapi_mail_payment_receipt_html($params, $lang);
+  $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
+
+  $message['params']['attachments'][] = [
+    'filecontent' => $pdf,
+    'filename'    => $params['filename'],
+    'filemime'    => 'application/pdf',
+  ];
+}
+
+/**
+ * Reads the stored receipt PDF by fid, or NULL when it is gone.
+ *
+ * @param int $fid  The file id of the receipt PDF.
+ *
+ * @return string|NULL  The PDF bytes.
+ */
+function myapi_mail_payment_receipt_pdf($fid) {
+  $file = (int) $fid > 0 ? file_load((int) $fid) : FALSE;
+  if (!$file || empty($file->uri)) {
+    return NULL;
+  }
+
+  $path = drupal_realpath($file->uri);
+  if (!$path || !is_file($path) || !is_readable($path)) {
+    return NULL;
+  }
+
+  $bytes = file_get_contents($path);
+
+  return $bytes === FALSE || $bytes === '' ? NULL : $bytes;
+}
+
+/**
+ * Builds the HTML body of the receipt email, in the shared shell.
+ *
+ * @param array  $params  Already-escaped values (see the formatter).
+ * @param string $lang    'es' or 'en'.
+ *
+ * @return string  Full HTML document.
+ */
+function myapi_mail_payment_receipt_html($params, $lang) {
+  $lines = [
+    check_plain(myapi_t('payment_receipt_mail_label_reference', [], $lang)) => $params['reference'],
+    check_plain(myapi_t('payment_receipt_mail_label_amount', [], $lang))    => '$' . $params['amount'],
+    check_plain(myapi_t('payment_receipt_mail_label_date', [], $lang))      => $params['date'],
+    check_plain(myapi_t('payment_receipt_mail_label_code', [], $lang))      => $params['code'],
+  ];
+
+  return myapi_mail_reservation_html(
+    check_plain(myapi_t('payment_receipt_mail_subject', ['@number' => $params['number']], $lang)),
+    check_plain(myapi_t('payment_receipt_mail_heading', [], $lang)),
+    // The two values are already escaped; the sentence around them is ours.
+    myapi_t('payment_receipt_mail_intro', [
+      '@name'        => $params['payer_name'],
+      '@condominium' => $params['condominium'],
+    ], $lang),
+    $lines,
+    check_plain(myapi_t('payment_receipt_mail_footer', [], $lang))
+  );
+}
+
+/* ---------------------------------------------------------------------------
  * Service request emails (SPEC 109).
  *
  * Two keys, fired together by myapi_service_request_notify_created() from

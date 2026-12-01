@@ -844,6 +844,9 @@ function myapi_html_mail_keys() {
     // key — the provider who performed the act is not told what they did, and
     // the back office is out of this spec's audience.
     'myapi_service_request_rejected_resident',
+    // SPEC 140. The payment receipt sent to the payer when its PDF is ready,
+    // with the PDF attached.
+    'myapi_payment_receipt',
   ];
 }
 
@@ -5748,4 +5751,19 @@ function myapi_update_7052() {
       ],
     ]);
   }
+}
+
+/**
+ * SPEC 140: maps the payment receipt mail key to MyapiHtmlMailSystem.
+ *
+ * myapi_mail_system_register() runs on install, so a fresh site already gets
+ * the mapping; this update applies it where the module is already installed.
+ * Without it the receipt mail would fall back to the site default and its HTML
+ * body would not arrive as authored — the same reason as myapi_update_7024().
+ *
+ * It walks myapi_html_mail_keys(), so it re-registers the previous keys too.
+ * That is a no-op: they already point at the same class.
+ */
+function myapi_update_7053() {
+  myapi_mail_system_register();
 }

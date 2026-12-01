@@ -361,17 +361,9 @@ class I18nTest extends TestCase {
   const UNREACHED_KEYS = [
     'user_not_found',
     'missing_token',
-    // SPEC 140, TEMPORARY: the receipt texts enter the catalogue in step 3 and
-    // are used by the mail (step 6) and the push (step 7). Each step removes
-    // its keys from here as it starts using them; none may survive the spec.
-    'payment_receipt_mail_subject',
-    'payment_receipt_mail_heading',
-    'payment_receipt_mail_intro',
-    'payment_receipt_mail_footer',
-    'payment_receipt_mail_label_reference',
-    'payment_receipt_mail_label_amount',
-    'payment_receipt_mail_label_date',
-    'payment_receipt_mail_label_code',
+    // SPEC 140, TEMPORARY: the push texts enter the catalogue in step 3 and
+    // are used by step 7, which removes them from here. None may survive the
+    // spec.
     'payment_receipt_push_title',
     'payment_receipt_push_body',
   ];

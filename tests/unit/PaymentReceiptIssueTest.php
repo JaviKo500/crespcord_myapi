@@ -6,6 +6,9 @@ require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
 require_once __DIR__ . '/../../includes/myapi.onesignal.inc';
 require_once __DIR__ . '/../../includes/myapi.notification.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_issue.inc';
+require_once __DIR__ . '/../../includes/myapi.mail_queue.inc';
+require_once __DIR__ . '/../../includes/myapi.mail.inc';
+require_once __DIR__ . '/../../includes/myapi.i18n.inc';
 
 /**
  * Unit tests for the payment receipt emission (SPEC 140).
@@ -26,6 +29,10 @@ require_once __DIR__ . '/../../includes/myapi.payment_receipt_issue.inc';
  * PaymentReceiptPdfTest does), stores a permanent private managed file of the
  * payment and moves the row to 'generated', or to 'failed' with a bounded
  * retry.
+ *
+ * The mail is the fifth: once the PDF is stored the worker enqueues one mail
+ * to the payer, in the payer's language, and the formatter attaches the PDF
+ * read by fid at send time.
  */
 class PaymentReceiptIssueTest extends TestCase {
 
@@ -472,7 +479,7 @@ class PaymentReceiptIssueTest extends TestCase {
         'version'          => 1,
         'payment_nid'      => self::PAYMENT,
         'billing_data_id'  => NULL,
-        'billing_snapshot' => json_encode(array_fill_keys(self::SNAPSHOT_KEYS, 'x')),
+        'billing_snapshot' => json_encode(['email' => 'billing@example.com'] + array_fill_keys(self::SNAPSHOT_KEYS, 'x')),
         'security_code'    => 'K7M2AAAAAAAAAAAAAAAB',
         'pdf_fid'          => NULL,
         'status'           => 'pending',
@@ -508,6 +515,7 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame([['op' => 'add', 'fid' => 1, 'module' => 'myapi', 'type' => 'node', 'id' => self::PAYMENT]], $GLOBALS['myapi_test_file_usage']);
 
     $this->assertSame([], $this->requeued());
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'one mail, to the payer');
     $this->assertSame([], $GLOBALS['myapi_test_watchdog']);
   }
 
@@ -546,6 +554,7 @@ class PaymentReceiptIssueTest extends TestCase {
       ['receipt_id' => self::RECEIPT, 'attempts' => 1],
       ['receipt_id' => self::RECEIPT, 'attempts' => 2],
     ], $this->requeued(), 'the third failure adds nothing');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'no mail for a failed receipt');
     $last = end($GLOBALS['myapi_test_watchdog']);
     $this->assertSame(WATCHDOG_ERROR, $last['severity']);
     $this->assertStringContainsString('giving up', $last['text']);
@@ -589,6 +598,176 @@ class PaymentReceiptIssueTest extends TestCase {
 
     $this->assertSame(77, $this->receipt()['pdf_fid']);
     $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The mail.
+   * ---------------------------------------------------------------------- */
+
+  private function mailItems() {
+    return array_column(myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'data');
+  }
+
+  private function runWorkerWithPayer(array $account, array $receipt = []) {
+    $GLOBALS['myapi_test_users'] = [15 => $account + ['uid' => 15, 'mail' => 'ana@example.com', 'status' => 1]];
+    $this->seedPendingReceipt($receipt);
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $items = $this->mailItems();
+    $this->assertCount(1, $items);
+
+    return $items[0];
+  }
+
+  public function testTheMailItemCarriesTheDocumentedParams() {
+    $item = $this->runWorkerWithPayer([]);
+
+    $this->assertSame('payment_receipt', $item['key']);
+    $this->assertSame('billing@example.com', $item['to'], 'the snapshot e-mail wins');
+    $this->assertSame(0, $item['attempts']);
+    $this->assertSame([
+      'lang'        => 'es',
+      'receipt_fid' => 1,
+      'filename'    => 'comprobante-000277.pdf',
+      'number'      => '000277',
+      'code'        => '42-277',
+      'reference'   => '000123',
+      'amount'      => '125.50',
+      'date'        => '03/07/2026',
+      'condominium' => 'Condominio Galicia',
+      'payer_name'  => 'x x',
+    ], $item['params']);
+    $this->assertStringNotContainsString('K7M2AAAAAAAAAAAAAAAB', serialize($item), 'the security code never travels');
+  }
+
+  public function testTheMailFallsBackToTheAccountAddress() {
+    $snapshot = json_encode(['email' => ''] + array_fill_keys(self::SNAPSHOT_KEYS, 'x'));
+
+    $item = $this->runWorkerWithPayer([], ['billing_snapshot' => $snapshot]);
+
+    $this->assertSame('ana@example.com', $item['to']);
+  }
+
+  public function testTheMailIsEnglishWhenTheAccountLanguageIsEnglish() {
+    $item = $this->runWorkerWithPayer(['language' => 'en']);
+
+    $this->assertSame('en', $item['params']['lang']);
+    $this->assertSame('receipt-000277.pdf', $item['params']['filename']);
+  }
+
+  public function testTheMailIsSpanishForSpanishOrAnEmptyLanguage() {
+    $this->assertSame('es', $this->runWorkerWithPayer(['language' => 'es'])['params']['lang']);
+
+    myapi_test_queue_reset();
+    $this->assertSame('es', $this->runWorkerWithPayer(['language' => ''])['params']['lang']);
+  }
+
+  public function testWithAnAdministratorAuthorTheMailGoesToTheLowestOccupantOnly() {
+    $GLOBALS['myapi_test_users'] = [
+      1  => ['uid' => 1, 'mail' => 'admin@example.com', 'status' => 1, 'roles' => [3 => 'administrator']],
+      15 => ['uid' => 15, 'mail' => 'ana@example.com', 'status' => 1, 'language' => 'en'],
+      22 => ['uid' => 22, 'mail' => 'luis@example.com', 'status' => 1, 'language' => 'es'],
+    ];
+    $this->seedPendingReceipt(['billing_snapshot' => json_encode(['email' => ''] + array_fill_keys(self::SNAPSHOT_KEYS, 'x'))]);
+    $GLOBALS['myapi_test_nodes'][self::PAYMENT]->uid = 1;
+    $GLOBALS['myapi_test_db']['field_data_field_ocupante'] = [
+      ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_ocupante_target_id' => '22'],
+      ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_ocupante_target_id' => '15'],
+    ];
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $items = $this->mailItems();
+    $this->assertCount(1, $items);
+    $this->assertSame('ana@example.com', $items[0]['to']);
+    $this->assertSame('en', $items[0]['params']['lang']);
+  }
+
+  /**
+   * A stored PDF the formatter can read, as fid 5531.
+   */
+  private function storedPdf() {
+    $path = tempnam(sys_get_temp_dir(), 'myapi-receipt-');
+    file_put_contents($path, "%PDF-1.7 test");
+    $GLOBALS['myapi_test_files'][5531] = (object) ['fid' => 5531, 'uri' => 'private://payment_receipts/42/2026/07/receipt-000277-v1.pdf'];
+    $GLOBALS['myapi_test_realpath_map']['private://payment_receipts/42/2026/07/receipt-000277-v1.pdf'] = $path;
+
+    return $path;
+  }
+
+  private function mailParams($lang) {
+    return [
+      'lang'        => $lang,
+      'receipt_fid' => 5531,
+      'filename'    => $lang === 'en' ? 'receipt-000277.pdf' : 'comprobante-000277.pdf',
+      'number'      => '000277',
+      'code'        => '42-277',
+      'reference'   => '000123',
+      'amount'      => '125.50',
+      'date'        => '03/07/2026',
+      'condominium' => 'Condominio Galicia',
+      'payer_name'  => 'Ana Muñoz Peñafiel',
+    ];
+  }
+
+  private function format($lang) {
+    $message = ['subject' => '', 'body' => [], 'headers' => [], 'params' => $this->mailParams($lang), 'send' => TRUE];
+    myapi_mail_format_payment_receipt($message, $this->mailParams($lang));
+
+    return $message;
+  }
+
+  public function testTheSpanishMail() {
+    $path = $this->storedPdf();
+
+    $message = $this->format('es');
+
+    $this->assertSame('Comprobante de pago N.º 000277', $message['subject']);
+    $body = implode('', $message['body']);
+    $this->assertStringContainsString('Tu comprobante de pago', $body);
+    $this->assertStringContainsString('Hola Ana Muñoz Peñafiel, adjuntamos el comprobante de tu pago en Condominio Galicia.', $body);
+    $this->assertStringContainsString('Fecha de pago', $body);
+    $this->assertStringContainsString('$125.50', $body);
+    $this->assertStringContainsString('42-277', $body);
+    $this->assertStringContainsString('Conserve este documento como respaldo de su pago.', $body);
+    $this->assertSame('text/html; charset=UTF-8', $message['headers']['Content-Type']);
+    $this->assertSame([[
+      'filecontent' => '%PDF-1.7 test',
+      'filename'    => 'comprobante-000277.pdf',
+      'filemime'    => 'application/pdf',
+    ]], $message['params']['attachments']);
+    $this->assertTrue($message['send']);
+
+    unlink($path);
+  }
+
+  public function testTheEnglishMail() {
+    $path = $this->storedPdf();
+
+    $message = $this->format('en');
+
+    $this->assertSame('Payment receipt No. 000277', $message['subject']);
+    $body = implode('', $message['body']);
+    $this->assertStringContainsString('Your payment receipt', $body);
+    $this->assertStringContainsString('Hello Ana Muñoz Peñafiel, please find attached the receipt for your payment at Condominio Galicia.', $body);
+    $this->assertStringContainsString('Payment date', $body);
+    $this->assertStringContainsString('Keep this document as proof of your payment.', $body);
+    $this->assertSame('receipt-000277.pdf', $message['params']['attachments'][0]['filename']);
+    $this->assertSame('application/pdf', $message['params']['attachments'][0]['filemime']);
+
+    unlink($path);
+  }
+
+  public function testWithoutTheFileTheMailIsNotSentAndAnErrorIsLogged() {
+    $GLOBALS['myapi_test_files'][5531] = (object) ['fid' => 5531, 'uri' => 'private://gone.pdf'];
+    $GLOBALS['myapi_test_realpath_map']['private://gone.pdf'] = sys_get_temp_dir() . '/myapi-does-not-exist.pdf';
+
+    $message = $this->format('es');
+
+    $this->assertFalse($message['send']);
+    $this->assertArrayNotHasKey('attachments', $message['params']);
+    $this->assertSame(WATCHDOG_ERROR, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+    $this->assertStringContainsString('no longer exists', $GLOBALS['myapi_test_watchdog'][0]['text']);
   }
 
 }
