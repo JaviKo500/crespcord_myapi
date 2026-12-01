@@ -22,15 +22,21 @@ the commit, and the triggers run **inside** the transaction of `node_save()`.
  trigger (inside node_save)             queue myapi_payment_receipt (cron)
  ──────────────────────────             ──────────────────────────────────
  myapi_payment_receipt_issue($node)
+   payer_uid + snapshot
    next_number() + security_code()
    INSERT status = pending   ────────►  myapi_payment_receipt_queue_worker($item)
    enqueue {receipt_id, attempts: 0}      render PDF ─┬─ ok ──► file_save_data → pdf_fid
                                                       │         status = generated
-                                                      │         enqueue mail (payer)
+                                                      │         enqueue mail (stored payer)
                                                       │         notification + push
                                                       └─ error ► status = failed
-                                                                 attempts < 3 → re-enqueue
+                                                                 attempts < 3 → park in
+                                                                   myapi_payment_receipt_retry
                                                                  attempts = 3 → watchdog error
+
+ next run: hook_cron_queue_info() → myapi_payment_receipt_issue_release_retries()
+           moves the parked items back to myapi_payment_receipt
+           (drupal_cron_run() and drush queue-run both invoke it first)
 ```
 
 ### Triggers
@@ -58,7 +64,8 @@ savepoint).
 2. **Unit and condominium.** `field_vivienda` → `field_condominio` of the
    unit. If either is missing, nothing is inserted and a `WATCHDOG_WARNING` is
    logged.
-3. **Payer and snapshot.** See "Payer and recipients" below.
+3. **Payer and snapshot.** The payer is resolved here, **once**, and its uid
+   is stored on the row (`payer_uid`). See "Payer and recipients" below.
 4. **Number and code.** `myapi_payment_receipt_next_number()` reserves the
    number under the condominium's row lock. The insert retries the
    `security_code` up to 3 times if it collides with its unique key, keeping
@@ -67,7 +74,10 @@ savepoint).
    `['receipt_id' => id, 'attempts' => 0]` in `myapi_payment_receipt`.
 
 **It never throws.** Any error rolls back the savepoint, so the number is
-given back, and is logged with `WATCHDOG_ERROR`. The payment completes and its
+given back, and is logged with `WATCHDOG_ERROR`. A deadlock or a lost
+connection is logged the same way and not rethrown. If MySQL already aborted
+the whole transaction, rolling back to the savepoint fails too; that second
+error is logged separately and never replaces the original one. The payment completes and its
 balances move as if no receipt had been attempted. A rollback of the payment
 itself also rolls back the counter, the row and the queue item, because the
 Drupal queue lives in the same database.
@@ -83,14 +93,48 @@ Registered in `myapi_cron_queue_info()` with `time = 60`. Only rows in
   and create the notification, each in its own `try`. A failure in either is
   logged and never moves the row back to `failed`, because the mail and the
   push have their own queues and retries.
-- **Failure:** the row moves to `failed`, and the item is re-enqueued with
-  `attempts + 1` while `attempts < 3` (`WATCHDOG_WARNING`). The third failure
-  is final: it is not re-enqueued, an error is logged, and no mail or
-  notification is sent. A retry reuses the number and the security code; only
-  the PDF is rebuilt.
+- **Failure:** the row moves to `failed`, and while `attempts < 3` the item is
+  parked with `attempts + 1` in the holding queue `myapi_payment_receipt_retry`
+  (`WATCHDOG_WARNING`, "retry on the next cron"). The third failure is final:
+  nothing is parked, an error is logged, and no mail or notification is sent.
+  A retry reuses the number and the security code; only the PDF is rebuilt.
 
 The worker never throws, so the Queue API cannot retry an item forever past
-the attempt counter. This is the same policy as the mail queue.
+the attempt counter.
+
+### One attempt per run (normally)
+
+Re-enqueuing a failed item straight into `myapi_payment_receipt` would let the
+same cron pass claim it again at once: `drupal_cron_run()` and `drush
+queue-run` keep claiming until the queue is empty or the 60 s are up, and the
+three attempts would be spent within a second. A transient failure, such as a
+full disk for a moment, would make the receipt `failed` for good.
+
+So a failed item is **parked**:
+
+- **Holding queue.** `myapi_payment_receipt_retry` is not registered in
+  `hook_cron_queue_info()`, so nothing drains it.
+- **Release.** `myapi_cron_queue_info()` calls
+  `myapi_payment_receipt_issue_release_retries()`, which moves every parked
+  item back to `myapi_payment_receipt`. Both `drupal_cron_run()` and `drush
+  queue-run myapi_payment_receipt` invoke that hook before they claim
+  anything, so the item gets its next attempt in that same run. The release
+  does not depend on the general cron: the dedicated crontab line is enough.
+- **Side effect in a listing hook.** Breaking the "no side effects" convention
+  of that hook was a deliberate decision (SPEC 140). The hook also runs for
+  `drush queue-list`; releasing there only moves an attempt earlier.
+- **Result:** normally, attempt 1 on the first run after the payment, attempt
+  2 on the next and attempt 3 on the one after that.
+- **When two attempts share a minute.** In production the three crontab lines
+  start together every minute, and the `queue-run` of `myapi_mail_send` or
+  `myapi_onesignal_push` also invokes the hook. Suppose one of them does while
+  the receipt `queue-run` is still processing other items. The receipt run
+  can then claim the item just released and spend two attempts in the same
+  minute. This is accepted: the total stays at three, and it only happens with
+  several receipts in the queue at once.
+
+Locally, `make queue` runs `queue-run myapi_payment_receipt` too. Three `make
+queue` runs are three attempts.
 
 ---
 
@@ -130,9 +174,9 @@ private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v{version}
 
 | Who | Rule |
 |---|---|
-| **Payer** | The **lowest uid** of `myapi_payment_notify_recipients($node, $unit)`. That is the author, or, when the author is an `administrator`, the unit's occupant with the lowest uid. |
+| **Payer** | The **lowest uid** of `myapi_payment_notify_recipients($node, $unit)`. That is the author, or, when the author is an `administrator`, the unit's occupant with the lowest uid. Resolved **once**, by `issue()`, and stored in `myapi_payment_receipts.payer_uid`. |
 | **Snapshot** | `myapi_payment_receipt_billing_snapshot($payer_uid, $unit_nid)` (`includes/myapi.payment_receipt.inc`). It uses the payer's `active` billing row for the unit; without one, it reads the profile (`first_name`, `last_name`, `dni` → `document_number`, `phone`), takes `email` from the account and leaves `address` as `''`, with `billing_data_id = NULL`. No billing row is ever created. |
-| **E-mail** | The payer only, because the PDF carries their document number, phone and address. It goes to the snapshot `email`, or to the payer account's `mail` when that is empty. An invalid or empty address is skipped with a warning; the receipt stays `generated` and the push still goes. |
+| **E-mail** | The **stored** payer only (`payer_uid`), because the PDF carries their document number, phone and address. The worker never resolves the payer again: if the unit's occupants change between the emission and the cron, the PDF still goes to the person whose data it holds. It goes to the snapshot `email`, or to the `payer_uid` account's `mail` when that is empty. A row without `payer_uid` (created before SPEC 140) uses the snapshot `email` only. An invalid or empty address is skipped with a warning; the receipt stays `generated` and the push still goes. |
 | **Inbox and push** | Every uid of `myapi_payment_notify_recipients()`: the same audience as "Pago aprobado". The push carries no personal data. |
 
 ---
@@ -144,10 +188,19 @@ Key `payment_receipt` in `myapi_mail()`, formatted by
 common logo template. It is mapped to `MyapiHtmlMailSystem` by
 `myapi_html_mail_keys()` and `myapi_update_7053()`.
 
-- **Language:** `en` when the payer's `users.language` is `en`, `es` otherwise
-  (including `''`). The texts come from the `payment_receipt_mail_*` keys of
+- **Language:** `en` when the `users.language` of the stored payer is `en`,
+  `es` otherwise (including `''` and a row without `payer_uid`). The HTML
+  document carries the same `<html lang>`. The texts come from the `payment_receipt_mail_*` keys of
   `myapi_t()`.
 - **Subject:** "Comprobante de pago N.º 000277" / "Payment receipt No. 000277".
+- **Greeting:**
+  - with the payer's name: "Hola Ana Muñoz, adjuntamos el comprobante de tu
+    pago en …" / "Hello Ana Muñoz, please find attached …";
+  - when the snapshot has no first or last name, the `payment_receipt_mail_intro_anonymous`
+    key: "Hola, adjuntamos el comprobante de tu pago en …" / "Hello, please find
+    attached …";
+  - `users.name` is never used as a fallback, because in production it can be
+    a document number or an e-mail address.
 - **Lines:** Referencia / Valor (`$125.50`) / Fecha de pago (`03/07/2026`) /
   Código (`42-277`), with labels from the catalogue.
 - **Attachment:** `comprobante-000277.pdf` (`es`) or `receipt-000277.pdf`
@@ -202,18 +255,44 @@ generado" on the next cron. This is accepted behaviour.
 
 ## Deployment checklist
 
-1. `drush updb`: runs `myapi_update_7053()`, which maps
-   `myapi_payment_receipt` to `MyapiHtmlMailSystem`. Then `drush cc all`, which
-   registers the new queue.
+1. **`drush updb` right after uploading the code, then `drush cc all`.**
+   - `myapi_update_7053()` maps `myapi_payment_receipt` to
+     `MyapiHtmlMailSystem`.
+   - `myapi_update_7054()` adds `myapi_payment_receipts.payer_uid`.
+   - `drush cc all` registers the new queue and the hooks.
+
+   **Do not leave a gap between the code and the update.** Until 7054 runs,
+   the new code inserts `payer_uid` into a table that does not have it. The
+   INSERT fails, `issue()` logs the error and swallows it (it never blocks the
+   payment), and that payment is left **without a receipt for good**: nothing
+   issues it again and there is no backfill. Every payment completed in that
+   window is affected. If the deploy cannot be immediate, put the site in
+   maintenance mode until `updb` has run.
 2. **Check the private path** before deploying. `file_private_path` must be
    set and writable by the web user (`drush vget file_private_path`). Without
    it every receipt ends up `failed`: `file_prepare_directory()` fails and logs
    an error.
-3. Cron must keep running every minute: it drains `myapi_payment_receipt`,
-   then `myapi_mail_send` and `myapi_onesignal_push`.
+3. **Add the crontab line for the receipt queue** (`sudo crontab -u www-data
+   -e`; check the drush path with `which drush`). Production drains each queue
+   with its own line every minute, and the general `drush cron` runs hourly at
+   best, or not at all (`docs/notifications-produccion.md`, step 6). Without
+   this line, receipts would only go out with the general cron.
+
+   ```cron
+   * * * * * /usr/local/bin/drush -r /var/www/html queue-run myapi_payment_receipt >/dev/null 2>&1
+   ```
+
+   - **Retries included.** `drush queue-run` invokes
+     `hook_cron_queue_info()` before it claims anything, and that hook releases
+     the parked retries. One line every minute is normally one attempt per
+     minute (see "When two attempts share a minute" above).
+   - **Order of the lines:** this line runs side by side with the
+     `myapi_mail_send` and `myapi_onesignal_push` ones. The mail and the push
+     of a receipt are sent by those lines on the next minute.
 4. No backfill: receipts start with the payments completed after the deploy.
 
-Locally, `make queue` drains the three queues in that order.
+Locally, `make queue` drains the three queues in that order; the receipt
+queue's `queue-run` releases the parked retries first.
 
 ---
 
@@ -231,15 +310,36 @@ Locally, `make queue` drains the three queues in that order.
 - **Idempotence:** repeated calls and a `failed` row issue nothing.
 - **No emission:** no unit, or a unit with no condominium.
 - **Payer:** an `administrator` author with occupants 22 and 15 gives the
-  payer 15.
+  payer 15, stored in `payer_uid`.
 - **Errors:** an exception does not propagate; the code-collision detector.
 - **Worker:** `generated` with `pdf_fid`, the file URI, `REPLACE` and
-  `file_usage`. A failure gives `failed`, re-enqueued with `attempts + 1`; the
-  third failure is final, with no mail and no notification. Also covered: an
-  unwritable directory, a failed save, a missing receipt and an already
-  `generated` row.
+  `file_usage`. A failure gives `failed`, parked with `attempts + 1` and
+  absent from the queue the same cron drains. Also covered: an unwritable
+  directory, a failed save, a missing receipt and an already `generated` row.
+- **Retries:** simulated cron runs (release, then drain) give exactly one
+  attempt per run. The third run's failure is final, with no mail and no
+  notification. A failure that heals is `generated` on the next run, and
+  `myapi_cron_queue_info()` releases the parked items while `myapi_cron()`
+  does not.
 - **Mail:** the params, the fallback to the account address, the language,
-  only the payer, the `es` and `en` texts, the attachment, and a missing file.
+  only the payer, the `es` and `en` texts with their `<html lang>`, the
+  anonymous greeting in both languages when the name is empty, the
+  attachment, and a missing file. The mail goes to the stored payer even when
+  the occupants changed, and a row without `payer_uid` uses the snapshot
+  address in Spanish.
+- **Triggers:** each of the three paths issues one receipt, and the
+  `payment_approved` notice still goes once:
+  - `myapi_payment_apply_verification()` and its presave transition;
+  - the `pagos` branch of `myapi_node_insert()` for a payment created in
+    "Completado";
+  - the rule-completion branch of `myapi_node_update()`.
+
+  The negatives issue nothing:
+  - failed verification preconditions;
+  - a payment created in "Pendiente de verificar" or "Nuevo";
+  - a payment that stays pending;
+  - a cancellation;
+  - a re-save of a "Completado" payment.
 - **Notification:** the inbox row against the data model, every recipient,
   the push through the real OneSignal worker, and no `security_code`
   anywhere.

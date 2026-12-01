@@ -87,6 +87,7 @@ One row per emitted version of a payment receipt.
 | `version` | int unsigned | no | 1 | Raised on regeneration |
 | `payment_nid` | int unsigned | no | — | Payment (`pagos`) node |
 | `billing_data_id` | int unsigned | yes | — | Source billing row; `NULL` if the receipt was not built from a stored row (billing rows are never deleted) |
+| `payer_uid` | int unsigned | yes | — | Payer resolved at emission (SPEC 140): whose data the snapshot holds and who gets the mail. `NULL` on rows created before SPEC 140. Added by `myapi_update_7054()` |
 | `billing_snapshot` | text | no | — | JSON copy of the payer data at emission |
 | `security_code` | varchar 20 | no | — | Code of the QR and the barcode |
 | `pdf_fid` | int unsigned | yes | — | `file_managed.fid`; `NULL` while there is no PDF |
@@ -250,7 +251,9 @@ is an exact multiple of 32, so the code carries about **100 bits** of entropy.
   that already exists.
 - `myapi_update_7052()` creates the four condominium fields and their
   instances, skipping any field or instance that already exists.
-- Running either update again is a no-op, and a second `drush updb` reports no
+- `myapi_update_7054()` (SPEC 140) adds `myapi_payment_receipts.payer_uid`,
+  skipping it when the column already exists.
+- Running any of these updates again is a no-op, and a second `drush updb` reports no
   pending updates.
 
 ---

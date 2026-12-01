@@ -134,6 +134,7 @@ Añade estas líneas (verifica antes la ruta real de drush con `which drush`):
 ```cron
 * * * * * /usr/local/bin/drush -r /var/www/html queue-run myapi_onesignal_push >/dev/null 2>&1
 * * * * * /usr/local/bin/drush -r /var/www/html queue-run myapi_mail_send >/dev/null 2>&1
+* * * * * /usr/local/bin/drush -r /var/www/html queue-run myapi_payment_receipt >/dev/null 2>&1
 ```
 
 Desglose de la línea:
@@ -145,6 +146,7 @@ Desglose de la línea:
 | `-r /var/www/html` | Raíz de la instalación de Drupal. |
 | `queue-run myapi_onesignal_push` | Procesa solo la cola de push (Drush 9+: `queue:run`). |
 | `queue-run myapi_mail_send` | Procesa solo la cola de correo diferido (spec 48: password reset ya no la usa, pero las notificaciones de reserva sí). Drush 9+: `queue:run`. |
+| `queue-run myapi_payment_receipt` | SPEC 140, comprobantes de pago. Genera los PDF pendientes. Antes de procesar, el propio `queue-run` devuelve a la cola los reintentos aparcados, mediante `hook_cron_queue_info()`. Ver `docs/payment-receipt-issue.md`. |
 | `>/dev/null 2>&1` | Descarta la salida. Para depurar, cámbialo por `>> /var/log/myapi-push.log 2>&1` (el archivo debe ser escribible por `www-data`). |
 
 - **Por qué `www-data`:** es el dueño de los archivos y el usuario del web server;
@@ -156,13 +158,24 @@ Desglose de la línea:
   los emails de spec 48 (confirmación/cancelación de reserva, aviso a `backend`) quedan
   encolados en `myapi_mail_send` pero **nunca se envían** hasta que algo drene esa cola.
   Añade la segunda línea de arriba para que salgan igual de rápido que el push.
+- **La cola `myapi_payment_receipt` (SPEC 140) tampoco tiene cron propio por
+  defecto.** Sin la tercera línea, los comprobantes de pago solo se generan con el
+  `drush cron` general (cada hora, si existe). Con ella salen en un minuto, y sus
+  reintentos también: un `queue-run` libera los aparcados antes de procesar.
+  - Normalmente hay un intento por minuto, pero no está garantizado. Las tres
+    líneas arrancan a la vez, y los `queue-run` de correo y push también liberan.
+    Si uno libera mientras el de comprobantes sigue procesando, ese puede hacer
+    dos intentos en el mismo minuto.
+  - Está aceptado: el total sigue siendo tres.
 
 > **Sobre el cron general del sitio:** estos dos crons dedicados NO cubren las demás
 > tareas de Drupal (limpieza de caché, sesiones, búsqueda, etc.). Si el sitio no tiene
 > ya un `drush cron` programado, conviene añadir uno aparte y menos frecuente:
 > `0 * * * * /usr/local/bin/drush -r /var/www/html cron >/dev/null 2>&1` (cada hora).
-> Ese `drush cron` general también drena `myapi_mail_send`, así que si ya lo tenés
-> configurado no hace falta la línea dedicada — basta con confirmar que corre.
+> Ese `drush cron` general también drena `myapi_mail_send` y
+> `myapi_payment_receipt` y libera los reintentos de comprobantes. Aun así,
+> mantén las líneas dedicadas: hacen que todo salga en un minuto y no en una
+> hora.
 
 ---
 

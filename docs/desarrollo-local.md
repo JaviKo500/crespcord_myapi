@@ -168,7 +168,7 @@ cada hora. **En local no hay cron automático**, a propósito: nada se envía ni
 procesa sin pedirlo.
 
 ```bash
-make queue   # drush queue-run myapi_payment_receipt + myapi_mail_send + myapi_onesignal_push
+make queue   # libera los reintentos de comprobantes + drush queue-run myapi_payment_receipt + myapi_mail_send + myapi_onesignal_push
 make cron    # drush cron
 ```
 

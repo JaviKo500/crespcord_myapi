@@ -84,6 +84,7 @@
 | `version` | int unsigned | no, default 1 | Sube al regenerar |
 | `payment_nid` | int unsigned | no | Nodo `pagos` |
 | `billing_data_id` | int unsigned | sí | Registro del que salió la copia |
+| `payer_uid` | int unsigned | sí | Pagador resuelto al emitir. Lo añade la SPEC 140 (`myapi_update_7054()`); nulo en filas anteriores |
 | `billing_snapshot` | text | no | JSON de los datos del pagador al emitir |
 | `security_code` | varchar 20 | no | Código del QR y del código de barras |
 | `pdf_fid` | int unsigned | sí | `file_managed.fid`; nulo mientras no hay PDF |

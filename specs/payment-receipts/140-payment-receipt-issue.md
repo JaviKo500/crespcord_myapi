@@ -15,13 +15,13 @@
 - **`includes/myapi.payment_receipt_issue.inc`** (nuevo):
   - `myapi_payment_receipt_issue($node)`: se ejecuta dentro de la transacción de `node_save()`.
     - Si el pago ya tiene alguna fila en `myapi_payment_receipts`, no hace nada.
-    - Si no, resuelve vivienda, condominio y pagador, reserva el número y crea el código de seguridad.
+    - Si no, resuelve vivienda, condominio y pagador, reserva el número y crea el código de seguridad. El uid del pagador se guarda en la fila (`payer_uid`).
     - Inserta la fila `pending` con su `billing_snapshot` y encola el ítem en `myapi_payment_receipt`.
     - Nunca lanza: un error se registra en el watchdog y el pago se completa igual.
   - `myapi_payment_receipt_queue_worker($item)`: genera el PDF con `myapi_payment_receipt_pdf_render()` y lo guarda como archivo privado gestionado.
     - Rellena `pdf_fid` y pasa la fila a `generated`.
     - Después encola el correo y crea la notificación con su push.
-    - Si falla, la fila pasa a `failed` y el ítem se reencola, hasta 3 intentos.
+    - Si falla, la fila pasa a `failed` y el ítem se aparca en la cola `myapi_payment_receipt_retry` hasta el siguiente cron, hasta 3 intentos, uno por cron.
   - Funciones auxiliares para resolver el pagador, armar `billing_snapshot`, construir la ruta del archivo y armar los textos.
 - **`includes/myapi.payment_receipt.inc`** (modificar): `myapi_payment_receipt_billing_snapshot($uid, $unit_nid)`.
   - Usa el registro `active` de `myapi_receipt_billing_data` si existe.
@@ -42,7 +42,9 @@
 - **`includes/myapi.i18n.inc`** (modificar): claves de catálogo para el asunto y el cuerpo del correo y para el título y el cuerpo de la push, en `es` y `en`.
 - **`myapi.info`** (modificar): `files[] = includes/myapi.payment_receipt_issue.inc`.
 - **`scripts/local/receipt-pdf-preview.sh`** (modificar): usa `myapi_payment_receipt_billing_snapshot()` en lugar de su mapeo propio.
-- **`Makefile`** (modificar): `make queue` también vacía `myapi_payment_receipt`.
+- **`Makefile`** (modificar): `make queue` también vacía `myapi_payment_receipt`. Su `queue-run` libera antes los reintentos aparcados.
+- **`myapi.module`**, `hook_cron_queue_info()`: libera los reintentos aparcados. Tanto el cron como `drush queue-run` invocan ese hook antes de procesar, así que basta una línea `queue-run` en el crontab. Es un efecto lateral en un hook de descripción, aceptado a propósito.
+- **`myapi.install`** (modificar): columna `payer_uid` en `myapi_payment_receipts` (`hook_schema()` y `myapi_update_7054()`).
 - **`tests/unit/PaymentReceiptIssueTest.php`** (nuevo), los stubs que necesite y la actualización de `ModuleContractTest`.
 - **Documentación:**
   - `docs/payment-receipt-issue.md` (nuevo);
@@ -53,15 +55,15 @@
 
 - **Disparadores:** los tres de la spec 27. No se emite si el pago no tiene vivienda o si la vivienda no tiene condominio; queda un aviso en el watchdog.
 - **Idempotencia:** un pago con cualquier fila en `myapi_payment_receipts` no vuelve a emitir.
-- **Pagador:** el menor uid de `myapi_payment_notify_recipients()`. Es el autor o, si el autor es `administrator`, el ocupante con menor uid.
+- **Pagador:** el menor uid de `myapi_payment_notify_recipients()`. Es el autor o, si el autor es `administrator`, el ocupante con menor uid. Se resuelve una sola vez, al emitir, y se guarda en `payer_uid`. El worker usa ese uid y no lo vuelve a resolver.
 - **Correo:**
-  - va al `email` del snapshot y, si está vacío, al correo de la cuenta del pagador;
+  - va al `email` del snapshot y, si está vacío, al correo de la cuenta de `payer_uid`;
   - solo lo recibe el pagador.
 - **Push y bandeja:**
   - van a todos los uids de `myapi_payment_notify_recipients()`;
   - el deep link es `target = payment` con el `nid` del pago;
   - el código que se muestra es `{condominium_nid}-{number}`, nunca el `security_code`.
-- **Idioma del correo:** `en` si `$account->language` del pagador es `en`; si no, `es`.
+- **Idioma del correo:** `en` si `$account->language` de `payer_uid` es `en`; si no, `es`.
 - **Idioma de la push:** OneSignal elige según el idioma del dispositivo.
 - **Bandeja:** el texto se guarda en español.
 - **PDF:** solo en español (spec 139).
@@ -84,21 +86,26 @@
 
 ## Modelo de datos
 
-Esta spec no crea tablas ni campos. Escribe en `myapi_payment_receipts` (SPEC 138), `file_managed` / `file_usage`, `myapi_notifications` y en tres colas.
+Esta spec no crea tablas. Añade la columna `payer_uid` (int unsigned, nula) a `myapi_payment_receipts` (SPEC 138) con `myapi_update_7054()`. Escribe en esa tabla, en `file_managed` / `file_usage`, en `myapi_notifications` y en cuatro colas: la del comprobante, su cola de espera de reintentos, la de correo y la de OneSignal.
 
 ### Ciclo de vida de una fila
 
 ```
  hook (dentro de node_save)            cola myapi_payment_receipt (cron)
  ──────────────────────────            ─────────────────────────────────
+ payer_uid + snapshot
  next_number() + security_code()
  INSERT status = pending  ───────►  render PDF ─┬─ ok ──► file_save_data → pdf_fid
  encola {receipt_id, attempts: 0}               │         status = generated
                                                 │         encola correo + notificación
                                                 └─ error ► status = failed
-                                                           attempts < 3 → reencola
+                                                           attempts < 3 → se aparca hasta
+                                                             el siguiente cron
                                                            attempts = 3 → watchdog error
 ```
+
+- La pasada siguiente devuelve los ítems aparcados a `myapi_payment_receipt` en `hook_cron_queue_info()`, antes de procesar. Esa pasada puede ser el cron general o `drush queue-run`.
+- Normalmente, cada intento ocurre en una pasada distinta. Excepción aceptada: en producción, si el `queue-run` de correo o de push libera los aparcados mientras el de comprobantes sigue procesando otros ítems, este puede hacer dos intentos en el mismo minuto. El total sigue siendo 3.
 
 - Un reintento sobre una fila `failed` reutiliza el número y el `security_code`. Solo regenera el PDF.
 - Si el PDF ya se guardó y lo que falla es lo posterior, la fila no vuelve a `failed`. El correo y la push tienen sus propias colas y reintentos.
@@ -150,10 +157,12 @@ Si al enviar el archivo ya no existe, el correo no se envía y queda un error en
 | `payment_receipt_mail_subject` | Comprobante de pago N.º @number | Payment receipt No. @number |
 | `payment_receipt_mail_heading` | Tu comprobante de pago | Your payment receipt |
 | `payment_receipt_mail_intro` | Hola @name, adjuntamos el comprobante de tu pago en @condominium. | Hello @name, please find attached the receipt for your payment at @condominium. |
+| `payment_receipt_mail_intro_anonymous` | Hola, adjuntamos el comprobante de tu pago en @condominium. | Hello, please find attached the receipt for your payment at @condominium. |
 | `payment_receipt_mail_footer` | Conserve este documento como respaldo de su pago. | Keep this document as proof of your payment. |
 
 - El correo muestra las líneas Referencia, Valor (`$125.50`), Fecha de pago y Código. Sus etiquetas también son claves del catálogo.
 - `@number` siempre se rellena a 6 dígitos.
+- Si el nombre del pagador queda vacío, el correo usa `payment_receipt_mail_intro_anonymous`, nunca `users.name`. Decisión del usuario tras la revisión.
 
 ### Payload de la push (OneSignal)
 
@@ -205,10 +214,10 @@ Un ítem antiguo de la cola, con `title`/`body` en cadena, sigue enviándose igu
    - Tests: inserta una fila `pending` con número y snapshot correctos; un segundo llamado no inserta nada; sin vivienda o sin condominio no inserta y avisa; con un autor admin y dos ocupantes, el pagador es el menor uid; una excepción interna no se propaga.
    - Verificar: `make test`, `make stan`, `make cc`.
 5. **Worker del PDF.**
-   - Añadir `myapi_payment_receipt_queue_worker($item)`: render, `file_prepare_directory()` y `file_save_data()` en la ruta privada, `file_usage_add()`, `pdf_fid` y `generated`. Si falla, `failed` y reencolado hasta 3 intentos.
+   - Añadir `myapi_payment_receipt_queue_worker($item)`: render, `file_prepare_directory()` y `file_save_data()` en la ruta privada, `file_usage_add()`, `pdf_fid` y `generated`. Si falla, `failed` y reintento en el siguiente cron, hasta 3 intentos.
    - Registrar la cola en `hook_cron_queue_info()` y en `make queue`.
    - Todavía no envía correo ni push.
-   - Tests: si va bien, la fila queda `generated` con `pdf_fid`. Si el render falla, queda `failed` con `attempts + 1` reencolado. Al tercer fallo no se reencola.
+   - Tests: si va bien, la fila queda `generated` con `pdf_fid`. Si el render falla, queda `failed` con `attempts + 1` aparcado para el siguiente cron. Al tercer fallo no se reencola.
    - Verificar: llamar a `issue()` con `drush php-eval` sobre un pago local y ejecutar `make queue`. El archivo existe en `private://payment_receipts/…` y abre como PDF.
 6. **Correo.**
    - Añadir la clave `payment_receipt` en `myapi_mail()` y su formateador en `includes/myapi.mail.inc`, con la plantilla común y el adjunto leído por `fid`.
@@ -241,7 +250,7 @@ Automáticos (`make test`, `make stan`):
 - [ ] `PaymentReceiptIssueTest`: con un autor `administrator` y los ocupantes 22 y 15, el snapshot y el correo son del uid 15.
 - [ ] `PaymentReceiptIssueTest`: una excepción dentro de `issue()` no se propaga.
 - [ ] `PaymentReceiptIssueTest`: si el worker termina bien, la fila queda `generated` con `pdf_fid`, se encola un correo y se crea una notificación.
-- [ ] `PaymentReceiptIssueTest`: si el render falla, la fila queda `failed` y se reencola con `attempts + 1`; al tercer fallo no se reencola y no hay correo ni notificación.
+- [ ] `PaymentReceiptIssueTest`: si el render falla, la fila queda `failed` y se aparca con `attempts + 1` para el siguiente cron; cada cron hace un solo intento; al tercer fallo no se reencola y no hay correo ni notificación.
 - [ ] `PaymentReceiptIssueTest`: el correo usa `en` si `users.language = 'en'`, y `es` si es `es` o `''`.
 - [ ] `PaymentReceiptIssueTest`: la push lleva `headings`/`contents` distintos en `es` y `en`, y el código es `{condominium_nid}-{number}`. El `security_code` no aparece en el título, el cuerpo ni `data`.
 - [ ] `OneSignal`: un ítem con `title`/`body` en cadena produce el mismo texto en `en` y `es`, igual que antes de esta spec.
@@ -261,7 +270,7 @@ Manuales en local (`make up`, `make queue`):
 - [ ] Con `users.language = 'en'`, el asunto, el cuerpo y el nombre del adjunto llegan en inglés.
 - [ ] `GET /api/v1/notifications` devuelve `payment_receipt_generated` con el título y el cuerpo en español y `deep_link.target = "payment"`.
 - [ ] La push llega al móvil con el texto en el idioma del dispositivo.
-- [ ] Con TCPDF forzado a fallar, por ejemplo con un `lib/` renombrado en local, la fila queda `failed`. Tras tres `make queue` no se reencola y hay un error en el watchdog. El pago sigue "Completado" y con sus saldos movidos.
+- [ ] Con TCPDF forzado a fallar, por ejemplo con un `lib/` renombrado en local, la fila queda `failed`. Cada `make queue` hace un solo intento. Tras tres `make queue` no se reencola y hay un error en el watchdog. El pago sigue "Completado" y con sus saldos movidos.
 - [ ] La notificación "Pago aprobado" (spec 27) y los saldos (spec 22) se comportan igual que antes.
 - [ ] Ninguna entrada nueva de PHP (`Warning`, `Notice`, `Deprecated`) aparece en el watchdog durante las pruebas.
 - [ ] `docs/payment-receipt-issue.md` existe, y `docs/payment-workflow.md` y `docs/notification.md` están actualizados.
@@ -274,7 +283,7 @@ Manuales en local (`make up`, `make queue`):
 2. **Sí: emisión en dos tiempos, con la reserva en el hook y el PDF en la cola. No: generar el PDF en el request, ni con `drupal_register_shutdown_function`.** La spec 138 obliga a generar el PDF después del commit. Reservar el número dentro de la transacción de `node_save()` hace que un rollback del pago devuelva el número. La cola aísla del admin los fallos de TCPDF y permite reintentar.
 3. **Sí: idempotencia por la existencia de cualquier fila del pago. No: comprobar solo `generated`.** Un `pending` o un `failed` ya tienen número, y emitir otro crearía un hueco o un duplicado. Regenerar es otra spec.
 4. **Sí: un error de emisión nunca bloquea el pago.** Completar el pago y mover los saldos es lo importante. El comprobante es secundario y queda registrado en el watchdog.
-5. **Sí: hasta 3 intentos automáticos, después `failed` definitivo. No: reintento infinito ni reintento manual en esta spec.** Es el mismo criterio que la cola de correo. El reintento desde el back office irá en su propia spec si hace falta.
+5. **Sí: hasta 3 intentos automáticos, uno por cron, después `failed` definitivo. No: reintento infinito, reintentos en la misma pasada del cron, ni reintento manual en esta spec.** Reencolar en la misma cola dejaría que la misma pasada del cron agotara los 3 intentos en un segundo, y un fallo pasajero no tendría remedio. El reintento desde el back office irá en su propia spec si hace falta.
 6. **Sí: snapshot desde el perfil cuando no hay datos de facturación, sin crear la fila. No: crear la fila de facturación, ni esperar a que exista.** El endpoint de facturación es del punto 4. Bloquear la emisión dejaría a todos sin comprobante. No crear la fila evita inventar datos de facturación que el usuario no ha confirmado.
 7. **Sí: el pagador es el menor uid de `myapi_payment_notify_recipients()`. No: correo a todos los ocupantes, ni snapshot del propietario.** Es determinista y casi todas las viviendas tienen un solo ocupante. Mandar el PDF a nombre de otra persona a los demás ocupantes expone sus datos.
 8. **Sí: el correo solo al pagador; la push y la bandeja a todos los destinatarios de "Pago aprobado".** La push no lleva datos personales. El PDF lleva cédula, teléfono y dirección.
@@ -289,6 +298,8 @@ Manuales en local (`make up`, `make queue`):
 17. **Sí: `file_managed` permanente con `file_usage` sobre el nodo `pagos`.** Así Drupal no lo borra por temporal, y el punto 4 podrá controlar el acceso con `hook_file_download` a partir del pago.
 18. **Sí: el mapeo de perfil a snapshot se mueve a `includes/` y lo usa también el script de vista previa.** Evita tener dos copias de la misma lógica.
 19. **No: backfill de los pagos que ya estaban "Completado".** Decisión del usuario. Los comprobantes empiezan con los pagos completados después del despliegue.
+20. **Sí: guardar el uid del pagador en el comprobante (`payer_uid`) al emitir. No: volver a resolverlo en el cron.** Si los ocupantes cambian entre la emisión y el cron, una segunda resolución podría mandar el PDF, con los datos de una persona, a la cuenta de otra. Decisión del usuario tras la revisión.
+21. **Sí: liberar los reintentos en `hook_cron_queue_info()`. No: en `hook_cron()` ni con un `php-eval` en el crontab.** Producción vacía cada cola con su propia línea `queue-run`, y el cron general puede no existir. `drush queue-run` y `drupal_cron_run()` invocan ese hook antes de procesar, así que basta una línea normal. Rompe a propósito la convención de que ese hook no tenga efectos laterales. Que `drush queue-list` también libere solo adelanta un intento. Las tres líneas del crontab arrancan a la vez, y los `queue-run` de correo y push también liberan. Por eso, ocasionalmente, la pasada de comprobantes puede reclamar en el mismo minuto un ítem recién liberado y hacer dos intentos en un minuto. Es aceptado: nunca se pasa de 3 intentos. Decisión del usuario tras la revisión.
 
 ---
 
@@ -298,7 +309,9 @@ Manuales en local (`make up`, `make queue`):
 |---|---|
 | El módulo `smtp` 7.x-1.9 no adjunta el archivo como esperamos, o `MyapiHtmlMailSystem` pierde `params['attachments']` al delegar. | El paso 6 se verifica en Mailpit, que usa el mismo transporte `smtp` que producción. Si el adjunto no llega, se corrige el formateador antes de seguir al paso 7. |
 | `file_private_path` no está configurado en producción o no tiene permisos de escritura, y todos los comprobantes quedan `failed`. | `file_prepare_directory()` falla de forma explícita y queda un error en el watchdog. `docs/payment-receipt-issue.md` incluye comprobar la ruta privada antes de desplegar. |
-| El cron de producción se retrasa y el comprobante tarda en llegar. | Es aceptable: el pago ya está completado y notificado. El cron corre cada minuto, y `make queue` lo simula en local. |
+| El comprobante tarda en llegar o no llega. En producción cada cola se vacía con su propia línea del crontab de `www-data` cada minuto, y el `drush cron` general corre cada hora o no existe (`docs/notifications-produccion.md`). Sin una línea propia, `myapi_payment_receipt` y sus reintentos dependerían del cron general. | Añadir la línea de crontab `queue-run myapi_payment_receipt` cada minuto (`docs/payment-receipt-issue.md`, "Deployment checklist"). El `queue-run` libera también los reintentos. Con ella, el retraso es de un minuto, aceptable porque el pago ya está completado y notificado. `make queue` hace lo mismo en local. |
+| Dos intentos de PDF en el mismo minuto. | Las tres líneas del crontab arrancan a la vez y todas invocan `hook_cron_queue_info()`, que libera los reintentos. Si el `queue-run` de correo o de push libera mientras el de comprobantes sigue procesando, este puede reclamar el ítem en la misma pasada. Es aceptado: es ocasional, solo pasa con varios comprobantes en cola y el total sigue en 3 intentos. |
+| Pasa tiempo entre subir el código y ejecutar `drush updb`. | Hasta que corre `myapi_update_7054()`, el INSERT con `payer_uid` falla. `issue()` lo registra y no bloquea el pago, pero ese pago se queda sin comprobante para siempre, porque no hay backfill. `drush updb` se ejecuta justo después de subir el código, o con el sitio en mantenimiento. |
 | El residente recibe dos push seguidas: "Pago aprobado" y "Comprobante generado". | Es un comportamiento aceptado. La segunda llega con el siguiente cron y aporta información nueva, el código. |
 | El hook lanza dentro de la transacción de `node_save()` y revierte el pago. | `issue()` envuelve todo en `try/catch` y nunca lanza. Un test lo cubre. |
 | Un rollback de `node_save()` después de `issue()` deja un ítem de cola apuntando a una fila que no existe. | La cola de Drupal usa la misma BD y el ítem se revierte con la transacción. Aun así, el worker ignora un `receipt_id` inexistente y lo registra en el watchdog. |
