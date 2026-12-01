@@ -80,7 +80,52 @@ function myapi_user_me_update($account, $body) {
     myapi_error($result['error_code'], 422, ['@field' => $result['field']]);
   }
 
-  myapi_respond(myapi_user_build_payload($account), 200);
+  // user_save() and not a direct write to the field tables: Drupal's hooks
+  // fire and the field cache is invalidated. Without a 'pass' key the save
+  // revokes no token (myapi_user_update() in myapi.module).
+  user_save($account, myapi_user_profile_edit($result['values']));
+
+  $account = user_load($account->uid, TRUE);
+
+  myapi_respond(myapi_user_build_payload($account), 200, 'profile_updated');
+}
+
+/**
+ * Maps validated profile values to the $edit array of user_save().
+ *
+ * Only the received keys are mapped, so a key that did not arrive is never in
+ * $edit and its value is left as it is. A NULL phone becomes an empty field
+ * array, which is how Field API deletes a value.
+ *
+ * @param array $values
+ *   The 'values' of a successful myapi_user_profile_validate().
+ *
+ * @return array
+ *   The $edit array.
+ */
+function myapi_user_profile_edit(array $values) {
+  $fields = [
+    'first_name' => 'field_nombre',
+    'last_name'  => 'field_apellidos',
+    'dni'        => 'field_cedula',
+    'phone'      => 'field_telefono',
+  ];
+
+  $edit = [];
+  foreach ($fields as $key => $field) {
+    if (!array_key_exists($key, $values)) {
+      continue;
+    }
+    $edit[$field] = [
+      LANGUAGE_NONE => $values[$key] === NULL ? [] : [['value' => $values[$key]]],
+    ];
+  }
+
+  if (array_key_exists('language', $values)) {
+    $edit['language'] = $values['language'];
+  }
+
+  return $edit;
 }
 
 /**

@@ -37,12 +37,14 @@ class UserProfileEndpointTest extends TestCase {
     $GLOBALS['myapi_test_users'] = [];
     $_SERVER['REQUEST_METHOD'] = 'GET';
     unset($_SERVER['HTTP_AUTHORIZATION'], $GLOBALS['myapi_test_profile_fields']);
+    $GLOBALS['myapi_test_user_saves'] = [];
   }
 
   protected function tearDown(): void {
     $_SERVER['REQUEST_METHOD'] = 'GET';
     unset($_SERVER['HTTP_AUTHORIZATION'], $GLOBALS['myapi_test_profile_fields']);
     $GLOBALS['myapi_test_users'] = [];
+    $GLOBALS['myapi_test_user_saves'] = [];
     myapi_test_db_seed();
   }
 
@@ -223,7 +225,19 @@ class UserProfileEndpointTest extends TestCase {
   }
 
   /**
-   * A valid body answers 200 with the profile object.
+   * Seeds a filled-in profile for the account the PUT runs as.
+   */
+  private function seedProfile() {
+    $GLOBALS['myapi_test_profile_fields'] = [
+      'first_name' => 'Juan',
+      'last_name'  => 'Pérez',
+      'dni'        => '1712345678',
+      'phone'      => '0999123456',
+    ];
+  }
+
+  /**
+   * A valid body answers 200 with the profile object and the message.
    */
   public function testPutValidBodyAnswersTheProfile() {
     $result = $this->put(['first_name' => 'Ana']);
@@ -233,6 +247,115 @@ class UserProfileEndpointTest extends TestCase {
     $this->assertSame(
       ['uid', 'name', 'mail', 'first_name', 'last_name', 'dni', 'phone', 'language', 'picture', 'roles'],
       array_keys($result['json']['data'])
+    );
+    $this->assertSame(myapi_t('profile_updated'), $result['json']['message']);
+  }
+
+  /**
+   * A PUT with only phone saves only phone: the other four editable keys are
+   * not in $edit, so Drupal leaves them as they are.
+   */
+  public function testPutOnlyPhoneChangesOnlyPhone() {
+    $this->seedProfile();
+
+    $result = $this->put(['phone' => ' +593 98 765 4321 '], 7, ['language' => 'en']);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame([
+      ['uid' => 7, 'edit' => ['field_telefono' => [LANGUAGE_NONE => [['value' => '+593 98 765 4321']]]]],
+    ], $GLOBALS['myapi_test_user_saves']);
+
+    $data = $result['json']['data'];
+    $this->assertSame('+593 98 765 4321', $data['phone']);
+    $this->assertSame('Juan', $data['first_name']);
+    $this->assertSame('Pérez', $data['last_name']);
+    $this->assertSame('1712345678', $data['dni']);
+    $this->assertSame('en', $data['language']);
+  }
+
+  /**
+   * A PUT with the five keys saves all of them and answers the updated object
+   * with the message.
+   */
+  public function testPutAllKeysChangesAll() {
+    $this->seedProfile();
+
+    $result = $this->put([
+      'first_name' => 'Ana',
+      'last_name'  => 'Gómez',
+      'phone'      => '0987654321',
+      'dni'        => '0912345678001',
+      'language'   => 'en',
+    ]);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame([
+      'field_nombre'    => [LANGUAGE_NONE => [['value' => 'Ana']]],
+      'field_apellidos' => [LANGUAGE_NONE => [['value' => 'Gómez']]],
+      'field_cedula'    => [LANGUAGE_NONE => [['value' => '0912345678001']]],
+      'field_telefono'  => [LANGUAGE_NONE => [['value' => '0987654321']]],
+      'language'        => 'en',
+    ], $GLOBALS['myapi_test_user_saves'][0]['edit']);
+
+    $data = $result['json']['data'];
+    $this->assertSame('Ana', $data['first_name']);
+    $this->assertSame('Gómez', $data['last_name']);
+    $this->assertSame('0987654321', $data['phone']);
+    $this->assertSame('0912345678001', $data['dni']);
+    $this->assertSame('en', $data['language']);
+    $this->assertArrayHasKey('message', $result['json']);
+  }
+
+  /**
+   * phone: null clears the phone (an empty field array is Field API's delete)
+   * and the object answers phone: null.
+   */
+  public function testPutPhoneNullClearsThePhone() {
+    $this->seedProfile();
+
+    $result = $this->put(['phone' => NULL]);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame(
+      ['field_telefono' => [LANGUAGE_NONE => []]],
+      $GLOBALS['myapi_test_user_saves'][0]['edit']
+    );
+    $this->assertNull($result['json']['data']['phone']);
+    $this->assertSame('Juan', $result['json']['data']['first_name']);
+  }
+
+  /**
+   * The save never carries a password, so the hook that revokes sessions on a
+   * password change has nothing to react to.
+   */
+  public function testPutNeverSendsAPassword() {
+    $this->put(['first_name' => 'Ana', 'language' => 'en']);
+
+    $this->assertArrayNotHasKey('pass', $GLOBALS['myapi_test_user_saves'][0]['edit']);
+  }
+
+  /**
+   * A refused body saves nothing — including a valid key next to an invalid
+   * one, and an unknown key next to a valid one.
+   */
+  public function testRefusedBodySavesNothing() {
+    $this->assert422($this->put(['first_name' => 'Ana', 'dni' => '123']), 'invalid_field', 'dni');
+    $this->assert422($this->put(['first_name' => 'Ana', 'roles' => []]), 'invalid_field', 'roles');
+    $this->assert422($this->put(['uid' => 1]), 'invalid_field', 'uid');
+
+    $this->assertSame([], $GLOBALS['myapi_test_user_saves']);
+  }
+
+  /**
+   * The edit mapping on its own: only received keys, NULL phone as an empty
+   * field array.
+   */
+  public function testProfileEditMapping() {
+    $this->assertSame([], myapi_user_profile_edit([]));
+    $this->assertSame(['language' => 'es'], myapi_user_profile_edit(['language' => 'es']));
+    $this->assertSame(
+      ['field_nombre' => [LANGUAGE_NONE => [['value' => 'Ana']]], 'field_telefono' => [LANGUAGE_NONE => []]],
+      myapi_user_profile_edit(['phone' => NULL, 'first_name' => 'Ana'])
     );
   }
 

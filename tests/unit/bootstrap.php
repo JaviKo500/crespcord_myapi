@@ -2927,6 +2927,47 @@ if (!function_exists('user_load')) {
   }
 }
 
+if (!function_exists('user_save')) {
+  /**
+   * Records the save and writes it back into the fixtures (SPEC 141).
+   *
+   * Every call is appended to $GLOBALS['myapi_test_user_saves'] as
+   * ['uid' => int, 'edit' => array], which is what the tests assert: WHICH keys
+   * went to Drupal, in Drupal's own $edit shape. The write-back is only there
+   * so the response built after the save reads the new values the way it does
+   * on a site — 'language' onto the fixture account, and the four profile
+   * fields onto $GLOBALS['myapi_test_profile_fields'], the stub of
+   * myapi_user_fetch_profile_fields() above. An empty field array
+   * ([LANGUAGE_NONE => []]) is Drupal's "delete the value", written back as
+   * NULL. None of Drupal's hooks run here.
+   */
+  function user_save($account, $edit = [], $category = 'account') {
+    $uid = (int) $account->uid;
+    $GLOBALS['myapi_test_user_saves'][] = ['uid' => $uid, 'edit' => $edit];
+
+    if (array_key_exists('language', $edit) && isset($GLOBALS['myapi_test_users'][$uid])) {
+      $GLOBALS['myapi_test_users'][$uid]['language'] = $edit['language'];
+    }
+
+    $map = [
+      'field_nombre'    => 'first_name',
+      'field_apellidos' => 'last_name',
+      'field_cedula'    => 'dni',
+      'field_telefono'  => 'phone',
+    ];
+    foreach ($map as $field => $key) {
+      if (!array_key_exists($field, $edit)) {
+        continue;
+      }
+      $GLOBALS['myapi_test_profile_fields'][$key] = isset($edit[$field][LANGUAGE_NONE][0]['value'])
+        ? $edit[$field][LANGUAGE_NONE][0]['value']
+        : NULL;
+    }
+
+    return $account;
+  }
+}
+
 /**
  * The two column lookups behind a login identifier (SPEC 120).
  *
