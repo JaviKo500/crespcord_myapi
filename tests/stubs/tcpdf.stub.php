@@ -50,6 +50,22 @@ class TCPDF {
 
   public function MultiCell(...$arguments) {}
 
+  public function RoundedRect(...$arguments) {}
+
+  public function setCellPaddings(...$arguments) {}
+
+  public function GetStringWidth(...$arguments) {}
+
+  public function getNumLines(...$arguments) {}
+
+  public function Rect(...$arguments) {}
+
+  public function Line(...$arguments) {}
+
+  public function SetTextColorArray(...$arguments) {}
+
+  public function setFontSpacing(...$arguments) {}
+
   public function Output(...$arguments) {}
 
 }

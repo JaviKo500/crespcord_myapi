@@ -126,7 +126,7 @@ class PaymentReceiptPdfTest extends TestCase {
     ], $data['payer']);
 
     $this->assertSame('2026-07-03', $data['payment']['date']);
-    $this->assertSame('Julio del 2026', $data['payment']['period']);
+    $this->assertSame('Julio 2026', $data['payment']['period']);
     $this->assertSame('125.50', $data['payment']['amount']);
     $this->assertSame('transferencia', $data['payment']['method']);
     $this->assertSame('REF-123', $data['payment']['reference']);
@@ -141,13 +141,13 @@ class PaymentReceiptPdfTest extends TestCase {
 
   // --- Payment date / period --------------------------------------------
 
-  public function testPaymentDate20260703GivesJulioDel2026(): void {
+  public function testPaymentDate20260703GivesJulio2026(): void {
     $id = $this->seedValidScenario([], [
       'field_fecha_de_pago' => [LANGUAGE_NONE => [['value' => '2026-07-03']]],
     ]);
     $data = myapi_payment_receipt_pdf_data($id);
     $this->assertSame('2026-07-03', $data['payment']['date']);
-    $this->assertSame('Julio del 2026', $data['payment']['period']);
+    $this->assertSame('Julio 2026', $data['payment']['period']);
   }
 
   public function testNoPaymentDateGivesEmptyDateAndPeriod(): void {
@@ -173,7 +173,7 @@ class PaymentReceiptPdfTest extends TestCase {
     ]);
     $data = myapi_payment_receipt_pdf_data($id);
     $this->assertSame('2026-07-03', $data['payment']['date']);
-    $this->assertSame('Julio del 2026', $data['payment']['period']);
+    $this->assertSame('Julio 2026', $data['payment']['period']);
   }
 
   // --- Amount ------------------------------------------------------------
@@ -359,7 +359,7 @@ class PaymentReceiptPdfTest extends TestCase {
       ],
       'payment' => [
         'date'      => '2026-07-03',
-        'period'    => 'Julio del 2026',
+        'period'    => 'Julio 2026',
         'amount'    => '125.50',
         'method'    => 'transferencia',
         'bank'      => 'Banco Pichincha',
@@ -423,11 +423,42 @@ class PaymentReceiptPdfTest extends TestCase {
     $this->assertStringStartsWith('%PDF-', $pdf);
   }
 
-  public function testSnPrintsSnForEmptyAndKeepsText(): void {
-    $this->assertSame('S/N', myapi_payment_receipt_pdf_sn(''));
-    $this->assertSame('S/N', myapi_payment_receipt_pdf_sn('   '));
-    $this->assertSame('S/N', myapi_payment_receipt_pdf_sn(NULL));
-    $this->assertSame('X', myapi_payment_receipt_pdf_sn('X'));
+  public function testEmptyTextPrintsDashAndKeepsText(): void {
+    $this->assertSame('—', myapi_payment_receipt_pdf_or_dash(''));
+    $this->assertSame('—', myapi_payment_receipt_pdf_or_dash('   '));
+    $this->assertSame('—', myapi_payment_receipt_pdf_or_dash(NULL));
+    $this->assertSame('X', myapi_payment_receipt_pdf_or_dash('X'));
+  }
+
+  public function testPaymentDateFormats(): void {
+    $this->assertSame('06 nov. 2026', myapi_payment_receipt_pdf_date_short('2026-11-06'));
+    $this->assertSame('03 sept. 2026', myapi_payment_receipt_pdf_date_short('2026-09-03'));
+    $this->assertSame('06/11/2026', myapi_payment_receipt_pdf_date_numeric('2026-11-06'));
+    $this->assertSame('', myapi_payment_receipt_pdf_date_short(''));
+    $this->assertSame('', myapi_payment_receipt_pdf_date_numeric(''));
+  }
+
+  /** @dataProvider provideAmountWords */
+  public function testAmountInSpanishWords(string $amount, string $expected): void {
+    $this->assertSame($expected, myapi_payment_receipt_pdf_amount_words($amount));
+  }
+
+  public static function provideAmountWords(): array {
+    return [
+      'design example' => ['213.70', 'Doscientos trece dólares con 70/100 (USD)'],
+      'one'            => ['1.00', 'Un dólar con 00/100 (USD)'],
+      'zero'           => ['0.50', 'Cero dólares con 50/100 (USD)'],
+      'twenty-one'     => ['21.00', 'Veintiún dólares con 00/100 (USD)'],
+      'one hundred'    => ['100.00', 'Cien dólares con 00/100 (USD)'],
+      'hundred one'    => ['101.00', 'Ciento un dólares con 00/100 (USD)'],
+      'tens and units' => ['45.05', 'Cuarenta y cinco dólares con 05/100 (USD)'],
+      'thousands'      => ['1521.30', 'Mil quinientos veintiún dólares con 30/100 (USD)'],
+      'many thousands' => ['21000.00', 'Veintiún mil dólares con 00/100 (USD)'],
+      'one million'    => ['1000000.00', 'Un millón de dólares con 00/100 (USD)'],
+      'millions mixed' => ['2000150.00', 'Dos millones ciento cincuenta dólares con 00/100 (USD)'],
+      'empty'          => ['', ''],
+      'not a number'   => ['abc', ''],
+    ];
   }
 
   public function testVersion2DrawsButVersion1DoesNotFail(): void {

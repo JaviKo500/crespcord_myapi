@@ -45,7 +45,7 @@
  *     ],
  *     'payment' => [
  *       'date' => string (YYYY-MM-DD, '' if none),
- *       'period' => string ("Julio del 2026", '' if no date),
+ *       'period' => string ("Julio 2026", '' if no date),
  *       'amount' => string (2 decimals, '' if field_valor empty),
  *       'method' => string, 'bank' => string, 'reference' => string,
  *       'detail' => string,
@@ -298,7 +298,7 @@ function myapi_payment_receipt_pdf_date($raw) {
 }
 
 /**
- * Payment period in Spanish: "Julio del 2026". '' when no valid date.
+ * Payment period in Spanish: "Julio 2026". '' when no valid date.
  */
 function myapi_payment_receipt_pdf_period($date) {
   if ($date === '' || strlen($date) < 10) {
@@ -309,7 +309,7 @@ function myapi_payment_receipt_pdf_period($date) {
   if ($month < 1 || $month > 12) {
     return '';
   }
-  return myapi_payment_receipt_pdf_spanish_month($month) . ' del ' . $year;
+  return myapi_payment_receipt_pdf_spanish_month($month) . ' ' . $year;
 }
 
 /**
@@ -524,181 +524,362 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $pdf->SetCreator('myapi');
   $pdf->SetFont('dejavusans', '', 10);
 
-  // PDF metadata also records these; keep the exact strings.
   $pdf->AddPage();
+  // Positions below are absolute; no implicit padding inside cells.
+  $pdf->setCellPaddings(0, 0, 0, 0);
 
-  // ------------------------------------------------------------------ QR
-  // Security code, raw 20 chars, QR error-correction level M.
-  $qr_size = 30.0;
-  $qr_x = 12.0;
-  $qr_y = 44.0;
+  $c = myapi_payment_receipt_pdf_palette();
+  $left = 15.0;
+  $right = 195.0;
+  $width = $right - $left;
+
+  // Texts, every one already resolved to its printable form ('—' if empty).
+  $t = function (array $source, $key) {
+    return myapi_payment_receipt_pdf_or_dash(isset($source[$key]) ? $source[$key] : '');
+  };
+  $date = myapi_payment_receipt_pdf_text(isset($payment['date']) ? $payment['date'] : '');
+  $amount = myapi_payment_receipt_pdf_text(isset($payment['amount']) ? $payment['amount'] : '');
+  $first = myapi_payment_receipt_pdf_text(isset($payer['first_name']) ? $payer['first_name'] : '');
+  $last = myapi_payment_receipt_pdf_text(isset($payer['last_name']) ? $payer['last_name'] : '');
+
+  // --------------------------------------------------------------- top band
+  $pdf->Rect(0, 0, 210, 2.2, 'F', [], $c['band']);
+  $pdf->Rect(0, 2.2, 210, 0.8, 'F', [], $c['band_light']);
+
+  // ------------------------------------------------- header left: condominium
+  // Logo in a rounded light slot; without a (usable) logo there is no slot
+  // and the condominium name takes its place.
+  $logo_path = isset($condominium['logo_path']) ? $condominium['logo_path'] : NULL;
+  $has_logo = myapi_payment_receipt_pdf_drawable_logo($logo_path);
+  $head_y = 15.0;
+  $name_x = $left;
+  if ($has_logo) {
+    $slot = 23.0;
+    $pdf->RoundedRect($left, $head_y, $slot, $slot, 2, '1111', 'DF', ['width' => 0.2, 'color' => $c['border']], $c['fill']);
+    try {
+      // @ suppression: GD/TCPDF must not emit a warning for a broken image.
+      // fitbox 'CM' keeps the aspect ratio, centred in the slot.
+      @$pdf->Image($logo_path, $left + 1.5, $head_y + 1.5, $slot - 3, $slot - 3, '', '', '', TRUE, 300, '', FALSE, FALSE, 0, 'CM', FALSE, FALSE);
+    }
+    catch (Exception $e) {
+      // Corrupt/unreadable image: leave the slot empty, do not fail.
+    }
+    catch (Throwable $e) {
+      // PHP 8 TypeError from GD on a broken file: leave the slot empty.
+    }
+    $name_x = $left + $slot + 5;
+  }
+  $name_w = 132.0 - $name_x;
+
+  $pdf->SetTextColorArray($c['ink']);
+  $pdf->SetFont('dejavusans', 'B', 13);
+  $name = $t($condominium, 'name');
+  $name_lines = min(2, max(1, $pdf->getNumLines($name, $name_w)));
+  $pdf->MultiCell($name_w, 6, $name, 0, 'L', FALSE, 1, $name_x, $head_y + 1, TRUE, 0, FALSE, TRUE, 6 * $name_lines, 'T', FALSE);
+  $cy = $head_y + 1 + 6 * $name_lines + 0.5;
+
+  $pdf->SetTextColorArray($c['muted']);
+  $pdf->SetFont('dejavusans', '', 7);
+  $pdf->MultiCell($name_w, 3.6, 'RUC: ' . $t($condominium, 'ruc') . '  ·  Tel.: ' . $t($condominium, 'phone'), 0, 'L', FALSE, 1, $name_x, $cy, TRUE, 0, FALSE, TRUE, 3.6, 'T', FALSE);
+  $pdf->MultiCell($name_w, 3.6, 'Dirección: ' . $t($condominium, 'address'), 0, 'L', FALSE, 1, $name_x, $cy + 3.8, TRUE, 0, FALSE, TRUE, 7.2, 'T', FALSE);
+
+  // ------------------------------------------------- header right: number
+  $rw = 60.0;
+  $rx = $right - $rw;
+  myapi_payment_receipt_pdf_caps($pdf, $rx, $head_y, $rw, 'COMPROBANTE DE PAGO', 'R', $c['ink_soft']);
+
+  $pdf->SetTextColorArray($c['ink']);
+  $pdf->SetFont('dejavusans', 'B', 16);
+  $pdf->SetXY($rx, $head_y + 4);
+  $pdf->Cell($rw, 8, 'N.º ' . str_pad((string) $number, 6, '0', STR_PAD_LEFT), 0, 1, 'R');
+
+  $period = myapi_payment_receipt_pdf_text(isset($payment['period']) ? $payment['period'] : '');
+  myapi_payment_receipt_pdf_label_value_right($pdf, $rx, $head_y + 13, $rw, 'Período: ', myapi_payment_receipt_pdf_or_dash($period), $c);
+  if ($version >= 2) {
+    myapi_payment_receipt_pdf_label_value_right($pdf, $rx, $head_y + 17, $rw, 'Versión: ', (string) $version, $c);
+  }
+
+  // ------------------------------------------------------------ amount card
+  $card_y = 46.0;
+  $card_h = 34.0;
+  $split = 100.0;
+  $pdf->RoundedRect($left, $card_y, $width, $card_h, 2.5, '1111', 'D', ['width' => 0.25, 'color' => $c['border']]);
+  // Left half filled, rounded on the outer corners only.
+  $pdf->RoundedRect($left, $card_y, $split, $card_h, 2.5, '1001', 'F', [], $c['fill']);
+  $pdf->Line($left + $split, $card_y, $left + $split, $card_y + $card_h, ['width' => 0.25, 'color' => $c['border']]);
+
+  myapi_payment_receipt_pdf_caps($pdf, $left + 7, $card_y + 7, 80, 'VALOR PAGADO', 'L', $c['ink_soft']);
+  $pdf->SetTextColorArray($c['ink']);
+  $pdf->SetFont('dejavusans', 'B', 24);
+  $pdf->SetXY($left + 7, $card_y + 11.5);
+  $pdf->Cell($split - 14, 11, $amount === '' ? '—' : '$' . $amount, 0, 1, 'L');
+  $pdf->SetTextColorArray($c['muted']);
+  $pdf->SetFont('dejavusans', '', 7);
+  $words = myapi_payment_receipt_pdf_amount_words($amount);
+  $pdf->MultiCell($split - 14, 3.6, $words === '' ? '—' : $words, 0, 'L', FALSE, 1, $left + 7, $card_y + 24.5, TRUE, 0, FALSE, TRUE, 7.2, 'T', FALSE);
+
+  $pdf->SetTextColorArray($c['muted']);
+  $pdf->SetFont('dejavusans', '', 7);
+  $pdf->SetXY($left + $split + 7, $card_y + 12.5);
+  $pdf->Cell(60, 4, 'Fecha de pago', 0, 1, 'L');
+  $pdf->SetTextColorArray($c['text']);
+  $pdf->SetFont('dejavusans', 'B', 9);
+  $pdf->SetXY($left + $split + 7, $card_y + 16.5);
+  $pdf->Cell(60, 5, myapi_payment_receipt_pdf_or_dash(myapi_payment_receipt_pdf_date_short($date)), 0, 1, 'L');
+
+  // ------------------------------------------------------- the two tables
+  $col_gap = 8.0;
+  $col_w = ($width - $col_gap) / 2;
+  $table_y = 91.0;
+  $owner_rows = [
+    ['Nombre', myapi_payment_receipt_pdf_or_dash(trim($first . ' ' . $last))],
+    ['Identificación', $t($payer, 'document_number')],
+    ['Teléfono', $t($payer, 'phone')],
+    ['Email', $t($payer, 'email')],
+    ['Dirección', $t($payer, 'address')],
+  ];
+  $transaction_rows = [
+    ['Forma de pago', $t($payment, 'method')],
+    ['Banco', $t($payment, 'bank')],
+    ['Referencia', $t($payment, 'reference')],
+    ['Fecha de pago', myapi_payment_receipt_pdf_or_dash(myapi_payment_receipt_pdf_date_numeric($date))],
+    ['Código del comprobante', myapi_payment_receipt_pdf_or_dash($barcode)],
+  ];
+  // payment.detail is collected in $data but not printed.
+  myapi_payment_receipt_pdf_table($pdf, $left, $table_y, $col_w, 'DATOS DEL PROPIETARIO', $owner_rows, $c);
+  myapi_payment_receipt_pdf_table($pdf, $left + $col_w + $col_gap, $table_y, $col_w, 'DATOS DE LA TRANSACCIÓN', $transaction_rows, $c);
+
+  // ------------------------------------------------------------------ footer
+  $foot_y = 244.0;
+  $pdf->Line($left, $foot_y, $right, $foot_y, ['width' => 0.25, 'color' => $c['line']]);
+
+  // QR of the raw security code, level M. The code itself is not printed.
+  $qr_size = 22.0;
+  $qr_y = $foot_y + 6;
   if ($security_code !== '') {
     try {
-      $pdf->write2DBarcode($security_code, 'QRCODE,M', $qr_x, $qr_y, $qr_size, $qr_size, [], 'N');
+      $pdf->write2DBarcode($security_code, 'QRCODE,M', $left, $qr_y, $qr_size, $qr_size, ['fgcolor' => $c['text']], 'N');
     }
     catch (Exception $e) {
       // A QR that cannot be drawn must not fail the whole document.
     }
   }
-  $pdf->SetFont('dejavusans', '', 8);
-  $pdf->SetXY($qr_x, $qr_y + $qr_size + 1);
-  $pdf->Cell($qr_size + 12, 4, 'Código de seguridad', 0, 1, 'L');
-  // Grouped in 4 for manual reading: K7M2-XXXX-XXXX-XXXX-XXXX.
-  $grouped = trim(chunk_split($security_code, 4, '-'), '-');
-  $pdf->SetX($qr_x);
-  $pdf->Cell($qr_size + 12, 4, myapi_payment_receipt_pdf_sn($grouped), 0, 1, 'L');
+  $pdf->SetTextColorArray($c['text']);
+  $pdf->SetFont('dejavusans', 'B', 8);
+  $pdf->SetXY($left + $qr_size + 5, $qr_y + 4);
+  $pdf->Cell(70, 4, 'Verifique este comprobante', 0, 1, 'L');
+  $pdf->SetTextColorArray($c['muted']);
+  $pdf->SetFont('dejavusans', '', 7);
+  $pdf->MultiCell(62, 3.6, 'Escanee el código QR para confirmar su autenticidad.', 0, 'L', FALSE, 1, $left + $qr_size + 5, $qr_y + 9, TRUE, 0, FALSE, TRUE, 7.2, 'T', FALSE);
 
-  // ------------------------------------------------------------- logo
-  // Reserved slot; a condominium without a logo leaves it blank.
-  $logo_path = isset($condominium['logo_path']) ? $condominium['logo_path'] : NULL;
-  if (myapi_payment_receipt_pdf_drawable_logo($logo_path)) {
-    try {
-      // @ suppression: GD/TCPDF must not emit a warning for a broken image.
-      @$pdf->Image($logo_path, 12, 12, 46, 20, '', '', 'T', TRUE, 150, '', FALSE, FALSE, 0, FALSE, FALSE, FALSE);
-    }
-    catch (Exception $e) {
-      // Corrupt/unreadable image: leave the slot blank, do not fail.
-    }
-    catch (Throwable $e) {
-      // PHP 8 TypeError from GD on a broken file: leave the slot blank.
-    }
-  }
-
-  // ----------------------------------------------------------- header right
-  $rx = 108.0;
-  $rw = 90.0;
-  $pdf->SetFont('dejavusans', 'B', 15);
-  $pdf->SetXY($rx, 12);
-  $pdf->Cell($rw, 8, 'COMPROBANTE DE PAGO', 0, 1, 'L');
-
-  $pdf->SetFont('dejavusans', '', 10);
-  $pdf->SetXY($rx, 22);
-  $pdf->Cell($rw, 6, myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payment['period']) ? $payment['period'] : '')), 0, 1, 'L');
-
-  $pdf->SetXY($rx, 29);
-  $pdf->Cell($rw, 6, 'Número: ' . $number, 0, 1, 'L');
-
-  $y = 35.0;
-  if ($version >= 2) {
-    $pdf->SetXY($rx, $y);
-    $pdf->Cell($rw, 6, 'Versión ' . $version, 0, 1, 'L');
-    $y += 6;
-  }
-
-  // Code128 barcode of "{condominium_nid}-{number}", with caption.
-  $bar_y = max($y + 2, 44.0);
+  // Code128 of "{condominium_nid}-{number}", value spaced out below it.
+  $bar_w = 52.0;
+  $bar_x = $right - $bar_w;
+  $bar_y = $qr_y + 3;
   if ($barcode !== '') {
     try {
-      $pdf->write1DBarcode($barcode, 'C128', $rx, $bar_y, $rw, 14, 0.4, ['position' => '', 'border' => FALSE, 'padding' => 1, 'fgcolor' => [0, 0, 0], 'bgcolor' => FALSE, 'text' => FALSE], 'N');
+      $pdf->write1DBarcode($barcode, 'C128', $bar_x, $bar_y, $bar_w, 10, 0.4, ['position' => '', 'stretch' => TRUE, 'border' => FALSE, 'padding' => 0, 'fgcolor' => $c['text'], 'bgcolor' => FALSE, 'text' => FALSE], 'N');
     }
     catch (Exception $e) {
       // A barcode that cannot be drawn must not fail the whole document.
     }
   }
-  $pdf->SetFont('dejavusans', '', 8);
-  $pdf->SetXY($rx, $bar_y + 15);
-  $pdf->Cell($rw, 4, 'Código de barras del número de comprobante', 0, 1, 'L');
-  $pdf->SetXY($rx, $bar_y + 19);
-  $pdf->Cell($rw, 4, myapi_payment_receipt_pdf_sn($barcode), 0, 1, 'L');
+  $pdf->SetTextColorArray($c['text']);
+  $pdf->SetFont('dejavusans', '', 7);
+  $pdf->setFontSpacing(0.6);
+  $pdf->SetXY($bar_x, $bar_y + 11);
+  $pdf->Cell($bar_w, 4, myapi_payment_receipt_pdf_or_dash($barcode), 0, 1, 'C');
+  $pdf->setFontSpacing(0);
 
-  // ---------------------------------------------------------------- blocks
-  $pdf->SetFont('dejavusans', '', 10);
-  $y = 86.0;
-  $x = 12.0;
-  $w = 186.0;
-
-  // Condominio.
-  $y = myapi_payment_receipt_pdf_section_title($pdf, 'CONDOMINIO', $x, $y, $w);
-  $name = myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($condominium['name']) ? $condominium['name'] : ''));
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Nombre', $name, 8.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'RUC', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($condominium['ruc']) ? $condominium['ruc'] : '')), 6.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Teléfono', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($condominium['phone']) ? $condominium['phone'] : '')), 6.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Dirección', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($condominium['address']) ? $condominium['address'] : '')), 10.0, 24.0);
-  $y += 4;
-
-  // Pagador.
-  $y = myapi_payment_receipt_pdf_section_title($pdf, 'PAGADOR', $x, $y, $w);
-  $first = myapi_payment_receipt_pdf_text(isset($payer['first_name']) ? $payer['first_name'] : '');
-  $last = myapi_payment_receipt_pdf_text(isset($payer['last_name']) ? $payer['last_name'] : '');
-  $contacto = trim($first . ' ' . $last);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Contacto', myapi_payment_receipt_pdf_sn($contacto), 8.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Teléfono', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payer['phone']) ? $payer['phone'] : '')), 6.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Dirección', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payer['address']) ? $payer['address'] : '')), 10.0, 24.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Identificación', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payer['document_number']) ? $payer['document_number'] : '')), 6.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Email', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payer['email']) ? $payer['email'] : '')), 6.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Fecha de pago', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payment['date']) ? $payment['date'] : '')), 6.0);
-  $y += 4;
-
-  // Pago.
-  $y = myapi_payment_receipt_pdf_section_title($pdf, 'PAGO', $x, $y, $w);
-  $amount = myapi_payment_receipt_pdf_text(isset($payment['amount']) ? $payment['amount'] : '');
-  $amount_text = $amount === '' ? 'S/N' : '$ ' . $amount;
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Valor', $amount_text, 8.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Forma de pago', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payment['method']) ? $payment['method'] : '')), 6.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Banco', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payment['bank']) ? $payment['bank'] : '')), 6.0);
-  $y = myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, 'Referencia', myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payment['reference']) ? $payment['reference'] : '')), 6.0);
-  // Detalle: multiline, capped height, excess truncated; never a 2nd page.
-  $detail = myapi_payment_receipt_pdf_sn(myapi_payment_receipt_pdf_text(isset($payment['detail']) ? $payment['detail'] : ''));
-  $pdf->SetXY($x, $y);
-  $pdf->writeHTMLCell($w, 0, $x, $y, '<b>Detalle:</b>', 0, 1, FALSE, TRUE, 'L', TRUE);
-  $y = $pdf->GetY();
-  $pdf->SetFont('dejavusans', '', 10);
-  $pdf->SetXY($x, $y);
-  // Keep detail inside the page: cap its box height.
-  $maxh = max(10.0, 280.0 - $y);
-  // Plain-text cell (ishtml FALSE): the value goes raw, never HTML-escaped.
-  $pdf->MultiCell($w, 5, $detail, 0, 'L', FALSE, 1, $x, $y, TRUE, 0, FALSE, TRUE, $maxh, 'T', FALSE);
+  $pdf->SetTextColorArray($c['muted']);
+  $pdf->SetFont('dejavusans', '', 6.5);
+  $pdf->SetXY($left, 280);
+  $pdf->Cell($width, 4, 'Comprobante generado electrónicamente · Conserve este documento como respaldo de su pago.', 0, 1, 'C');
 
   return $pdf->Output('comprobante.pdf', 'S');
 }
 
 /**
- * Section title row.
- *
- * @return float  New y position.
+ * Colours of the template (RGB).
  */
-function myapi_payment_receipt_pdf_section_title($pdf, $title, $x, $y, $w) {
-  $pdf->SetFont('dejavusans', 'B', 11);
-  $pdf->SetXY($x, $y);
-  $pdf->Cell($w, 6, $title, 0, 1, 'L');
-  $pdf->SetFont('dejavusans', '', 10);
-  return $y + 6;
+function myapi_payment_receipt_pdf_palette() {
+  return [
+    'band'       => [110, 98, 86],
+    'band_light' => [190, 185, 178],
+    'ink'        => [84, 70, 57],
+    'ink_soft'   => [92, 84, 76],
+    'text'       => [45, 45, 45],
+    'muted'      => [110, 106, 101],
+    'line'       => [222, 218, 212],
+    'border'     => [220, 216, 210],
+    'fill'       => [242, 240, 236],
+  ];
 }
 
 /**
- * One "Label: value" row using writeHTMLCell with a bold label; value escaped.
- *
- * @param float $h  Base row height.
- * @param float $maxh  Cap on total cell height; excess truncated.
- *
- * @return float  New y position.
+ * Small, bold, letter-spaced heading ("COMPROBANTE DE PAGO", "VALOR PAGADO").
  */
-function myapi_payment_receipt_pdf_row($pdf, $x, $y, $w, $label, $value, $h, $maxh = 0.0) {
-  $html = '<b>' . myapi_payment_receipt_pdf_esc($label) . ':</b> ' . myapi_payment_receipt_pdf_esc($value);
+function myapi_payment_receipt_pdf_caps($pdf, $x, $y, $w, $text, $align, array $color) {
+  $pdf->SetTextColorArray($color);
+  $pdf->SetFont('dejavusans', 'B', 6.5);
+  $pdf->setFontSpacing(0.35);
   $pdf->SetXY($x, $y);
-  $pdf->writeHTMLCell($w, $h, $x, $y, $html, 0, 1, FALSE, TRUE, 'L', TRUE);
-  $new_y = $pdf->GetY();
-  // writeHTMLCell advances past the cell; clamp so a long value cannot push
-  // following blocks off the single page.
-  if ($maxh > 0 && $new_y > $y + $maxh) {
-    $new_y = $y + $maxh;
+  $pdf->Cell($w, 4, $text, 0, 1, $align);
+  $pdf->setFontSpacing(0);
+}
+
+/**
+ * Right-aligned "Label: **value**" line (header right).
+ */
+function myapi_payment_receipt_pdf_label_value_right($pdf, $x, $y, $w, $label, $value, array $c) {
+  $pdf->SetFont('dejavusans', 'B', 7.5);
+  $value_w = $pdf->GetStringWidth($value) + 0.5;
+  $pdf->SetTextColorArray($c['text']);
+  $pdf->SetXY($x + $w - $value_w, $y);
+  $pdf->Cell($value_w, 4, $value, 0, 0, 'R');
+  $pdf->SetFont('dejavusans', '', 7.5);
+  $label_w = $pdf->GetStringWidth($label);
+  $pdf->SetTextColorArray($c['muted']);
+  $pdf->SetXY($x + $w - $value_w - $label_w, $y);
+  $pdf->Cell($label_w, 4, $label, 0, 0, 'L');
+}
+
+/**
+ * A titled table of "label ........ value" rows with thin separators.
+ *
+ * Values are right-aligned plain text, up to 2 lines; the excess is cut.
+ *
+ * @return float  y below the last separator.
+ */
+function myapi_payment_receipt_pdf_table($pdf, $x, $y, $w, $title, array $rows, array $c) {
+  myapi_payment_receipt_pdf_caps($pdf, $x, $y, $w, $title, 'L', $c['ink_soft']);
+  $y += 6.0;
+  $label_w = 34.0;
+  $value_w = $w - $label_w;
+  $lh = 3.6;
+  foreach ($rows as $row) {
+    [$label, $value] = $row;
+    $pdf->SetFont('dejavusans', '', 8);
+    $lines = min(2, max(1, $pdf->getNumLines($value, $value_w)));
+    $row_h = max(10.0, 6.4 + $lh * $lines);
+
+    $pdf->SetTextColorArray($c['muted']);
+    $pdf->SetXY($x, $y + 3.2);
+    $pdf->Cell($label_w, $lh, $label, 0, 0, 'L', FALSE, '', 0, FALSE, 'T', 'T');
+    $pdf->SetTextColorArray($c['text']);
+    $pdf->MultiCell($value_w, $lh, $value, 0, 'R', FALSE, 1, $x + $label_w, $y + 3.2, TRUE, 0, FALSE, TRUE, $lh * $lines, 'T', FALSE);
+
+    $y += $row_h;
+    $pdf->Line($x, $y, $x + $w, $y, ['width' => 0.2, 'color' => $c['line']]);
   }
-  return $new_y;
+  return $y;
 }
 
 /**
- * "S/N" for empty/whitespace-only text; otherwise the string.
+ * Printable text: '—' for empty/whitespace-only text; otherwise the string.
  */
-function myapi_payment_receipt_pdf_sn($value) {
+function myapi_payment_receipt_pdf_or_dash($value) {
   $value = myapi_payment_receipt_pdf_text($value);
-  return myapi_payment_receipt_pdf_blank($value) ? 'S/N' : $value;
+  return myapi_payment_receipt_pdf_blank($value) ? '—' : $value;
 }
 
 /**
- * HTML-escape a value for use inside writeHTMLCell.
+ * "2026-11-06" -> "06 nov. 2026"; '' for no date.
  */
-function myapi_payment_receipt_pdf_esc($value) {
-  return htmlspecialchars(myapi_payment_receipt_pdf_text($value), ENT_QUOTES, 'UTF-8');
+function myapi_payment_receipt_pdf_date_short($date) {
+  if (!is_string($date) || strlen($date) !== 10) {
+    return '';
+  }
+  $months = [1 => 'ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sept.', 'oct.', 'nov.', 'dic.'];
+  $month = (int) substr($date, 5, 2);
+  if (!isset($months[$month])) {
+    return '';
+  }
+  return substr($date, 8, 2) . ' ' . $months[$month] . ' ' . substr($date, 0, 4);
+}
+
+/**
+ * "2026-11-06" -> "06/11/2026"; '' for no date.
+ */
+function myapi_payment_receipt_pdf_date_numeric($date) {
+  if (!is_string($date) || strlen($date) !== 10) {
+    return '';
+  }
+  return substr($date, 8, 2) . '/' . substr($date, 5, 2) . '/' . substr($date, 0, 4);
+}
+
+/**
+ * Amount in Spanish words: "213.70" -> "Doscientos trece dólares con 70/100 (USD)".
+ *
+ * '' when the amount is empty or not a non-negative number below one billion.
+ */
+function myapi_payment_receipt_pdf_amount_words($amount) {
+  if (!is_string($amount) || !preg_match('/^\d+(\.\d{1,2})?$/', $amount)) {
+    return '';
+  }
+  $parts = explode('.', $amount);
+  $integer = (int) $parts[0];
+  $cents = isset($parts[1]) ? str_pad($parts[1], 2, '0') : '00';
+  if ($integer >= 1000000000) {
+    return '';
+  }
+
+  $millions = intdiv($integer, 1000000);
+  $thousands = intdiv($integer % 1000000, 1000);
+  $rest = $integer % 1000;
+
+  $words = [];
+  if ($integer === 0) {
+    $words[] = 'cero';
+  }
+  if ($millions > 0) {
+    $words[] = $millions === 1 ? 'un millón' : myapi_payment_receipt_pdf_words_below_1000($millions) . ' millones';
+  }
+  if ($thousands > 0) {
+    $words[] = $thousands === 1 ? 'mil' : myapi_payment_receipt_pdf_words_below_1000($thousands) . ' mil';
+  }
+  if ($rest > 0) {
+    $words[] = myapi_payment_receipt_pdf_words_below_1000($rest);
+  }
+
+  if ($integer === 1) {
+    $currency = 'dólar';
+  }
+  elseif ($millions > 0 && $thousands === 0 && $rest === 0) {
+    $currency = 'de dólares';
+  }
+  else {
+    $currency = 'dólares';
+  }
+
+  return ucfirst(implode(' ', $words)) . ' ' . $currency . ' con ' . $cents . '/100 (USD)';
+}
+
+/**
+ * 1..999 in Spanish words, apocopated before a noun ("un", "veintiún").
+ */
+function myapi_payment_receipt_pdf_words_below_1000($n) {
+  $units = [
+    '', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve',
+    'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve',
+    'veinte', 'veintiún', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve',
+  ];
+  $tens = [3 => 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+  $hundreds = [1 => 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos', 'seiscientos', 'setecientos', 'ochocientos', 'novecientos'];
+
+  if ($n === 100) {
+    return 'cien';
+  }
+  $words = [];
+  $h = intdiv($n, 100);
+  $r = $n % 100;
+  if ($h > 0) {
+    $words[] = $hundreds[$h];
+  }
+  if ($r > 0) {
+    $words[] = $r < 30 ? $units[$r] : $tens[intdiv($r, 10)] . ($r % 10 ? ' y ' . $units[$r % 10] : '');
+  }
+  return implode(' ', $words);
 }
 
 /**

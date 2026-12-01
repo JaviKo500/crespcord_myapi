@@ -94,8 +94,8 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
   ],
   'payment' => [
     'date'      => '2026-07-03',             // first 10 chars of field_fecha_de_pago, '' if none
-    'period'    => 'Julio del 2026',         // Spanish month + year, '' if no date
-    'amount'    => '125.50',                 // field_valor, always 2 decimals, '' if empty; printed "$ 125.50"
+    'period'    => 'Julio 2026',             // Spanish month + year, '' if no date
+    'amount'    => '125.50',                 // field_valor, always 2 decimals, '' if empty; printed "$125.50" + in words
     'method'    => '…',                      // field_forma_de_pago
     'bank'      => '…',                      // name of the field_banco taxonomy term
     'reference' => '…',                      // field_referencia
@@ -114,8 +114,8 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
   `field_fecha_de_pago`, `field_valor`, `field_forma_de_pago`, `field_banco`
   (tid → `taxonomy_term_load()->name`), `field_referencia`, `field_detalle`.
 - `payment.date` = first 10 chars of `field_fecha_de_pago`.
-- `payment.period` = `"<Mes> del <YYYY>"`, Spanish month, capitalized
-  ("Julio del 2026").
+- `payment.period` = `"<Mes> <YYYY>"`, Spanish month, capitalized
+  ("Julio 2026").
 - `payment.amount` = `number_format((float) field_valor, 2, '.', '')`.
 - `payer` = `myapi_payment_receipts.billing_snapshot`, a JSON object with
   **exactly six keys**: `first_name`, `last_name`, `document_number`,
@@ -125,23 +125,23 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
 
 ## Missing-data rules (never fails)
 
-- **`S/N`.** Any printed text that is empty or whitespace-only prints **S/N**.
+- **`—`.** Any printed text that is empty or whitespace-only prints **—**.
 - **`''`, never `NULL`.** Every text key in `$data` is a string; absent data
   is `''`. Condominium fields empty → `''`; empty payment date →
   `date=''` + `period=''`; empty `field_valor` → `amount=''`.
 - **No payment date** → `date=''`, `period=''`.
-- **No logo** → blank slot.
+- **No logo** → no logo slot; the condominium name takes its place.
 - **`logo_path`.** `field_logo` (image field) resolved with
   `drupal_realpath()` over its `file_managed` URI. **`NULL`** when there is no
   logo, the file is missing or not readable, or its real MIME (checked on the
   file with `finfo`, not trusting the stored `filemime`) is not `image/png`
-  or `image/jpeg`. A corrupt/unreadable image leaves the slot blank; the
+  or `image/jpeg`. A corrupt/unreadable image counts as no logo; the
   document is still generated. Size is fixed in the template; a huge image is
   scaled down.
-- **`version`.** "Versión N" prints only when `version >= 2`.
+- **`version`.** "Versión: N" prints only when `version >= 2`.
 - **Single page.** `setAutoPageBreak(false)`; multi-line cells have a max
   height and truncate excess; nothing spills to a second page.
-- **Long text** in `Detalle`/address is truncated to its block.
+- **Long text** in table values (e.g. the address) is truncated to its block.
 
 ---
 
@@ -161,17 +161,39 @@ A missing **optional** value is never an error.
 
 ## Template (A4 portrait, Spanish)
 
-One page. **Header left:** condominium logo (`field_logo`, blank slot if
-none) + QR of the raw `security_code`, error-correction **M**, caption
-**"Código de seguridad"** + code grouped in 4. **Header right:** title
-**"COMPROBANTE DE PAGO"**, `period`, **"Número: {number}"**, "Versión N"
-(≥2), **Code128** barcode of `{condominium_nid}-{number}`, caption **"Código
-de barras del número de comprobante"**. **Condominio:** Nombre / RUC /
-Teléfono / Dirección. **Pagador:** Contacto / Teléfono / Dirección /
-Identificación / Email / Fecha de pago. **Pago:** Valor / Forma de pago /
-Banco / Referencia / Detalle. Simple HTML `<b>` labels via `writeHTMLCell`;
-values HTML-escaped. **PDF metadata:** title `Comprobante de pago {number}`,
-creator `myapi`.
+One page, drawn with TCPDF primitives (`Rect`, `RoundedRect`, `Line`,
+`Image`, `Cell`, `MultiCell`); no HTML. Warm brown/grey palette in
+`myapi_payment_receipt_pdf_palette()`.
+
+- **Top band:** a thin coloured strip along the top edge.
+- **Header left:** condominium logo (`field_logo`) fitted in a light rounded
+  slot; beside it the condominium name (bold, up to 2 lines), then
+  "RUC: … · Tel.: …" and "Dirección: …" in small grey text. With no usable
+  logo there is no slot and the name starts at the left margin.
+- **Header right:** "COMPROBANTE DE PAGO" (small letter-spaced caps),
+  **"N.º 000277"** (number zero-padded to 6), "Período: **Julio 2026**",
+  and "Versión: **N**" only when `version >= 2`.
+- **Amount card:** left half on a light fill with "VALOR PAGADO",
+  **`$125.50`** and the amount in words
+  (`myapi_payment_receipt_pdf_amount_words()`: "Ciento veinticinco dólares
+  con 50/100 (USD)"); right half "Fecha de pago" + "03 jul. 2026".
+- **Two tables** (label left in grey, value right-aligned, thin separators):
+  "DATOS DEL PROPIETARIO" — Nombre / Identificación / Teléfono / Email /
+  Dirección; "DATOS DE LA TRANSACCIÓN" — Forma de pago / Banco / Referencia /
+  Fecha de pago (`03/07/2026`) / Código del comprobante
+  (`{condominium_nid}-{number}`).
+- **Detalle** (`payment.detail`) is collected in `$data` but not printed.
+- **Footer:** QR of the raw `security_code` (error-correction **M**; the code
+  is not printed as text) with "Verifique este comprobante" / "Escanee el
+  código QR para confirmar su autenticidad."; Code128 of
+  `{condominium_nid}-{number}` on the right with its value below; and a
+  closing line "Comprobante generado electrónicamente · Conserve este
+  documento como respaldo de su pago."
+
+Values are plain text (never HTML-escaped). Table values are capped at 2
+lines; the excess is cut, so the receipt always fits on
+one page. **PDF metadata:** title `Comprobante de pago {number}`, creator
+`myapi`.
 
 ---
 
@@ -195,11 +217,11 @@ note: `php-eval` writes `/tmp`, then `docker compose cp` copies out, because
 the container `.local` is a root-owned volume; the resulting file is
 `.local/receipt-preview/receipt-{id}.pdf`.)
 
-Manual checks: A4 portrait, single page; title + month + number + QR +
-Code128 + three blocks in order; scan QR on a phone → exactly `security_code`;
-scan Code128 → exactly `{condominium_nid}-{number}`; `field_logo` shown /
-blank; empty RUC/phone/address → `S/N`; tildes; `version=2` → "Versión 2",
-`version=1` → none.
+Manual checks: A4 portrait, single page, laid out as in the template above;
+scan QR on a phone → exactly `security_code`; scan Code128 → exactly
+`{condominium_nid}-{number}`; `field_logo` shown / no slot without it; empty
+RUC/phone/address → `—`; tildes; `version=2` → "Versión: 2", `version=1` →
+none.
 
 ---
 
@@ -208,11 +230,11 @@ blank; empty RUC/phone/address → `S/N`; tildes; `version=2` → "Versión 2",
 `tests/unit/PaymentReceiptPdfTest.php`. Data half: `InvalidArgumentException`
 unknown `id`; `RuntimeException` missing `pagos` / `condominio` /
 `billing_snapshot` invalid-or-missing-key; `barcode`; `2026-07-03 →
-Julio del 2026`; no date → `''/''`; `field_valor 125.5 → 125.50`; empty
+Julio 2026`; no date → `''/''`; `field_valor 125.5 → 125.50`; empty
 condominium → `''` never `NULL`; `logo_path` `NULL` no-logo / nonexistent /
 non-PNG-JPEG. Drawing half: output starts `%PDF-` with full and with
 all-optional-empty `$data`; metadata title `Comprobante de pago 277`; creator
-`myapi`; `S/N`; `version=2`; single page; no `Warning`/`Notice`/`Deprecated`
+`myapi`; `—`; amount in words; date formats; `version=2`; single page; no `Warning`/`Notice`/`Deprecated`
 (warnings-as-errors). `ModuleContractTest` passes with the new include.
 PHPStan `lib/` excluded. `make test`, `make stan`.
 
