@@ -1,6 +1,6 @@
 # SPEC 140 — Emisión del comprobante de pago al completar el pago
 
-> **Estado:** Approved · **Depende de:** SPEC 138 (modelo de comprobantes), SPEC 139 (PDF del comprobante), SPEC 27 (disparadores y destinatarios de "Pago aprobado"), SPEC 22 (verificación del pago), SPEC 25 (notificaciones y push), SPEC 03 (catálogo i18n) · **Fecha:** 2026-12-01
+> **Estado:** Implemented · **Depende de:** SPEC 138 (modelo de comprobantes), SPEC 139 (PDF del comprobante), SPEC 27 (disparadores y destinatarios de "Pago aprobado"), SPEC 22 (verificación del pago), SPEC 25 (notificaciones y push), SPEC 03 (catálogo i18n) · **Fecha:** 2026-12-01
 >
 > **Objetivo:** Cuando un pago pasa a "Completado", reservar el número del comprobante, generar el PDF en una cola, guardarlo como archivo privado y avisar al pagador con un correo con el PDF adjunto y una push con el código del comprobante, ambos en español o inglés.
 
