@@ -1800,7 +1800,9 @@ function myapi_node_presave($node) {
  * Glue only. Independent branches:
  * - 'pagos' created directly with field_estado_pago = "Completado": delegates
  *   to myapi_payment_notify_approved() in includes/myapi.payment_workflow.inc
- *   (the verification-transition case is already covered by
+ *   and, since SPEC 140, to myapi_payment_receipt_issue() in
+ *   includes/myapi.payment_receipt_issue.inc, which reserves the payment
+ *   receipt (the verification-transition case is already covered by
  *   myapi_node_presave() above; this branch only covers direct creation,
  *   where $node->nid did not exist yet in presave).
  * - 'reclamo': delegates to myapi_claim_transaction_create_initial() in
@@ -1875,6 +1877,8 @@ function myapi_node_insert($node) {
     module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
     if (myapi_payment_field_value($node, 'field_estado_pago') === MYAPI_PAYMENT_STATUS_COMPLETED) {
       myapi_payment_notify_approved($node);
+      module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+      myapi_payment_receipt_issue($node);
     }
     return;
   }
@@ -1926,7 +1930,9 @@ function myapi_node_insert($node) {
  *   Covers the "Nuevo" -> "Completado" transition produced by the legacy Rule
  *   'rules_actualizar_saldo_pago' when it auto-saves a 'pagos' node created
  *   directly in "Nuevo" (the Rule already did the balance work; this hook only
- *   notifies). Also delegates to myapi_payment_is_cancellation_transition() /
+ *   notifies and, since SPEC 140, reserves the payment receipt through
+ *   myapi_payment_receipt_issue()). Also delegates to
+ *   myapi_payment_is_cancellation_transition() /
  *   myapi_payment_notify_cancelled() for a back-office "* -> Anulado" update
  *   (the opt-out save from PUT /api/v1/payments/%/cancel never matches it).
  * - 'recibo' / 'alicuota_extra': delegates to myapi_fee_is_sent_transition() /
@@ -1975,6 +1981,8 @@ function myapi_node_update($node) {
     module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
     if (myapi_payment_is_rule_completion($node)) {
       myapi_payment_notify_approved($node);
+      module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+      myapi_payment_receipt_issue($node);
     }
     elseif (myapi_payment_is_cancellation_transition($node)) {
       myapi_payment_notify_cancelled($node);

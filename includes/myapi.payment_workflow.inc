@@ -266,6 +266,12 @@ function myapi_payment_apply_verification($node) {
 
   // Notify the payment's author that it was approved.
   myapi_payment_notify_approved($node);
+
+  // Reserve the payment receipt (SPEC 140). Still inside node_save()'s
+  // transaction, so a rollback of the payment gives the number back; the PDF
+  // is built later by the receipt queue. Never throws.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+  myapi_payment_receipt_issue($node);
 }
 
 /**
