@@ -472,6 +472,47 @@ trigger: SPEC 108's gate answers `409` first.
 The full contract — the texts, the two emails and the admin-only
 conditional body — is in `docs/service-request-notifications.md`.
 
+## Payment receipt generated trigger (SPEC 140)
+
+Fired by the payment receipt queue worker
+(`includes/myapi.payment_receipt_issue.inc`) once a completed payment's
+receipt PDF has been stored. It comes after the `payment_approved`
+notification of the same payment, on the next cron.
+
+| Field | Value |
+|---|---|
+| `type` | `payment_receipt_generated` (`MYAPI_NOTIFICATION_TYPE_PAYMENT_RECEIPT_GENERATED`) |
+| `source_type` / `source_nid` | `payment` / the payment's nid |
+| Recipients | Every uid of `myapi_payment_notify_recipients()`, the same audience as `payment_approved` |
+| `title` | `Comprobante N.º {number} generado`, with `{number}` padded to 6 digits |
+| `body` | `Tu comprobante de pago (Ref. {reference}) ya está disponible. Código: {condominium_nid}-{number}.` |
+| `deep_link` | `target = "payment"`, `id` = the payment's nid, plus the receipt's `unit` and `condominium` |
+
+- **Inbox:** stores the Spanish text, like every other notification.
+  Translating the inbox by `Accept-Language` is a separate spec.
+- **Push:** carries both languages. It is the first trigger that passes
+  `title_i18n` / `body_i18n` to `myapi_notification_create()`, so `headings`
+  and `contents` differ:
+  `{"es": "Comprobante N.º 000277 generado", "en": "Receipt No. 000277 generated"}`.
+  OneSignal picks the language by device.
+- **Code shown:** the code is `{condominium_nid}-{number}`, never the
+  receipt's `security_code`.
+
+### Per-language push (SPEC 140)
+
+`myapi_notification_create()` accepts two optional keys, `title_i18n` and
+`body_i18n`, each `['es' => …, 'en' => …]`:
+
+- They travel in the push only; the inbox row stores `title` / `body`.
+- Without them, the queue item carries `title` / `body` as strings, exactly as
+  before.
+- `myapi_onesignal_send()` and its worker accept either shape:
+  - a string goes out as the same text in `en` and `es`;
+  - an array gives each language its own text, and a missing language falls
+    back to the other one;
+  - the body is truncated per language.
+- An item queued before SPEC 140 is sent unchanged.
+
 ## OneSignal configuration
 
 Set as Drupal variables (in `settings.php` via `$conf[...]` or with

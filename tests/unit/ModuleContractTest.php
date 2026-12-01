@@ -221,6 +221,44 @@ class ModuleContractTest extends TestCase {
   }
 
   /**
+   * Every cron queue of the module, with its worker and the file that holds it.
+   */
+  const QUEUE_WORKERS = [
+    'myapi_onesignal_push'  => ['myapi_onesignal_queue_worker', 'includes/myapi.onesignal.inc'],
+    'myapi_mail_send'       => ['myapi_mail_queue_worker', 'includes/myapi.mail_queue.inc'],
+    // SPEC 140.
+    'myapi_payment_receipt' => ['myapi_payment_receipt_queue_worker', 'includes/myapi.payment_receipt_issue.inc'],
+  ];
+
+  /**
+   * A queue whose worker Drupal cannot find never drains (SPEC 140).
+   *
+   * drupal_cron_run() calls hook_cron_queue_info() and then the worker callback
+   * by name, in the same request. Nothing loads the worker's file for it: the
+   * hook does, with module_load_include(). A queue registered without that
+   * line — or with a worker that moved to another .inc — fills up silently and
+   * every unit test stays green, because they all call the worker by name.
+   */
+  public function testEveryCronQueueHasAWorkerTheHookLoads() {
+    $queues = myapi_cron_queue_info();
+    $this->assertEqualsCanonicalizing(array_keys(self::QUEUE_WORKERS), array_keys($queues), 'the registered queues');
+
+    $this->assertSame(1, preg_match('/function myapi_cron_queue_info\(\) \{.*?\n\}/s', file_get_contents($this->root() . '/myapi.module'), $hook));
+    $declared = $this->infoFiles();
+
+    foreach (self::QUEUE_WORKERS as $queue => list($worker, $file)) {
+      $this->assertSame($worker, $queues[$queue]['worker callback'], $queue);
+      $this->assertStringContainsString('function ' . $worker . '(', file_get_contents($this->root() . '/' . $file), $queue . ': ' . $worker . '() is not in ' . $file);
+      $this->assertContains($file, $declared, $file . ' is not in myapi.info');
+      $this->assertStringContainsString(
+        "module_load_include('inc', 'myapi', '" . substr($file, 0, -4) . "')",
+        $hook[0],
+        $queue . ': hook_cron_queue_info() does not load ' . $file
+      );
+    }
+  }
+
+  /**
    * "Versioned from day one" (CLAUDE.md, rule 6) as an assertion.
    */
   public function testEveryEndpointIsUnderTheVersionOnePrefix() {

@@ -107,6 +107,32 @@ reference, `"0.00"` amount, `NULL` unit/condominium).
 Text is fixed in Spanish, not translated via `myapi_t()` — same criterion as
 the bulletin notification body.
 
+## Receipt on completion ("Comprobante al completar", SPEC 140)
+
+The three approval triggers above also reserve the **payment receipt**. Each
+one calls `myapi_payment_receipt_issue($node)` right after
+`myapi_payment_notify_approved($node)`:
+
+| Trigger | Call site |
+|---|---|
+| Verification transition | End of `myapi_payment_apply_verification()` |
+| Direct creation in `"Completado"` | `pagos` branch of `hook_node_insert()` |
+| `"Nuevo"` → `"Completado"` by the legacy Rule | `myapi_payment_is_rule_completion()` branch of `hook_node_update()` |
+
+- The call runs inside the payment's `node_save()` transaction. It reserves
+  the number and inserts a `pending` row; the PDF, the mail and the push come
+  later from the `myapi_payment_receipt` cron queue.
+- **It never blocks the payment.** Any error is logged to the watchdog, the
+  receipt's own writes are rolled back, and the payment still completes with
+  its balances moved.
+- **Idempotent.** A payment that already has a receipt row, in any status,
+  issues nothing. Re-saving a `"Completado"` payment does not fire any trigger
+  anyway.
+- A payment with no unit, or with a unit that has no condominium, gets no
+  receipt and leaves a warning.
+
+Full description: `docs/payment-receipt-issue.md`.
+
 ## Notification on cancellation
 
 When a `pagos` node is **updated** and `field_estado_pago` moves to
