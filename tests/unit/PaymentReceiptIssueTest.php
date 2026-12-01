@@ -2,6 +2,7 @@
 
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/../../myapi.module';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
 require_once __DIR__ . '/../../includes/myapi.onesignal.inc';
 require_once __DIR__ . '/../../includes/myapi.notification.inc';
@@ -322,6 +323,7 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame(277, $row['number']);
     $this->assertSame(1, $row['version']);
     $this->assertSame(self::PAYMENT, $row['payment_nid']);
+    $this->assertSame(15, $row['payer_uid'], 'the payer is stored on the row');
     $this->assertNull($row['billing_data_id']);
     $this->assertNull($row['pdf_fid']);
     $this->assertSame('pending', $row['status']);
@@ -420,6 +422,7 @@ class PaymentReceiptIssueTest extends TestCase {
     myapi_payment_receipt_issue($this->payment(['uid' => 1]));
 
     $this->assertSame(15, myapi_payment_receipt_issue_payer_uid($this->payment(['uid' => 1]), self::UNIT));
+    $this->assertSame(15, ((array) $this->receiptRows()[0])['payer_uid']);
     $snapshot = json_decode(((array) $this->receiptRows()[0])['billing_snapshot'], TRUE);
     $this->assertSame('ana@example.com', $snapshot['email']);
   }
@@ -483,6 +486,7 @@ class PaymentReceiptIssueTest extends TestCase {
         'version'          => 1,
         'payment_nid'      => self::PAYMENT,
         'billing_data_id'  => NULL,
+        'payer_uid'        => 15,
         'billing_snapshot' => json_encode(['email' => 'billing@example.com'] + array_fill_keys(self::SNAPSHOT_KEYS, 'x')),
         'security_code'    => 'K7M2AAAAAAAAAAAAAAAB',
         'pdf_fid'          => NULL,
@@ -496,8 +500,32 @@ class PaymentReceiptIssueTest extends TestCase {
     return (array) $this->receiptRows()[0];
   }
 
+  /**
+   * The items parked for the next cron.
+   */
   private function requeued() {
-    return array_column(myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE), 'data');
+    return array_column(myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE), 'data');
+  }
+
+  /**
+   * One run of the queue, in the order drupal_cron_run() and `drush queue-run`
+   * follow: hook_cron_queue_info() (which releases the parked items), then the
+   * receipt queue is drained until it is empty.
+   */
+  private function cronRun() {
+    $info = myapi_cron_queue_info();
+    $this->assertSame('myapi_payment_receipt_queue_worker', $info[MYAPI_PAYMENT_RECEIPT_QUEUE]['worker callback']);
+
+    $queue = DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE);
+    $processed = 0;
+    while ($claimed = $queue->claimItem()) {
+      myapi_payment_receipt_queue_worker($claimed->data);
+      $queue->deleteItem($claimed);
+      $processed++;
+      $this->assertLessThan(10, $processed, 'a cron pass must end');
+    }
+
+    return $processed;
   }
 
   public function testASuccessfulRunStoresThePdfAndMarksTheRowGenerated() {
@@ -544,28 +572,92 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame('failed', $this->receipt()['status']);
     $this->assertNull($this->receipt()['pdf_fid']);
     $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 1]], $this->requeued());
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE), 'not back in the queue this cron drains');
     $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
     $this->assertSame(WATCHDOG_WARNING, end($GLOBALS['myapi_test_watchdog'])['severity']);
   }
 
-  public function testTheThirdFailureIsNotRequeuedAndLogsAnError() {
+  public function testAFailedItemIsRetriedOnTheNextCronNotInTheSamePass() {
     $this->seedPendingReceipt(['billing_snapshot' => 'not json']);
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE)->createItem(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
 
-    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
-    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 1]);
-    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 2]);
+    $this->assertSame(1, $this->cronRun(), 'one attempt in the first cron, however long it could run');
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 1]], $this->requeued());
+
+    $this->assertSame(1, $this->cronRun(), 'one attempt in the second cron');
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 2]], $this->requeued());
+  }
+
+  public function testTheThirdCronFailureIsFinalAndLogsAnError() {
+    $this->seedPendingReceipt(['billing_snapshot' => 'not json']);
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE)->createItem(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->cronRun();
+    $this->cronRun();
+    $this->cronRun();
 
     $this->assertSame('failed', $this->receipt()['status']);
-    $this->assertSame([
-      ['receipt_id' => self::RECEIPT, 'attempts' => 1],
-      ['receipt_id' => self::RECEIPT, 'attempts' => 2],
-    ], $this->requeued(), 'the third failure adds nothing');
+    $this->assertSame([], $this->requeued(), 'the third failure parks nothing');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame(0, $this->cronRun(), 'a fourth cron has nothing to do');
     $this->assertSame([], myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'no mail for a failed receipt');
     $this->assertSame([], myapi_test_db_writes('myapi_notifications'), 'no notification for a failed receipt');
     $this->assertSame([], myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE));
-    $last = end($GLOBALS['myapi_test_watchdog']);
-    $this->assertSame(WATCHDOG_ERROR, $last['severity']);
-    $this->assertStringContainsString('giving up', $last['text']);
+
+    $severities = array_column($GLOBALS['myapi_test_watchdog'], 'severity');
+    $this->assertSame([WATCHDOG_WARNING, WATCHDOG_WARNING, WATCHDOG_ERROR], $severities);
+    $this->assertStringContainsString('giving up', end($GLOBALS['myapi_test_watchdog'])['text']);
+  }
+
+  public function testAFailureThatHealsIsGeneratedOnTheNextCron() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE)->createItem(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->cronRun();
+    $this->assertSame('failed', $this->receipt()['status']);
+
+    unset($GLOBALS['myapi_test_file_prepare_fails']);
+    $this->cronRun();
+
+    $this->assertSame('generated', $this->receipt()['status']);
+    $this->assertSame([], $this->requeued());
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE));
+  }
+
+  public function testReleasingRetriesMovesEveryParkedItemOnce() {
+    $retry = DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE);
+    $retry->createItem(['receipt_id' => 1, 'attempts' => 1]);
+    $retry->createItem(['receipt_id' => 2, 'attempts' => 2]);
+
+    $this->assertSame(2, myapi_payment_receipt_issue_release_retries());
+    $this->assertSame(0, myapi_payment_receipt_issue_release_retries(), 'nothing left to release');
+
+    $this->assertSame([], $this->requeued());
+    $this->assertSame([
+      ['receipt_id' => 1, 'attempts' => 1],
+      ['receipt_id' => 2, 'attempts' => 2],
+    ], array_column(myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE), 'data'));
+  }
+
+  public function testHookCronQueueInfoReleasesTheParkedReceipts() {
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE)->createItem(['receipt_id' => 1, 'attempts' => 1]);
+
+    $info = myapi_cron_queue_info();
+
+    $this->assertArrayNotHasKey(MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE, $info, 'nothing drains the holding queue');
+    $this->assertSame([], $this->requeued());
+    $this->assertSame([['receipt_id' => 1, 'attempts' => 1]], array_column(myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE), 'data'));
+  }
+
+  public function testHookCronNoLongerTouchesTheReceiptQueues() {
+    $GLOBALS['myapi_test_db']['myapi_tokens'] = [];
+    $GLOBALS['myapi_test_db']['myapi_password_reset_tokens'] = [];
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE)->createItem(['receipt_id' => 1, 'attempts' => 1]);
+
+    myapi_cron();
+
+    $this->assertCount(1, $this->requeued(), 'the release lives in hook_cron_queue_info() only');
   }
 
   public function testAnUnwritablePrivateDirectoryFailsTheRow() {
@@ -670,17 +762,17 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame('es', $this->runWorkerWithPayer(['language' => ''])['params']['lang']);
   }
 
-  public function testWithAnAdministratorAuthorTheMailGoesToTheLowestOccupantOnly() {
+  public function testTheMailGoesToTheStoredPayerEvenIfTheOccupantsChanged() {
     $GLOBALS['myapi_test_users'] = [
       1  => ['uid' => 1, 'mail' => 'admin@example.com', 'status' => 1, 'roles' => [3 => 'administrator']],
       15 => ['uid' => 15, 'mail' => 'ana@example.com', 'status' => 1, 'language' => 'en'],
       22 => ['uid' => 22, 'mail' => 'luis@example.com', 'status' => 1, 'language' => 'es'],
     ];
+    // Issued for uid 15; by the time cron runs, only 22 occupies the unit.
     $this->seedPendingReceipt(['billing_snapshot' => json_encode(['email' => ''] + array_fill_keys(self::SNAPSHOT_KEYS, 'x'))]);
     $GLOBALS['myapi_test_nodes'][self::PAYMENT]->uid = 1;
     $GLOBALS['myapi_test_db']['field_data_field_ocupante'] = [
       ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_ocupante_target_id' => '22'],
-      ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_ocupante_target_id' => '15'],
     ];
 
     myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
@@ -689,6 +781,42 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertCount(1, $items);
     $this->assertSame('ana@example.com', $items[0]['to']);
     $this->assertSame('en', $items[0]['params']['lang']);
+  }
+
+  public function testWithAnAdministratorAuthorIssueAndMailAreForTheLowestOccupantOnly() {
+    $this->seedEmission();
+    $GLOBALS['myapi_test_users'] = [
+      1  => ['uid' => 1, 'mail' => 'admin@example.com', 'status' => 1, 'roles' => [3 => 'administrator']],
+      15 => ['uid' => 15, 'mail' => 'ana@example.com', 'status' => 1, 'language' => 'en'],
+      22 => ['uid' => 22, 'mail' => 'luis@example.com', 'status' => 1, 'language' => 'es'],
+    ];
+    $GLOBALS['myapi_test_db']['field_data_field_ocupante'] = [
+      ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_ocupante_target_id' => '22'],
+      ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_ocupante_target_id' => '15'],
+    ];
+    $GLOBALS['myapi_test_profile_fields'] = [];
+
+    $payment = $this->payment(['uid' => 1]);
+    $GLOBALS['myapi_test_nodes'][self::PAYMENT] = $payment;
+
+    $id = myapi_payment_receipt_issue($payment);
+    $receipt = myapi_payment_receipt_load($id);
+    $this->assertSame(15, $receipt->payer_uid);
+
+    $receipt->pdf_fid = 5531;
+    myapi_payment_receipt_issue_enqueue_mail($receipt);
+
+    $items = $this->mailItems();
+    $this->assertCount(1, $items);
+    $this->assertSame('ana@example.com', $items[0]['to']);
+    $this->assertSame('en', $items[0]['params']['lang']);
+  }
+
+  public function testARowWithoutPayerUsesTheSnapshotAddressInSpanish() {
+    $item = $this->runWorkerWithPayer(['language' => 'en'], ['payer_uid' => NULL]);
+
+    $this->assertSame('billing@example.com', $item['to']);
+    $this->assertSame('es', $item['params']['lang']);
   }
 
   /**
@@ -738,6 +866,7 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertStringContainsString('$125.50', $body);
     $this->assertStringContainsString('42-277', $body);
     $this->assertStringContainsString('Conserve este documento como respaldo de su pago.', $body);
+    $this->assertStringContainsString('<html lang="es">', $body);
     $this->assertSame('text/html; charset=UTF-8', $message['headers']['Content-Type']);
     $this->assertSame([[
       'filecontent' => '%PDF-1.7 test',
@@ -760,8 +889,37 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertStringContainsString('Hello Ana Muñoz Peñafiel, please find attached the receipt for your payment at Condominio Galicia.', $body);
     $this->assertStringContainsString('Payment date', $body);
     $this->assertStringContainsString('Keep this document as proof of your payment.', $body);
+    $this->assertStringContainsString('<html lang="en">', $body);
     $this->assertSame('receipt-000277.pdf', $message['params']['attachments'][0]['filename']);
     $this->assertSame('application/pdf', $message['params']['attachments'][0]['filemime']);
+
+    unlink($path);
+  }
+
+  public function testAnEmptyPayerNameGetsTheAnonymousGreetingInSpanish() {
+    $path = $this->storedPdf();
+    $params = ['payer_name' => ''] + $this->mailParams('es');
+    $message = ['subject' => '', 'body' => [], 'headers' => [], 'params' => $params, 'send' => TRUE];
+
+    myapi_mail_format_payment_receipt($message, $params);
+
+    $body = implode('', $message['body']);
+    $this->assertStringContainsString('Hola, adjuntamos el comprobante de tu pago en Condominio Galicia.', $body);
+    $this->assertStringNotContainsString('Hola ,', $body);
+
+    unlink($path);
+  }
+
+  public function testAnEmptyPayerNameGetsTheAnonymousGreetingInEnglish() {
+    $path = $this->storedPdf();
+    $params = ['payer_name' => '  '] + $this->mailParams('en');
+    $message = ['subject' => '', 'body' => [], 'headers' => [], 'params' => $params, 'send' => TRUE];
+
+    myapi_mail_format_payment_receipt($message, $params);
+
+    $body = implode('', $message['body']);
+    $this->assertStringContainsString('Hello, please find attached the receipt for your payment at Condominio Galicia.', $body);
+    $this->assertStringNotContainsString('Hello ,', $body);
 
     unlink($path);
   }
@@ -862,6 +1020,140 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'the mail still goes');
     $this->assertSame([], $this->requeued());
     $this->assertStringContainsString('notification could not be created', end($GLOBALS['myapi_test_watchdog'])['text']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The triggers: the three "payment approved" paths of SPEC 27.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * A 'pagos' node in a given status, optionally with the stored original
+   * Drupal hands an update hook.
+   */
+  private function paymentNode($status, $original_status = NULL) {
+    $node = $this->payment([
+      'field_valor'       => [LANGUAGE_NONE => [['value' => '125.50']]],
+      'field_referencia'  => [LANGUAGE_NONE => [['value' => '000123']]],
+      'field_estado_pago' => [LANGUAGE_NONE => [['value' => $status]]],
+    ]);
+    if ($original_status !== NULL) {
+      $node->original = clone $node;
+      $node->original->field_estado_pago[LANGUAGE_NONE][0]['value'] = $original_status;
+    }
+
+    return $node;
+  }
+
+  private function seedTriggers() {
+    $this->seedEmission(['status' => 1]);
+    $GLOBALS['myapi_test_db']['myapi_notifications'] = [];
+  }
+
+  private function approvedNotifications() {
+    $types = [];
+    foreach (myapi_test_db_writes('myapi_notifications') as $write) {
+      foreach ($write['rows'] ?? [] as $row) {
+        $types[] = $row['type'];
+      }
+    }
+
+    return $types;
+  }
+
+  public function testApplyVerificationIssuesTheReceipt() {
+    $this->seedTriggers();
+    $node = $this->paymentNode('Nuevo', 'Pendiente de verificar');
+
+    myapi_payment_apply_verification($node);
+
+    $this->assertSame('Completado', $node->field_estado_pago[LANGUAGE_NONE][0]['value']);
+    $this->assertCount(1, $this->receiptRows());
+    $this->assertSame('pending', ((array) $this->receiptRows()[0])['status']);
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame(['payment_approved'], $this->approvedNotifications(), 'the approval notice still goes, once');
+  }
+
+  public function testTheVerificationTransitionOfPresaveIssuesTheReceipt() {
+    $this->seedTriggers();
+
+    myapi_node_presave($this->paymentNode('Nuevo', 'Pendiente de verificar'));
+
+    $this->assertCount(1, $this->receiptRows());
+  }
+
+  public function testApplyVerificationThatFailsItsPreconditionsIssuesNothing() {
+    $this->seedTriggers();
+    $node = $this->paymentNode('Nuevo', 'Pendiente de verificar');
+    $node->field_valor[LANGUAGE_NONE][0]['value'] = '0';
+
+    myapi_payment_apply_verification($node);
+
+    $this->assertSame('Nuevo', $node->field_estado_pago[LANGUAGE_NONE][0]['value']);
+    $this->assertSame([], $this->receiptRows());
+  }
+
+  public function testAPaymentCreatedCompletedIssuesTheReceipt() {
+    $this->seedTriggers();
+
+    myapi_node_insert($this->paymentNode('Completado'));
+
+    $this->assertCount(1, $this->receiptRows());
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame(['payment_approved'], $this->approvedNotifications());
+  }
+
+  public function testAPaymentCreatedPendingOrNewIssuesNothingOnInsert() {
+    $this->seedTriggers();
+
+    myapi_node_insert($this->paymentNode('Pendiente de verificar'));
+    myapi_node_insert($this->paymentNode('Nuevo'));
+
+    $this->assertSame([], $this->receiptRows());
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+  }
+
+  public function testTheRuleCompletionOnUpdateIssuesTheReceipt() {
+    $this->seedTriggers();
+
+    myapi_node_update($this->paymentNode('Completado', 'Nuevo'));
+
+    $this->assertCount(1, $this->receiptRows());
+    $this->assertSame(['payment_approved'], $this->approvedNotifications());
+  }
+
+  public function testAPaymentThatStaysPendingIssuesNothing() {
+    $this->seedTriggers();
+    $node = $this->paymentNode('Pendiente de verificar', 'Pendiente de verificar');
+
+    myapi_node_presave($node);
+    myapi_node_update($node);
+
+    $this->assertSame([], $this->receiptRows());
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+  }
+
+  public function testAPaymentThatIsCancelledIssuesNothing() {
+    $this->seedTriggers();
+    $node = $this->paymentNode('Anulado', 'Pendiente de verificar');
+
+    myapi_node_presave($node);
+    myapi_node_update($node);
+
+    $this->assertSame([], $this->receiptRows());
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame(['payment_cancelled'], $this->approvedNotifications());
+  }
+
+  public function testEditingACompletedPaymentWithoutChangingItsStatusIssuesNothing() {
+    $this->seedTriggers();
+    $node = $this->paymentNode('Completado', 'Completado');
+
+    myapi_node_presave($node);
+    myapi_node_update($node);
+
+    $this->assertSame([], $this->receiptRows());
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame([], $this->approvedNotifications());
   }
 
 }

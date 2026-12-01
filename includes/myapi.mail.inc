@@ -770,6 +770,32 @@ function myapi_mail_payment_receipt_pdf($fid) {
 }
 
 /**
+ * The greeting sentence of the receipt email.
+ *
+ * With an empty payer name (a profile with no first or last name, and no
+ * billing row) the anonymous variant is used, so the mail never reads
+ * "Hola , adjuntamos…". users.name is NOT a fallback: in production it can be
+ * a document number or an e-mail address.
+ *
+ * @param array  $params  Already-escaped values (see the formatter).
+ * @param string $lang    'es' or 'en'.
+ *
+ * @return string  The sentence; the two values in it are already escaped.
+ */
+function myapi_mail_payment_receipt_intro($params, $lang) {
+  $name = isset($params['payer_name']) ? trim((string) $params['payer_name']) : '';
+
+  if ($name === '') {
+    return myapi_t('payment_receipt_mail_intro_anonymous', ['@condominium' => $params['condominium']], $lang);
+  }
+
+  return myapi_t('payment_receipt_mail_intro', [
+    '@name'        => $name,
+    '@condominium' => $params['condominium'],
+  ], $lang);
+}
+
+/**
  * Builds the HTML body of the receipt email, in the shared shell.
  *
  * @param array  $params  Already-escaped values (see the formatter).
@@ -788,13 +814,11 @@ function myapi_mail_payment_receipt_html($params, $lang) {
   return myapi_mail_reservation_html(
     check_plain(myapi_t('payment_receipt_mail_subject', ['@number' => $params['number']], $lang)),
     check_plain(myapi_t('payment_receipt_mail_heading', [], $lang)),
-    // The two values are already escaped; the sentence around them is ours.
-    myapi_t('payment_receipt_mail_intro', [
-      '@name'        => $params['payer_name'],
-      '@condominium' => $params['condominium'],
-    ], $lang),
+    myapi_mail_payment_receipt_intro($params, $lang),
     $lines,
-    check_plain(myapi_t('payment_receipt_mail_footer', [], $lang))
+    check_plain(myapi_t('payment_receipt_mail_footer', [], $lang)),
+    NULL,
+    $lang
   );
 }
 
@@ -1522,10 +1546,12 @@ function myapi_mail_service_request_closed_admin_html($params) {
  * @param array|NULL $button  Optional 'label' and 'url' (already escaped) for
  *   a call-to-action button printed between the data table and the footer.
  *   NULL (the default) omits it, which is what the two resident emails do.
+ * @param string     $lang    Language of the document, for <html lang>. 'es'
+ *   (the default) for every mail but the translated payment receipt (SPEC 140).
  *
  * @return string  Full HTML document.
  */
-function myapi_mail_reservation_html($title, $heading, $intro, array $lines, $footer, $button = NULL) {
+function myapi_mail_reservation_html($title, $heading, $intro, array $lines, $footer, $button = NULL, $lang = 'es') {
   $font = "font-family:Arial,Helvetica,sans-serif;";
 
   $rows = '';
@@ -1545,7 +1571,7 @@ function myapi_mail_reservation_html($title, $heading, $intro, array $lines, $fo
       . '</table>';
   }
 
-  return '<!DOCTYPE html><html lang="es"><head>'
+  return '<!DOCTYPE html><html lang="' . ($lang === 'en' ? 'en' : 'es') . '"><head>'
     . '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     . '<title>' . $title . '</title>'
     . '</head>'

@@ -29,9 +29,41 @@ if (!defined('MYAPI_PAYMENT_RECEIPT_QUEUE')) {
 }
 
 /**
+ * Holding queue of the receipts waiting for their next attempt.
+ *
+ * Deliberately NOT registered in hook_cron_queue_info(): nothing drains it.
+ * A failed item is parked here and moved back to MYAPI_PAYMENT_RECEIPT_QUEUE by
+ * myapi_payment_receipt_issue_release_retries() from hook_cron_queue_info(),
+ * which drupal_cron_run() and `drush queue-run` invoke BEFORE they claim any
+ * item. Re-enqueuing straight into the main
+ * queue would let the same cron pass claim it again at once, and three
+ * attempts would be spent within a second.
+ */
+define('MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE', 'myapi_payment_receipt_retry');
+
+/**
  * Attempts at a unique security code before the emission gives up.
  */
 define('MYAPI_PAYMENT_RECEIPT_SECURITY_CODE_ATTEMPTS', 3);
+
+/**
+ * Attempts at rendering and storing a receipt PDF before it stays 'failed'.
+ * Normally one attempt per run of the queue (see myapi_cron_queue_info()).
+ */
+define('MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS', 3);
+
+/**
+ * Directory of the receipt PDFs, under the private stream wrapper.
+ *
+ * Not private://comprobantes_pago: that folder holds the images residents
+ * upload with their payments.
+ */
+define('MYAPI_PAYMENT_RECEIPT_DIRECTORY', 'private://payment_receipts');
+
+/**
+ * Mail key of the payment receipt, handled by myapi_mail() in myapi.module.
+ */
+define('MYAPI_PAYMENT_RECEIPT_MAIL_KEY', 'payment_receipt');
 
 /**
  * Reserves the receipt of a payment that just reached "Completado".
@@ -45,7 +77,9 @@ define('MYAPI_PAYMENT_RECEIPT_SECURITY_CODE_ATTEMPTS', 3);
  *  - Idempotence: a payment with ANY row in {myapi_payment_receipts} returns
  *    at once. A 'pending' or 'failed' row already holds a number.
  *  - Resolves unit and condominium. Missing either logs a warning and stops.
- *  - Resolves the payer and freezes its billing snapshot.
+ *  - Resolves the payer, stores its uid on the row (payer_uid) and freezes its
+ *    billing snapshot. The worker mails that stored payer: it never resolves
+ *    the payer a second time.
  *  - Reserves the number and inserts the 'pending' row, retrying the security
  *    code up to MYAPI_PAYMENT_RECEIPT_SECURITY_CODE_ATTEMPTS times when it
  *    collides with its unique key.
@@ -101,6 +135,7 @@ function myapi_payment_receipt_issue($node) {
         'version'          => 1,
         'payment_nid'      => $payment_nid,
         'billing_data_id'  => $billing['billing_data_id'],
+        'payer_uid'        => $payer_uid,
         'billing_snapshot' => drupal_json_encode($billing['snapshot']),
         'pdf_fid'          => NULL,
         'status'           => MYAPI_PAYMENT_RECEIPT_STATUS_PENDING,
@@ -113,7 +148,19 @@ function myapi_payment_receipt_issue($node) {
       ]);
     }
     catch (Throwable $e) {
-      $transaction->rollback();
+      // A deadlock or lost connection may have aborted the whole transaction
+      // already, and then rolling back to the savepoint fails too. That second
+      // error must not replace the first: the original one is what gets
+      // logged below.
+      try {
+        $transaction->rollback();
+      }
+      catch (Throwable $rollback_error) {
+        watchdog('myapi', 'Payment receipt for payment @nid: the savepoint could not be rolled back: @message', [
+          '@nid'     => $payment_nid,
+          '@message' => $rollback_error->getMessage(),
+        ], WATCHDOG_ERROR);
+      }
       throw $e;
     }
     unset($transaction);
@@ -260,24 +307,12 @@ function myapi_payment_receipt_issue_is_code_collision(Exception $e) {
 }
 
 /**
- * Attempts at rendering and storing a receipt PDF before it stays 'failed'.
- */
-define('MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS', 3);
-
-/**
- * Directory of the receipt PDFs, under the private stream wrapper.
- *
- * Not private://comprobantes_pago: that folder holds the images residents
- * upload with their payments.
- */
-define('MYAPI_PAYMENT_RECEIPT_DIRECTORY', 'private://payment_receipts');
-
-/**
  * Queue worker of MYAPI_PAYMENT_RECEIPT_QUEUE: renders and stores the PDF.
  *
  * Runs on cron, after the payment's transaction committed. On success the row
  * gets its pdf_fid and moves to 'generated'. On failure it moves to 'failed'
- * and the item is re-enqueued with attempts + 1, up to
+ * and the item, with attempts + 1, is parked in
+ * MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE until the NEXT cron run, up to
  * MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS; after the last one it stays 'failed'
  * and an error is logged. A retry reuses the number and the security code:
  * only the PDF is rebuilt.
@@ -352,23 +387,8 @@ function myapi_payment_receipt_queue_worker($item) {
 }
 
 /**
- * Loads a receipt row.
- *
- * @param int $receipt_id
- *   The receipt id.
- *
- * @return object|false
- */
-function myapi_payment_receipt_issue_load($receipt_id) {
-  return db_select('myapi_payment_receipts', 'r')
-    ->fields('r')
-    ->condition('r.id', (int) $receipt_id)
-    ->execute()
-    ->fetchObject();
-}
-
-/**
- * Marks a receipt 'failed' and re-enqueues it while attempts remain.
+ * Marks a receipt 'failed' and parks it for the next cron while attempts
+ * remain.
  *
  * @param int $receipt_id
  *   The receipt id.
@@ -403,12 +423,46 @@ function myapi_payment_receipt_issue_fail($receipt_id, array $item, $attempts, T
 
   if ($attempts < MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS) {
     $item['attempts'] = $attempts;
-    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE)->createItem($item);
-    watchdog('myapi', 'Payment receipt @id PDF failed (attempt @n of @max), retry queued: @message', $variables, WATCHDOG_WARNING);
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE)->createItem($item);
+    watchdog('myapi', 'Payment receipt @id PDF failed (attempt @n of @max), retry on the next cron: @message', $variables, WATCHDOG_WARNING);
   }
   else {
     watchdog('myapi', 'Payment receipt @id PDF failed (attempt @n of @max), giving up: @message', $variables, WATCHDOG_ERROR);
   }
+}
+
+/**
+ * Moves every parked receipt back to the receipt queue.
+ *
+ * Called from myapi_cron_queue_info(), which drupal_cron_run() and
+ * `drush queue-run` invoke before claiming any item. The items released here
+ * normally get their next attempt in this same run, one run after they failed
+ * (myapi_cron_queue_info() explains when two attempts can share a minute). Locally,
+ * `make queue` gets it through its queue-run.
+ *
+ * Never throws: a failure here only delays the retries to the next cron.
+ *
+ * @return int
+ *   Number of items released.
+ */
+function myapi_payment_receipt_issue_release_retries() {
+  $released = 0;
+
+  try {
+    $retry = DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE);
+    $queue = DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE);
+
+    while ($claimed = $retry->claimItem()) {
+      $queue->createItem($claimed->data);
+      $retry->deleteItem($claimed);
+      $released++;
+    }
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Payment receipt retries could not be released: @message', ['@message' => $e->getMessage()], WATCHDOG_ERROR);
+  }
+
+  return $released;
 }
 
 /**
@@ -466,17 +520,18 @@ function myapi_payment_receipt_issue_store_pdf($receipt, $pdf) {
 }
 
 /**
- * Mail key of the payment receipt, handled by myapi_mail() in myapi.module.
- */
-define('MYAPI_PAYMENT_RECEIPT_MAIL_KEY', 'payment_receipt');
-
-/**
  * Enqueues the receipt mail to the payer (SPEC 140).
  *
  * Only the payer gets it: the PDF carries their document number, phone and
- * address. The address is the snapshot's e-mail, or the payer account's when
- * the snapshot has none; myapi_mail_queue_enqueue() skips an empty or invalid
- * one with a warning, and the receipt stays 'generated' anyway.
+ * address. The payer is the one STORED on the row (payer_uid) when the receipt
+ * was issued, never resolved again here: the occupants of the unit may have
+ * changed since, and the PDF must not reach someone else's account.
+ *
+ * The address is the snapshot's e-mail, or the payer account's when the
+ * snapshot has none; the language is the payer account's. A row without
+ * payer_uid (created before SPEC 140) uses the snapshot's e-mail only, in
+ * Spanish. myapi_mail_queue_enqueue() skips an empty or invalid address with a
+ * warning, and the receipt stays 'generated' anyway.
  *
  * @param object $receipt
  *   The receipt row, already 'generated' with its pdf_fid.
@@ -495,8 +550,8 @@ function myapi_payment_receipt_issue_enqueue_mail($receipt) {
     throw new RuntimeException('Payment ' . (int) $receipt->payment_nid . ' does not exist.');
   }
 
-  $unit_nid = myapi_payment_receipt_issue_unit_nid($payment);
-  $account = user_load(myapi_payment_receipt_issue_payer_uid($payment, (int) $unit_nid));
+  $payer_uid = isset($receipt->payer_uid) ? (int) $receipt->payer_uid : 0;
+  $account = $payer_uid > 0 ? user_load($payer_uid) : FALSE;
 
   $snapshot = json_decode((string) $receipt->billing_snapshot, TRUE);
   $snapshot = is_array($snapshot) ? $snapshot : [];

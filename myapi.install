@@ -496,6 +496,12 @@ function myapi_schema() {
         'unsigned'    => TRUE,
         'not null'    => FALSE,
       ],
+      'payer_uid' => [
+        'description' => 'Logical FK to dr_users.uid. The payer resolved at emission (SPEC 140): whose data the snapshot holds and who gets the mail. NULL on rows created before SPEC 140.',
+        'type'        => 'int',
+        'unsigned'    => TRUE,
+        'not null'    => FALSE,
+      ],
       'billing_snapshot' => [
         'description' => 'JSON copy of the payer data at emission time.',
         'type'        => 'text',
@@ -5766,4 +5772,25 @@ function myapi_update_7052() {
  */
 function myapi_update_7053() {
   myapi_mail_system_register();
+}
+
+/**
+ * SPEC 140: adds myapi_payment_receipts.payer_uid.
+ *
+ * The payer is resolved once, when the receipt is issued, and stored, so the
+ * cron worker mails the same person whose data the snapshot holds even if the
+ * unit's occupants change in between. Nullable: rows created before this
+ * update have no stored payer.
+ *
+ * Idempotent: a site that already has the column is left untouched.
+ */
+function myapi_update_7054() {
+  if (db_field_exists('myapi_payment_receipts', 'payer_uid')) {
+    return t('SPEC 140: myapi_payment_receipts.payer_uid ya existía; nada que hacer.');
+  }
+
+  $schema = drupal_get_schema_unprocessed('myapi', 'myapi_payment_receipts');
+  db_add_field('myapi_payment_receipts', 'payer_uid', $schema['fields']['payer_uid']);
+
+  return t('SPEC 140: columna myapi_payment_receipts.payer_uid creada.');
 }

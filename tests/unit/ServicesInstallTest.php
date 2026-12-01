@@ -1084,8 +1084,9 @@ class ServicesInstallTest extends TestCase {
     // hook any site has already recorded as applied, so the ceiling moves with
     // them exactly like it did for every update before.
     //
-    // 7053 IS SPEC 140's: it re-registers the HTML mail keys so the new
-    // payment receipt mail goes through MyapiHtmlMailSystem.
+    // 7053 AND 7054 ARE SPEC 140's: 7053 re-registers the HTML mail keys so
+    // the new payment receipt mail goes through MyapiHtmlMailSystem, and 7054
+    // adds myapi_payment_receipts.payer_uid.
     //
     // WHICH IS WHY THE ASSERTIONS BELOW EARN THEIR LINES. They are not
     // bookkeeping: each pins a number some site has already recorded as
@@ -1111,7 +1112,8 @@ class ServicesInstallTest extends TestCase {
     $this->assertStringContainsString('function myapi_update_7051()', $source);
     $this->assertStringContainsString('function myapi_update_7052()', $source);
     $this->assertStringContainsString('function myapi_update_7053()', $source);
-    $this->assertStringNotContainsString('function myapi_update_7054', $source);
+    $this->assertStringContainsString('function myapi_update_7054()', $source);
+    $this->assertStringNotContainsString('function myapi_update_7055', $source);
     // 7028 is still SPEC 81's, not this spec's.
     $this->assertStringContainsString(
       '_myapi_services_install();',

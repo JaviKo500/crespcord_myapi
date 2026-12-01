@@ -107,6 +107,7 @@ try {
       'version'          => 1,
       'payment_nid'      => $payment_nid,
       'billing_data_id'  => $billing_data_id,
+      'payer_uid'        => $uid,
       'billing_snapshot' => $billing_snapshot,
       'security_code'    => $security_code,
       'pdf_fid'          => NULL,

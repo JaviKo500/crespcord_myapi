@@ -2757,6 +2757,28 @@ if (!class_exists('MyapiTestQueue')) {
       return count(myapi_test_queue_items($this->name));
     }
 
+    /**
+     * The oldest unclaimed item of this queue, marked claimed (SPEC 140).
+     *
+     * Enough for the receipt retry release, which claims, re-creates and
+     * deletes. No lease: a claimed item simply stops being offered.
+     */
+    public function claimItem($lease_time = 3600) {
+      foreach ($GLOBALS['myapi_test_queue_items'] ?? [] as $index => $item) {
+        if ($item['queue'] === $this->name && empty($item['claimed'])) {
+          $GLOBALS['myapi_test_queue_items'][$index]['claimed'] = TRUE;
+
+          return (object) ['item_id' => $index, 'data' => $item['data']];
+        }
+      }
+
+      return FALSE;
+    }
+
+    public function deleteItem($item) {
+      unset($GLOBALS['myapi_test_queue_items'][$item->item_id]);
+    }
+
   }
 }
 

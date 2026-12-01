@@ -2685,8 +2685,23 @@ function myapi_cron() {
  * Retry policy differs per queue: a failing push item throws and is retried on
  * the next cron (standard Queue API behaviour), while the mail worker re-enqueues
  * with a bounded attempt counter and drops afterwards (see
- * includes/myapi.mail_queue.inc). The payment receipt worker (SPEC 140) does
- * the same as the mail one, with the receipt row left in 'failed'.
+ * includes/myapi.mail_queue.inc). The payment receipt worker (SPEC 140) also
+ * counts its attempts, but parks a failed item in a holding queue, so each
+ * attempt normally gets its own run.
+ *
+ * ONE DELIBERATE SIDE EFFECT (SPEC 140): this hook releases those parked
+ * receipts back to their queue. It is the one point that both
+ * drupal_cron_run() and `drush queue-run <queue>` go through before they claim
+ * any item, so a plain `queue-run myapi_payment_receipt` line in the crontab
+ * retries a failed receipt without depending on the general cron. Items
+ * parked during a run are NORMALLY released by the next one. Not always: in
+ * production the three crontab lines start together every minute, and the
+ * queue-run of myapi_mail_send or myapi_onesignal_push also invokes this hook.
+ * If one does while the receipt queue-run is still processing other items,
+ * that run can claim the item just released and spend two attempts in the
+ * same minute. Accepted (SPEC 140, decision 21): it never adds attempts beyond
+ * the three. The hook also runs for `drush queue-list` and similar listings;
+ * releasing there only moves an attempt earlier, it never adds one.
  */
 function myapi_cron_queue_info() {
   // Load the includes so the worker callbacks are defined when drupal_cron_run()
@@ -2696,6 +2711,9 @@ function myapi_cron_queue_info() {
   module_load_include('inc', 'myapi', 'includes/myapi.onesignal');
   module_load_include('inc', 'myapi', 'includes/myapi.mail_queue');
   module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+
+  // SPEC 140: see the docblock. Never throws.
+  myapi_payment_receipt_issue_release_retries();
 
   $queues = [];
   $queues[MYAPI_ONESIGNAL_QUEUE] = [
