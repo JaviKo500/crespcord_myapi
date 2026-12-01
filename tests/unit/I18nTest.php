@@ -347,6 +347,168 @@ class I18nTest extends TestCase {
   }
 
 
+  // ---------------------------------------------------------------------
+  // The authenticated user's language (SPEC 141)
+  //
+  // ?lang -> Accept-Language -> users.language of the token's user -> 'es'.
+  // Same one-case-per-process rule as above. The middleware cases call the
+  // real myapi_auth_require_access_token() over the bootstrap's fixture token
+  // table and user_load(), so what is asserted is that the guard itself
+  // registers the language, not only that the setter works.
+  // ---------------------------------------------------------------------
+
+  /**
+   * The plaintext token the middleware cases send.
+   */
+  const TOKEN = 'a-valid-access-token';
+
+  /**
+   * Seeds a valid token for uid 7, whose users.language is $language, and
+   * sends it.
+   */
+  private function authenticateWithLanguage($language, $expires_at = NULL) {
+    require_once __DIR__ . '/../../includes/myapi.response.inc';
+    require_once __DIR__ . '/../../includes/myapi.token.inc';
+    require_once __DIR__ . '/../../includes/myapi.auth.inc';
+    require_once __DIR__ . '/../../includes/myapi.user.inc';
+
+    $GLOBALS['myapi_test_users'] = [
+      7 => ['uid' => 7, 'name' => 'ana', 'status' => 1, 'language' => $language],
+    ];
+    myapi_test_db_seed(['my_api_tokens' => [[
+      'id'                => '1',
+      'uid'               => '7',
+      'access_token_hash' => myapi_token_hash(self::TOKEN),
+      'revoked'           => '0',
+      'access_expires_at' => $expires_at !== NULL ? $expires_at : REQUEST_TIME + 1800,
+    ]]]);
+    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . self::TOKEN;
+  }
+
+  /**
+   * Level 3: no ?lang and no Accept-Language, an authenticated user whose
+   * users.language is 'en' gets English messages.
+   *
+   * @runInSeparateProcess
+   * @preserveGlobalState disabled
+   */
+  public function testAuthenticatedUserLanguageIsTheFallback() {
+    unset($_GET['lang'], $_SERVER['HTTP_ACCEPT_LANGUAGE']);
+    $this->authenticateWithLanguage('en');
+
+    myapi_auth_require_access_token();
+
+    $this->assertSame('en', myapi_get_lang());
+    $this->assertSame('Profile updated successfully.', myapi_t('profile_updated'));
+  }
+
+  /**
+   * Level 2 over level 3: Accept-Language outranks the user's language, so no
+   * client that already sends the header changes behaviour (decision 14).
+   *
+   * @runInSeparateProcess
+   * @preserveGlobalState disabled
+   */
+  public function testAcceptLanguageOutranksTheUserLanguage() {
+    unset($_GET['lang']);
+    $_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'es-EC,es;q=0.9';
+    $this->authenticateWithLanguage('en');
+
+    myapi_auth_require_access_token();
+
+    $this->assertSame('es', myapi_get_lang());
+  }
+
+  /**
+   * Level 1 over levels 2 and 3: ?lang wins over the header and the user.
+   *
+   * @runInSeparateProcess
+   * @preserveGlobalState disabled
+   */
+  public function testLangParameterOutranksHeaderAndUser() {
+    $_GET['lang'] = 'en';
+    $_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'es';
+    $this->authenticateWithLanguage('es');
+
+    myapi_auth_require_access_token();
+
+    $this->assertSame('en', myapi_get_lang());
+  }
+
+  /**
+   * Level 4: an authenticated user with an empty users.language (the site
+   * default) answers 'es'.
+   *
+   * @runInSeparateProcess
+   * @preserveGlobalState disabled
+   */
+  public function testUserWithoutLanguageFallsBackToSpanish() {
+    unset($_GET['lang'], $_SERVER['HTTP_ACCEPT_LANGUAGE']);
+    $this->authenticateWithLanguage('');
+
+    myapi_auth_require_access_token();
+
+    $this->assertSame('es', myapi_get_lang());
+  }
+
+  /**
+   * A language resolved BEFORE the middleware ran does not pin the request:
+   * registering the user's language forgets it (the risk the spec names).
+   *
+   * @runInSeparateProcess
+   * @preserveGlobalState disabled
+   */
+  public function testMiddlewareResetsALanguageResolvedEarlier() {
+    unset($_GET['lang'], $_SERVER['HTTP_ACCEPT_LANGUAGE']);
+    $this->assertSame('es', myapi_get_lang(), 'resolved before authentication');
+
+    $this->authenticateWithLanguage('en');
+    myapi_auth_require_access_token();
+
+    $this->assertSame('en', myapi_get_lang());
+  }
+
+  /**
+   * A 401 is answered in Spanish when there is no ?lang and no header, even
+   * when the token belongs to an 'en' user: the user's language is registered
+   * only after the guard accepts the token.
+   *
+   * @runInSeparateProcess
+   * @preserveGlobalState disabled
+   */
+  public function testUnauthorizedAnswersWithoutTheUserLanguage() {
+    unset($_GET['lang'], $_SERVER['HTTP_ACCEPT_LANGUAGE']);
+    $this->authenticateWithLanguage('en', REQUEST_TIME - 1);
+
+    $result = myapi_test_capture('myapi_auth_require_access_token');
+
+    $this->assertSame(401, $result['status']);
+    $this->assertSame('invalid_token', $result['json']['error_code']);
+    $this->assertSame(myapi_t('invalid_token', [], 'es'), $result['json']['error']);
+    $this->assertSame('es', myapi_get_lang());
+  }
+
+  /**
+   * The setter accepts only the two catalogue languages; anything else —
+   * NULL included — means "no user language".
+   *
+   * @runInSeparateProcess
+   * @preserveGlobalState disabled
+   */
+  public function testSetUserLangIgnoresUnsupportedValues() {
+    unset($_GET['lang'], $_SERVER['HTTP_ACCEPT_LANGUAGE']);
+
+    myapi_set_user_lang('en');
+    $this->assertSame('en', myapi_get_lang());
+
+    myapi_set_user_lang('fr');
+    $this->assertSame('es', myapi_get_lang());
+
+    myapi_set_user_lang('en');
+    myapi_set_user_lang(NULL);
+    $this->assertSame('es', myapi_get_lang());
+  }
+
   /**
    * Catalogue keys that no longer exist anywhere else in the module.
    *

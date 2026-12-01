@@ -42,6 +42,9 @@ function myapi_auth_parse_bearer() {
  *   3. access_expires_at >= REQUEST_TIME.
  *   4. Owner user exists and is active (status = 1).
  *
+ * On success it also registers the owner's language with myapi_set_user_lang()
+ * (SPEC 141).
+ *
  * @return object  The my_api_tokens row (guaranteed valid).
  */
 function myapi_auth_require_access_token() {
@@ -71,6 +74,12 @@ function myapi_auth_require_access_token() {
   if (!$account || $account->status != 1) {
     myapi_error('invalid_token', 401);
   }
+
+  // SPEC 141. From here on the request has a user, and the user's language is
+  // the fallback after ?lang and Accept-Language. Registered only now, so every
+  // 401 above still resolves without it.
+  module_load_include('inc', 'myapi', 'includes/myapi.user');
+  myapi_set_user_lang(myapi_user_language($account));
 
   return $row;
 }

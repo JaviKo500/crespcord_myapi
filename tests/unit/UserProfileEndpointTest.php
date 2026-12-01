@@ -53,6 +53,10 @@ class UserProfileEndpointTest extends TestCase {
     $GLOBALS['myapi_test_variables'] = [];
     unset($GLOBALS['myapi_test_flood_counting']);
     myapi_test_db_seed();
+    // The middleware registers the token user's language for the request, and
+    // in a test process the "request" never ends: forget it, or the next
+    // class's 'es' precondition reads this one's 'en'.
+    myapi_set_user_lang(NULL);
   }
 
   /**
@@ -539,6 +543,36 @@ class UserProfileEndpointTest extends TestCase {
     $this->assertSame(3, $GLOBALS['myapi_test_flood_calls'][0]['threshold']);
     $this->assertSame(600, $GLOBALS['myapi_test_flood_calls'][0]['window']);
     $this->assertSame(600, $GLOBALS['myapi_test_flood_calls'][1]['window']);
+  }
+
+  /**
+   * A PUT that changes language answers in the NEW language when nothing else
+   * decides it: no ?lang, no Accept-Language.
+   */
+  public function testPutChangingLanguageAnswersInTheNewOne() {
+    unset($_GET['lang'], $_SERVER['HTTP_ACCEPT_LANGUAGE']);
+
+    $result = $this->put(['language' => 'en'], 7, ['language' => 'es']);
+
+    $this->assertSame('Profile updated successfully.', $result['json']['message']);
+    $this->assertSame('en', myapi_get_lang());
+  }
+
+  /**
+   * ...but Accept-Language still outranks it, on the PUT as everywhere else.
+   */
+  public function testPutChangingLanguageKeepsAcceptLanguage() {
+    unset($_GET['lang']);
+    $_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'es';
+
+    try {
+      $result = $this->put(['language' => 'en'], 7, ['language' => 'es']);
+    }
+    finally {
+      unset($_SERVER['HTTP_ACCEPT_LANGUAGE']);
+    }
+
+    $this->assertSame('Perfil actualizado correctamente.', $result['json']['message']);
   }
 
   /**

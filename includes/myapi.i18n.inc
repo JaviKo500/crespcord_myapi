@@ -5,48 +5,98 @@
  * Internationalization helpers for the myapi module.
  *
  * Resolves the request language from a 'lang' query parameter, falling back to
- * the Accept-Language header, and translates system messages (errors and
- * optional success messages) through a small in-code catalogue. Only 'es' and
- * 'en' are supported; 'es' is the default.
+ * the Accept-Language header, then to the authenticated user's own language
+ * (SPEC 141), and translates system messages (errors and optional success
+ * messages) through a small in-code catalogue. Only 'es' and 'en' are
+ * supported; 'es' is the default.
  */
+
+/**
+ * The per-request language state shared by the two functions below.
+ *
+ * One static behind a reference instead of a static in each function, because
+ * they have to see the same values: myapi_set_user_lang() forgets the language
+ * myapi_get_lang() already resolved, and the middleware may run after
+ * something resolved it (a function static could not be reset from outside).
+ *
+ * @return array
+ *   ['resolved' => string|NULL, 'user' => string|NULL], by reference.
+ */
+function &_myapi_lang_state() {
+  static $state = ['resolved' => NULL, 'user' => NULL];
+  return $state;
+}
 
 /**
  * Resolves the request language.
  *
- * A 'lang' query parameter takes priority over Accept-Language: it lets the
- * password/reset web page keep rendering in whatever language its email link
- * was generated in (see myapi_auth_password_forgot()), regardless of the
- * browser's own Accept-Language header. When no valid 'lang' parameter is
- * present, falls back to the first two characters of Accept-Language, and
- * defaults to 'es' when neither is present or valid. The result is cached in a
- * static variable so the language is resolved only once per request.
+ * In this order (SPEC 141):
+ *   1. A 'lang' query parameter, 'es' or 'en' (its first two characters,
+ *      case-insensitive). It lets the password/reset web page keep rendering
+ *      in whatever language its email link was generated in (see
+ *      myapi_auth_password_forgot()), regardless of the browser's own header.
+ *   2. Accept-Language, when its first two characters are 'es' or 'en'.
+ *   3. The authenticated user's users.language, as registered by
+ *      myapi_set_user_lang() once the request passed the access-token
+ *      middleware. A request that never authenticated (a 401, a public
+ *      endpoint) has no user language and skips this level.
+ *   4. 'es'.
+ *
+ * The user's language goes AFTER the header (decision 14): no endpoint changes
+ * behaviour for a client that already sends Accept-Language. The result is
+ * memoised, so one response cannot be split between two languages; only
+ * myapi_set_user_lang() makes it resolve again.
  *
  * @return string  Either 'es' or 'en'.
  */
 function myapi_get_lang() {
-  static $lang;
+  $state = &_myapi_lang_state();
 
-  if (isset($lang)) {
-    return $lang;
+  if ($state['resolved'] !== NULL) {
+    return $state['resolved'];
   }
 
   $allowed = ['es', 'en'];
-  $default = 'es';
 
   if (isset($_GET['lang']) && is_string($_GET['lang'])) {
     $candidate = strtolower(substr($_GET['lang'], 0, 2));
     if (in_array($candidate, $allowed, TRUE)) {
-      $lang = $candidate;
-      return $lang;
+      return $state['resolved'] = $candidate;
     }
   }
 
-  $header = isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) ? $_SERVER['HTTP_ACCEPT_LANGUAGE'] : '';
+  $header = isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) && is_string($_SERVER['HTTP_ACCEPT_LANGUAGE'])
+    ? $_SERVER['HTTP_ACCEPT_LANGUAGE']
+    : '';
   $candidate = strtolower(substr($header, 0, 2));
+  if (in_array($candidate, $allowed, TRUE)) {
+    return $state['resolved'] = $candidate;
+  }
 
-  $lang = in_array($candidate, $allowed, TRUE) ? $candidate : $default;
+  if ($state['user'] !== NULL) {
+    return $state['resolved'] = $state['user'];
+  }
 
-  return $lang;
+  return $state['resolved'] = 'es';
+}
+
+/**
+ * Registers the authenticated user's language for this request (SPEC 141).
+ *
+ * Called by myapi_auth_require_access_token() once the token and the account
+ * are valid, and again by PUT /api/v1/users/me after it saves a new language,
+ * so that response is already in the language that results from the new
+ * value. Forgets the memoised answer of myapi_get_lang() in both cases: an
+ * error resolved before the middleware ran must not pin the language of the
+ * rest of the request.
+ *
+ * @param string|null $lang
+ *   'es' or 'en'; anything else (NULL included) means "no user language".
+ */
+function myapi_set_user_lang($lang) {
+  $state = &_myapi_lang_state();
+  $state['user'] = ($lang === 'es' || $lang === 'en') ? $lang : NULL;
+  $state['resolved'] = NULL;
 }
 
 /**

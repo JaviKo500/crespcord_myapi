@@ -108,6 +108,11 @@ function myapi_user_me_update($account, $body) {
 
   $account = user_load($account->uid, TRUE);
 
+  // The response goes out in the language that results from the NEW value:
+  // the one registered by the middleware is the one this PUT may just have
+  // changed.
+  myapi_set_user_lang(myapi_user_language($account));
+
   myapi_respond(myapi_user_build_payload($account), 200, 'profile_updated');
 }
 
