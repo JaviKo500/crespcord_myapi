@@ -57,6 +57,11 @@ function myapi_flood_is_allowed($event, $identifier, $limit_var, $window_var) {
     // with myapi_flood_is_allowed() and never with myapi_flood_check(), because
     // a silenced recipient is a 'muted' in a 200 and not a 429.
     'myapi_flood_chat_notify_thread_limit' => 1,
+    // SPEC 141. Per uid, and every authenticated PUT /api/v1/users/me counts,
+    // valid or not (decision 11): the 409 for a DNI already in use tells
+    // whether a number is registered, and ten edits an hour bounds how many a
+    // token can probe while leaving far more than a real profile ever needs.
+    'myapi_flood_profile_update_limit'   => 10,
   ];
   static $window_defaults = [
     'myapi_flood_login_user_window'       => 3600,
@@ -71,6 +76,7 @@ function myapi_flood_is_allowed($event, $identifier, $limit_var, $window_var) {
     // Sixty seconds: long enough that a burst of messages is one banner, short
     // enough that a reply five minutes later still raises one.
     'myapi_flood_chat_notify_thread_window' => 60,
+    'myapi_flood_profile_update_window'   => 3600,
   ];
 
   $default_limit  = isset($limit_defaults[$limit_var])   ? $limit_defaults[$limit_var]   : 10;
@@ -123,6 +129,7 @@ function myapi_flood_register($event, $identifier, $window_var) {
     // Sixty seconds: long enough that a burst of messages is one banner, short
     // enough that a reply five minutes later still raises one.
     'myapi_flood_chat_notify_thread_window' => 60,
+    'myapi_flood_profile_update_window'   => 3600,
   ];
 
   $default_window = isset($window_defaults[$window_var]) ? $window_defaults[$window_var] : 3600;

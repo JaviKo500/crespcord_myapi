@@ -549,6 +549,22 @@ if (!function_exists('flood_is_allowed')) {
       return FALSE;
     }
 
+    // SPEC 141. A COUNTING mode, off unless a test turns it on: the answer is
+    // whether fewer than $threshold events with this name and identifier have
+    // been registered so far — what the real one computes over {flood}, minus
+    // the window, which no unit test can let pass. It exists so "the 11th
+    // attempt is a 429" is asserted against the order the resource checks and
+    // registers in, not against a switch the test flips by hand.
+    if (!empty($GLOBALS['myapi_test_flood_counting'])) {
+      $registered = 0;
+      foreach ($GLOBALS['myapi_test_flood_calls'] as $call) {
+        if ($call['call'] === 'register' && $call['event'] === $name && $call['identifier'] === $identifier) {
+          $registered++;
+        }
+      }
+      return $registered < $threshold;
+    }
+
     return isset($GLOBALS['myapi_test_flood_allowed']) ? $GLOBALS['myapi_test_flood_allowed'] : TRUE;
   }
 }

@@ -14,6 +14,7 @@ module_load_include('inc', 'myapi', 'includes/myapi.response');
 module_load_include('inc', 'myapi', 'includes/myapi.i18n');
 module_load_include('inc', 'myapi', 'includes/myapi.token');
 module_load_include('inc', 'myapi', 'includes/myapi.auth');
+module_load_include('inc', 'myapi', 'includes/myapi.flood');
 module_load_include('inc', 'myapi', 'includes/myapi.user');
 
 /**
@@ -75,6 +76,13 @@ function myapi_user_me_put() {
  *   an unparseable one.
  */
 function myapi_user_me_update($account, $body) {
+  // Every authenticated PUT is an attempt, valid or not, and it is counted
+  // BEFORE the body is looked at: the 409 below reveals whether a DNI is
+  // registered, and the limit is what keeps a token from probing numbers.
+  $uid = (string) (int) $account->uid;
+  myapi_flood_check('myapi_profile_update', $uid, 'myapi_flood_profile_update_limit', 'myapi_flood_profile_update_window');
+  myapi_flood_register('myapi_profile_update', $uid, 'myapi_flood_profile_update_window');
+
   $result = myapi_user_profile_validate($body);
   if (!$result['ok']) {
     myapi_error($result['error_code'], 422, ['@field' => $result['field']]);

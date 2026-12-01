@@ -7,6 +7,7 @@ require_once __DIR__ . '/../../includes/myapi.response.inc';
 require_once __DIR__ . '/../../includes/myapi.i18n.inc';
 require_once __DIR__ . '/../../includes/myapi.token.inc';
 require_once __DIR__ . '/../../includes/myapi.auth.inc';
+require_once __DIR__ . '/../../includes/myapi.flood.inc';
 require_once __DIR__ . '/../../includes/myapi.user.inc';
 require_once __DIR__ . '/../../resources/user.resource.inc';
 
@@ -38,6 +39,9 @@ class UserProfileEndpointTest extends TestCase {
     $_SERVER['REQUEST_METHOD'] = 'GET';
     unset($_SERVER['HTTP_AUTHORIZATION'], $GLOBALS['myapi_test_profile_fields']);
     $GLOBALS['myapi_test_user_saves'] = [];
+    $GLOBALS['myapi_test_flood_calls'] = [];
+    $GLOBALS['myapi_test_variables'] = [];
+    unset($GLOBALS['myapi_test_flood_counting'], $GLOBALS['myapi_test_flood_allowed'], $GLOBALS['myapi_test_flood_denied']);
   }
 
   protected function tearDown(): void {
@@ -45,6 +49,9 @@ class UserProfileEndpointTest extends TestCase {
     unset($_SERVER['HTTP_AUTHORIZATION'], $GLOBALS['myapi_test_profile_fields']);
     $GLOBALS['myapi_test_users'] = [];
     $GLOBALS['myapi_test_user_saves'] = [];
+    $GLOBALS['myapi_test_flood_calls'] = [];
+    $GLOBALS['myapi_test_variables'] = [];
+    unset($GLOBALS['myapi_test_flood_counting']);
     myapi_test_db_seed();
   }
 
@@ -469,6 +476,69 @@ class UserProfileEndpointTest extends TestCase {
     $this->assertFalse(myapi_user_dni_in_use('0912345678', 7), 'node rows are not users');
     $this->assertFalse(myapi_user_dni_in_use('1312345678', 7), 'deleted rows do not count');
     $this->assertFalse(myapi_user_dni_in_use('9999999999', 7));
+  }
+
+  /**
+   * The 11th PUT of the same user inside the window is 429 too_many_attempts,
+   * and it saves nothing. The first ten — valid or not — go through.
+   */
+  public function testEleventhPutIs429() {
+    $GLOBALS['myapi_test_flood_counting'] = TRUE;
+
+    for ($i = 1; $i <= 10; $i++) {
+      // Odd attempts invalid, even ones valid: both count.
+      $body = $i % 2 ? ['language' => 'fr'] : ['first_name' => 'Ana'];
+      $this->assertNotSame(429, $this->put($body)['status'], 'attempt ' . $i);
+    }
+    $saves = count($GLOBALS['myapi_test_user_saves']);
+
+    $result = $this->put(['first_name' => 'Ana']);
+
+    $this->assertSame(429, $result['status']);
+    $this->assertSame('too_many_attempts', $result['json']['error_code']);
+    $this->assertCount($saves, $GLOBALS['myapi_test_user_saves'], 'the 11th saved nothing');
+  }
+
+  /**
+   * The counter is per user: another uid still gets through.
+   */
+  public function testFloodIsPerUser() {
+    $GLOBALS['myapi_test_flood_counting'] = TRUE;
+    for ($i = 1; $i <= 10; $i++) {
+      $this->put(['first_name' => 'Ana'], 7);
+    }
+
+    $this->assertSame(429, $this->put(['first_name' => 'Ana'], 7)['status']);
+    $this->assertSame(200, $this->put(['first_name' => 'Ana'], 8)['status']);
+  }
+
+  /**
+   * The check and the register run before the body is validated, with the
+   * event, the uid, and the default limit and window of the spec.
+   */
+  public function testFloodIsCheckedAndRegisteredBeforeValidation() {
+    $this->put(NULL, 42);
+
+    $this->assertSame([
+      ['call' => 'is_allowed', 'event' => 'myapi_profile_update', 'threshold' => 10, 'window' => 3600, 'identifier' => '42'],
+      ['call' => 'register', 'event' => 'myapi_profile_update', 'window' => 3600, 'identifier' => '42'],
+    ], $GLOBALS['myapi_test_flood_calls']);
+  }
+
+  /**
+   * The limit and the window are read from their Drupal variables.
+   */
+  public function testFloodVariablesOverrideTheDefaults() {
+    $GLOBALS['myapi_test_variables'] = [
+      'myapi_flood_profile_update_limit'  => 3,
+      'myapi_flood_profile_update_window' => 600,
+    ];
+
+    $this->put(['first_name' => 'Ana']);
+
+    $this->assertSame(3, $GLOBALS['myapi_test_flood_calls'][0]['threshold']);
+    $this->assertSame(600, $GLOBALS['myapi_test_flood_calls'][0]['window']);
+    $this->assertSame(600, $GLOBALS['myapi_test_flood_calls'][1]['window']);
   }
 
   /**
