@@ -237,7 +237,12 @@ Queue item params (all values already escaped):
 
 - **Inbox:** the Spanish text.
 - **Push:** `headings`/`contents` in `es` and `en` (`title_i18n`/`body_i18n`).
-  OneSignal picks the language by device.
+  OneSignal picks the language **of the OneSignal user**, not of each device:
+  with SDK v5 the language is one property per user, shared by all their
+  subscriptions, and set by the last device that opened a session or by the
+  app (`OneSignal.User.setLanguage()`). A user with an iPhone in Spanish and an
+  Android in English gets the Spanish text on both. A language other than
+  `es`/`en` falls back to `en`.
 - **Deep link:** `target = payment`, `id` = the payment's nid.
 - **Code:** the push and the inbox show `{condominium_nid}-{number}` (the value
   under the PDF's barcode), **never** the `security_code`, which is the QR's

@@ -396,7 +396,8 @@ function myapi_notification_building_admin_uids($condominium_id) {
  *                       (optional, SPEC 109: 'resident' by default), and
  *                       'title_i18n' / 'body_i18n' (optional, SPEC 140):
  *                       ['es' => ..., 'en' => ...]. They travel in the push
- *                       only, one text per device language; the inbox row
+ *                       only, one text per language (OneSignal picks by the
+ *                       language of the OneSignal user); the inbox row
  *                       always stores 'title' / 'body'. Without them the push
  *                       carries 'title' / 'body' as before.
  *

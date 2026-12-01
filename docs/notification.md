@@ -494,7 +494,12 @@ notification of the same payment, on the next cron.
   `title_i18n` / `body_i18n` to `myapi_notification_create()`, so `headings`
   and `contents` differ:
   `{"es": "Comprobante N.º 000277 generado", "en": "Receipt No. 000277 generated"}`.
-  OneSignal picks the language by device.
+  OneSignal picks the language **of the OneSignal user**, not of each device:
+  with SDK v5 the language is one property per user, shared by all their
+  subscriptions, and set by the last device that opened a session or by the
+  app (`OneSignal.User.setLanguage()`). A user with an iPhone in Spanish and an
+  Android in English gets the Spanish text on both. A language other than
+  `es`/`en` falls back to `en`.
 - **Code shown:** the code is `{condominium_nid}-{number}`, never the
   receipt's `security_code`.
 

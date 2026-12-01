@@ -298,7 +298,7 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       // SPEC 140 — the payment receipt e-mail and push. Not API errors: they
       // are the texts a resident reads when the receipt PDF is ready. The mail
       // picks the payer's users.language; the push carries both and OneSignal
-      // picks by device. @number is always the 6-digit padded receipt number
+      // picks by the language of the OneSignal user (one per user in SDK v5). @number is always the 6-digit padded receipt number
       // and @code is {condominium_nid}-{number}, never the security code.
       'payment_receipt_push_title'           => 'Receipt No. @number generated',
       'payment_receipt_push_body'            => 'Your payment receipt (Ref. @ref) is now available. Code: @code.',

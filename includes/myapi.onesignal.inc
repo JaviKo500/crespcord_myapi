@@ -72,7 +72,7 @@ function myapi_onesignal_truncate_body($body, $max_length = MYAPI_ONESIGNAL_MAX_
  * A string is the text every caller before SPEC 140 passes: the same words in
  * 'en' and 'es', exactly as the payload always carried them. An array is
  * ['es' => ..., 'en' => ...]; a missing language falls back to the other one,
- * so OneSignal never receives a blank heading for a device language.
+ * so OneSignal never receives a blank heading for a user's language.
  *
  * The order is always 'en' then 'es', the order the payload has always had.
  *

@@ -643,7 +643,8 @@ function myapi_payment_receipt_issue_code($receipt) {
  * Goes to every recipient of "payment approved" (SPEC 27), not only the payer:
  * the push carries no personal data, only the reference and the code. The
  * inbox stores the Spanish text; the push carries both languages and OneSignal
- * picks by device. The code is {condominium_nid}-{number}, never the security
+ * picks by the language of the OneSignal user (one per user in SDK v5, shared
+ * by all their devices). The code is {condominium_nid}-{number}, never the security
  * code.
  *
  * @param object $receipt
