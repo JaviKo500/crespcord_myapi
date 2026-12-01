@@ -243,37 +243,37 @@ Un ítem antiguo de la cola, con `title`/`body` en cadena, sigue enviándose igu
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] `PaymentReceiptIssueTest`: `myapi_payment_receipt_billing_snapshot()` usa la fila `active` si existe y, si no, el perfil con `billing_data_id = NULL`. Siempre devuelve las seis claves como `string`.
-- [ ] `PaymentReceiptIssueTest`: `myapi_payment_receipt_issue()` inserta una sola fila `pending` con `version = 1`, el número del condominio y el `security_code` de 20 caracteres.
-- [ ] `PaymentReceiptIssueTest`: un segundo `issue()` sobre el mismo pago no inserta ni encola nada.
-- [ ] `PaymentReceiptIssueTest`: un pago sin vivienda, o con una vivienda sin condominio, no inserta nada y registra un aviso.
-- [ ] `PaymentReceiptIssueTest`: con un autor `administrator` y los ocupantes 22 y 15, el snapshot y el correo son del uid 15.
-- [ ] `PaymentReceiptIssueTest`: una excepción dentro de `issue()` no se propaga.
-- [ ] `PaymentReceiptIssueTest`: si el worker termina bien, la fila queda `generated` con `pdf_fid`, se encola un correo y se crea una notificación.
-- [ ] `PaymentReceiptIssueTest`: si el render falla, la fila queda `failed` y se aparca con `attempts + 1` para el siguiente cron; cada cron hace un solo intento; al tercer fallo no se reencola y no hay correo ni notificación.
-- [ ] `PaymentReceiptIssueTest`: el correo usa `en` si `users.language = 'en'`, y `es` si es `es` o `''`.
-- [ ] `PaymentReceiptIssueTest`: la push lleva `headings`/`contents` distintos en `es` y `en`, y el código es `{condominium_nid}-{number}`. El `security_code` no aparece en el título, el cuerpo ni `data`.
-- [ ] `OneSignal`: un ítem con `title`/`body` en cadena produce el mismo texto en `en` y `es`, igual que antes de esta spec.
-- [ ] `ModuleContractTest` pasa con el include y la cola nuevos.
-- [ ] PHPStan sin errores nuevos.
+- [x] `PaymentReceiptIssueTest`: `myapi_payment_receipt_billing_snapshot()` usa la fila `active` si existe y, si no, el perfil con `billing_data_id = NULL`. Siempre devuelve las seis claves como `string`.
+- [x] `PaymentReceiptIssueTest`: `myapi_payment_receipt_issue()` inserta una sola fila `pending` con `version = 1`, el número del condominio y el `security_code` de 20 caracteres.
+- [x] `PaymentReceiptIssueTest`: un segundo `issue()` sobre el mismo pago no inserta ni encola nada.
+- [x] `PaymentReceiptIssueTest`: un pago sin vivienda, o con una vivienda sin condominio, no inserta nada y registra un aviso.
+- [x] `PaymentReceiptIssueTest`: con un autor `administrator` y los ocupantes 22 y 15, el snapshot y el correo son del uid 15.
+- [x] `PaymentReceiptIssueTest`: una excepción dentro de `issue()` no se propaga.
+- [x] `PaymentReceiptIssueTest`: si el worker termina bien, la fila queda `generated` con `pdf_fid`, se encola un correo y se crea una notificación.
+- [x] `PaymentReceiptIssueTest`: si el render falla, la fila queda `failed` y se aparca con `attempts + 1` para el siguiente cron; cada cron hace un solo intento; al tercer fallo no se reencola y no hay correo ni notificación.
+- [x] `PaymentReceiptIssueTest`: el correo usa `en` si `users.language = 'en'`, y `es` si es `es` o `''`.
+- [x] `PaymentReceiptIssueTest`: la push lleva `headings`/`contents` distintos en `es` y `en`, y el código es `{condominium_nid}-{number}`. El `security_code` no aparece en el título, el cuerpo ni `data`.
+- [x] `OneSignal`: un ítem con `title`/`body` en cadena produce el mismo texto en `en` y `es`, igual que antes de esta spec.
+- [x] `ModuleContractTest` pasa con el include y la cola nuevos.
+- [x] PHPStan sin errores nuevos.
 
 Manuales en local (`make up`, `make queue`):
 
-- [ ] Verificar un pago desde el back office ("Pendiente de verificar" → "Nuevo") crea la fila `pending`. Tras `make queue` queda `generated`.
-- [ ] Crear un pago directo en "Completado" emite su comprobante.
-- [ ] Crear un pago directo en "Nuevo" que la Rule legacy completa emite un solo comprobante.
-- [ ] Un pago que se queda en "Pendiente de verificar" o pasa a "Anulado" no emite ningún comprobante.
-- [ ] Editar un pago ya "Completado" sin cambiar su estado no crea una segunda fila.
-- [ ] El PDF está en `private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v1.pdf`, tiene una fila en `file_managed` con `status = 1` y otra en `file_usage` (`myapi`, `node`, `payment_nid`).
-- [ ] Pedir la URL del archivo privado sin el punto 4 no lo sirve: devuelve 403 o 404.
-- [ ] Mailpit recibe un único correo para el pagador, con `comprobante-000NNN.pdf` adjunto, que abre y coincide con el número.
-- [ ] Con `users.language = 'en'`, el asunto, el cuerpo y el nombre del adjunto llegan en inglés.
-- [ ] `GET /api/v1/notifications` devuelve `payment_receipt_generated` con el título y el cuerpo en español y `deep_link.target = "payment"`.
-- [ ] La push llega al móvil con el texto en el idioma del dispositivo.
-- [ ] Con TCPDF forzado a fallar, por ejemplo con un `lib/` renombrado en local, la fila queda `failed`. Cada `make queue` hace un solo intento. Tras tres `make queue` no se reencola y hay un error en el watchdog. El pago sigue "Completado" y con sus saldos movidos.
-- [ ] La notificación "Pago aprobado" (spec 27) y los saldos (spec 22) se comportan igual que antes.
-- [ ] Ninguna entrada nueva de PHP (`Warning`, `Notice`, `Deprecated`) aparece en el watchdog durante las pruebas.
-- [ ] `docs/payment-receipt-issue.md` existe, y `docs/payment-workflow.md` y `docs/notification.md` están actualizados.
+- [x] Verificar un pago desde el back office ("Pendiente de verificar" → "Nuevo") crea la fila `pending`. Tras `make queue` queda `generated`. *(Verificado con `node_save()` como uid 1, que dispara los mismos hooks que el formulario del back office.)*
+- [x] Crear un pago directo en "Completado" emite su comprobante.
+- [x] Crear un pago directo en "Nuevo" que la Rule legacy completa emite un solo comprobante.
+- [x] Un pago que se queda en "Pendiente de verificar" o pasa a "Anulado" no emite ningún comprobante.
+- [x] Editar un pago ya "Completado" sin cambiar su estado no crea una segunda fila.
+- [x] El PDF está en `private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v1.pdf`, tiene una fila en `file_managed` con `status = 1` y otra en `file_usage` (`myapi`, `node`, `payment_nid`).
+- [x] Pedir la URL del archivo privado sin el punto 4 no lo sirve: devuelve 403 o 404.
+- [x] Mailpit recibe un único correo para el pagador, con `comprobante-000NNN.pdf` adjunto, que abre y coincide con el número.
+- [x] Con `users.language = 'en'`, el asunto, el cuerpo y el nombre del adjunto llegan en inglés.
+- [x] `GET /api/v1/notifications` devuelve `payment_receipt_generated` con el título y el cuerpo en español y `deep_link.target = "payment"`.
+- [ ] La push llega al móvil con el texto en el idioma del dispositivo. *(Sin verificar: en local no hay credenciales de OneSignal ni un dispositivo. Se comprobó el ítem de la cola, con `headings`/`contents` distintos en `es` y `en`.)*
+- [x] Con TCPDF forzado a fallar, por ejemplo con un `lib/` renombrado en local, la fila queda `failed`. Cada `make queue` hace un solo intento. Tras tres `make queue` no se reencola y hay un error en el watchdog. El pago sigue "Completado" y con sus saldos movidos.
+- [x] La notificación "Pago aprobado" (spec 27) y los saldos (spec 22) se comportan igual que antes.
+- [x] Ninguna entrada nueva de PHP (`Warning`, `Notice`, `Deprecated`) aparece en el watchdog durante las pruebas.
+- [x] `docs/payment-receipt-issue.md` existe, y `docs/payment-workflow.md` y `docs/notification.md` están actualizados.
 
 ---
 
