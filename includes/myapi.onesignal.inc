@@ -67,6 +67,35 @@ function myapi_onesignal_truncate_body($body, $max_length = MYAPI_ONESIGNAL_MAX_
 }
 
 /**
+ * Expands a push text into the per-language map OneSignal expects (SPEC 140).
+ *
+ * A string is the text every caller before SPEC 140 passes: the same words in
+ * 'en' and 'es', exactly as the payload always carried them. An array is
+ * ['es' => ..., 'en' => ...]; a missing language falls back to the other one,
+ * so OneSignal never receives a blank heading for a device language.
+ *
+ * The order is always 'en' then 'es', the order the payload has always had.
+ *
+ * @param string|array $text  The text, or one text per language.
+ *
+ * @return array  ['en' => string, 'es' => string].
+ */
+function myapi_onesignal_localize($text) {
+  if (!is_array($text)) {
+    $text = (string) $text;
+    return ['en' => $text, 'es' => $text];
+  }
+
+  $es = isset($text['es']) ? (string) $text['es'] : '';
+  $en = isset($text['en']) ? (string) $text['en'] : '';
+
+  return [
+    'en' => $en !== '' ? $en : $es,
+    'es' => $es !== '' ? $es : $en,
+  ];
+}
+
+/**
  * Whether both OneSignal credentials (app id + REST API key) are configured.
  *
  * @return bool
@@ -85,8 +114,12 @@ function myapi_onesignal_is_configured() {
  * (missing config, HTTP error) but never throws.
  *
  * @param array  $external_ids  Drupal uids (int or string) to target.
- * @param string $title          Notification heading (bulletin subject).
- * @param string $body           Notification content (bulletin message).
+ * @param string|array $title    Notification heading. A string goes out in
+ *                               'en' and 'es' alike; since SPEC 140 it may also
+ *                               be ['es' => ..., 'en' => ...], one per language
+ *                               (see myapi_onesignal_localize()).
+ * @param string|array $body     Notification content, same two shapes. Each
+ *                               language is truncated on its own.
  * @param array  $data           Deep-link payload forwarded verbatim to the app
  *                               (e.g. ['target' => 'bulletin', 'id' => 812,
  *                               'notification_type' => 'bulletin']).
@@ -129,8 +162,10 @@ function myapi_onesignal_send(array $external_ids, $title, $body, array $data, a
     return FALSE;
   }
 
-  // Keep the push banner compact; the inbox already stored the full text.
-  $body = myapi_onesignal_truncate_body($body);
+  // One text per language (SPEC 140). Keep the push banner compact; the inbox
+  // already stored the full text.
+  $headings = myapi_onesignal_localize($title);
+  $contents = array_map('myapi_onesignal_truncate_body', myapi_onesignal_localize($body));
 
   // The three string options and the numeric one, resolved ONCE: they are
   // properties of the notification, not of the chunk. An empty string or a
@@ -157,8 +192,8 @@ function myapi_onesignal_send(array $external_ids, $title, $body, array $data, a
     $payload = [
       'app_id'                    => $app_id,
       'include_external_user_ids' => array_map('strval', $chunk),
-      'headings'                  => ['en' => (string) $title, 'es' => (string) $title],
-      'contents'                  => ['en' => (string) $body, 'es' => (string) $body],
+      'headings'                  => $headings,
+      'contents'                  => $contents,
       'data'                      => $data,
     ];
 
@@ -201,6 +236,8 @@ function myapi_onesignal_send(array $external_ids, $title, $body, array $data, a
  * cron (accepted trade-off: a push may be delivered twice, the inbox never is).
  *
  * @param array $item  Queue payload: 'external_ids', 'title', 'body', 'data'.
+ *   'title' and 'body' are a string (every item queued before SPEC 140) or
+ *   ['es' => ..., 'en' => ...]; both are passed through as they come.
  *
  * @throws Exception  On a transport failure, to trigger a Queue API retry.
  */

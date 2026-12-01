@@ -386,8 +386,13 @@ function myapi_notification_building_admin_uids($condominium_id) {
  * @param array $params  Keys: 'source_type', 'source_nid', 'type', 'title',
  *                       'body', 'deep_link_target', 'deep_link_id', 'uids',
  *                       'condominium_id' (optional), 'unit_id' (optional),
- *                       'provider_id' (optional, SPEC 109) and 'audience'
- *                       (optional, SPEC 109: 'resident' by default).
+ *                       'provider_id' (optional, SPEC 109), 'audience'
+ *                       (optional, SPEC 109: 'resident' by default), and
+ *                       'title_i18n' / 'body_i18n' (optional, SPEC 140):
+ *                       ['es' => ..., 'en' => ...]. They travel in the push
+ *                       only, one text per device language; the inbox row
+ *                       always stores 'title' / 'body'. Without them the push
+ *                       carries 'title' / 'body' as before.
  *
  * @return int  Number of rows inserted (recipients).
  */
@@ -448,12 +453,20 @@ function myapi_notification_create(array $params) {
     'audience'           => $audience,
     'provider'           => $provider_id,
   ];
+  // SPEC 140: a per-language text replaces the string in the push only.
+  $push_title = !empty($params['title_i18n']) && is_array($params['title_i18n'])
+    ? $params['title_i18n']
+    : $params['title'];
+  $push_body = !empty($params['body_i18n']) && is_array($params['body_i18n'])
+    ? $params['body_i18n']
+    : ($body !== NULL ? $body : '');
+
   $queue = DrupalQueue::get(MYAPI_ONESIGNAL_QUEUE);
   foreach (array_chunk($uids, MYAPI_ONESIGNAL_MAX_EXTERNAL_IDS) as $chunk) {
     $queue->createItem([
       'external_ids' => array_map('strval', $chunk),
-      'title'        => $params['title'],
-      'body'         => $body !== NULL ? $body : '',
+      'title'        => $push_title,
+      'body'         => $push_body,
       'data'         => $data,
     ]);
   }
