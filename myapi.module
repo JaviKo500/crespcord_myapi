@@ -102,6 +102,15 @@ function myapi_menu() {
     'file'             => 'resources/auth.resource.inc',
   ];
 
+  // SPEC 141: the authenticated user's own profile. No id in the path; the
+  // account is always the one behind the access token.
+  $items['api/v1/users/me'] = [
+    'page callback'    => 'myapi_user_me_dispatch',
+    'access callback'  => TRUE,
+    'type'             => MENU_CALLBACK,
+    'file'             => 'resources/user.resource.inc',
+  ];
+
   $items['api/v1/units'] = [
     'page callback'    => 'myapi_unit_dispatch',
     'access callback'  => TRUE,
