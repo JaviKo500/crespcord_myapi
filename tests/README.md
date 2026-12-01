@@ -291,6 +291,15 @@ reached, three of them shared by every resource rather than by `auth` alone:
   apart. The app picks its screens off `data.user.roles[].uid`, so the int
   casts and the list (not object) shape of `roles` are the assertions that
   matter; the payload is compared whole, which pins the key order too.
+- `tests/unit/UserProfileEndpointTest.php` — `GET` and `PUT /api/v1/users/me`
+  (SPEC 141). The `PUT` cases call `myapi_user_me_update()` with the body as an
+  argument, because `myapi_request_body()` reads `php://input`; the token half
+  goes through the dispatcher. Saves are asserted on the `$edit` that reaches
+  the `user_save()` stub (`$GLOBALS['myapi_test_user_saves']`), and the 429 on
+  the counting mode of the `flood_is_allowed()` stub
+  (`$GLOBALS['myapi_test_flood_counting']`). `tearDown()` calls
+  `myapi_set_user_lang(NULL)`: the middleware registers the token user's
+  language, and in a test process the request never ends.
 - `tests/unit/PasswordResetPageTest.php` — the whole `password/reset` page: the
   four renderers (`..._html_shell()`, `..._html_message()`, `..._html_form()`,
   `..._page_script()`) and the three request handlers (`..._page()`,

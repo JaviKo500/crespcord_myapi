@@ -54,4 +54,98 @@ Notes:
 | Code | When |
 |------|------|
 | 401  | `missing_authorization`: no `Authorization` header. `invalid_token`: unknown, revoked or expired token, or blocked user. |
-| 405  | `method_not_allowed`: any method other than `GET`. |
+| 405  | `method_not_allowed`: any method other than `GET` or `PUT`. |
+
+---
+
+## PUT /api/v1/users/me
+
+Partial update of the authenticated user's profile. Only the keys that arrive
+are changed; a key that is not sent keeps its value. Saved with `user_save()`,
+so Drupal's hooks run. Returns the updated `user` object (same shape as `GET`)
+with a translated `message`.
+
+**Authentication:** required
+
+**Headers**
+| Header | Value |
+|--------|-------|
+| Authorization | Bearer `<access_token>` |
+| Content-Type | application/json |
+
+**Request body**
+```json
+{
+  "first_name": "Juan",
+  "last_name": "Pérez",
+  "phone": "+593 99 123 4567",
+  "dni": "1712345678",
+  "language": "en"
+}
+```
+
+Every key is optional, but at least one must be sent. Text values are trimmed
+with `trim()` before they are validated, and lengths are counted in characters.
+
+| Key | Rule | `null` |
+|-----|------|--------|
+| `first_name` | String, 1 to 128 characters | not allowed |
+| `last_name` | String, 1 to 128 characters | not allowed |
+| `phone` | String, 7 to 20 characters; only digits, spaces, `+` and `-` | allowed: clears the phone |
+| `dni` | String of exactly 10 or 13 digits (no check digit validation) | not allowed |
+| `language` | Exactly `es` or `en` | not allowed |
+
+- Any other key (`mail`, `name`, `uid`, `roles`, `picture`, …) is refused with
+  `422`, so an attempt to change it never looks like it worked. Email,
+  password, username and picture cannot be changed here.
+- Validation stops at the first error: unknown keys first, then the five keys
+  in the order of the table above. If anything fails, **nothing** is saved.
+- `dni` is checked for uniqueness only when it **changes**: sending the user's
+  own current `dni` is accepted even if another account has the same one.
+
+**Success response (200)**
+```json
+{
+  "success": true,
+  "data": {
+    "uid": 42,
+    "name": "jperez",
+    "mail": "jperez@example.com",
+    "first_name": "Juan",
+    "last_name": "Pérez",
+    "dni": "1712345678",
+    "phone": "+593 99 123 4567",
+    "language": "en",
+    "picture": null,
+    "roles": [{ "name": "authenticated user", "uid": 2 }]
+  },
+  "message": "Profile updated successfully."
+}
+```
+
+Notes:
+- **Tokens are not revoked.** The access and refresh tokens used before the
+  `PUT` stay valid.
+- **Response language.** Messages follow `?lang` → `Accept-Language` → the
+  user's `language` → `es` (see `docs/i18n.md`). A `PUT` that changes
+  `language` answers in the language that results with the **new** value, so
+  without `?lang` or `Accept-Language` the example above answers in English.
+- **Push notifications.** The backend does not touch OneSignal: the push
+  language follows the OneSignal user. When the user changes `language`, the
+  app must also update it with the OneSignal SDK.
+- **E-mail.** The payment receipt e-mail reads `users.language`, so it follows
+  the new value from the next receipt on.
+- **Rate limit.** 10 `PUT` per hour per user, valid or not; the attempt is
+  counted before the body is validated. Configurable with the Drupal variables
+  `myapi_flood_profile_update_limit` (default `10`) and
+  `myapi_flood_profile_update_window` (default `3600` seconds).
+
+**Possible errors**
+| Code | When |
+|------|------|
+| 401  | `missing_authorization`: no `Authorization` header. `invalid_token`: unknown, revoked or expired token, or blocked user. |
+| 405  | `method_not_allowed`: any method other than `GET` or `PUT`. |
+| 409  | `dni_already_in_use`: `dni` differs from the current one and another user already has it. |
+| 422  | `invalid_field` (`@field`): unknown key; wrong type or format; `null` where it is not allowed; or a body that is empty, missing, not valid JSON or not an object (`@field` = `body`). |
+| 422  | `field_too_short` / `field_too_long` (`@field`): `first_name`, `last_name` or `phone` outside its length range (an empty or blank name is `field_too_short`). |
+| 429  | `too_many_attempts`: more than 10 `PUT` in one hour for this user. |
