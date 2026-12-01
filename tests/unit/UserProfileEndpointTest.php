@@ -186,6 +186,185 @@ class UserProfileEndpointTest extends TestCase {
   }
 
   /**
+   * PUT without a token: 401 missing_authorization, before the body is read.
+   */
+  public function testPutWithoutTokenIs401() {
+    $result = $this->request('PUT');
+
+    $this->assertSame(401, $result['status']);
+    $this->assertSame('missing_authorization', $result['json']['error_code']);
+  }
+
+  /**
+   * Runs the PUT handler for an authenticated account with a given body.
+   *
+   * myapi_request_body() reads php://input, which a unit test cannot write, so
+   * the PUT cases call myapi_user_me_update() — everything the handler does
+   * after reading the body — with the body as an argument. The token half of
+   * the PUT is covered by testPutWithoutTokenIs401() through the dispatcher.
+   */
+  private function put($body, $uid = 7, array $account = []) {
+    $this->authenticateAs($uid, $account);
+    $loaded = user_load($uid);
+
+    return myapi_test_capture(function () use ($loaded, $body) {
+      myapi_user_me_update($loaded, $body);
+    });
+  }
+
+  /**
+   * Asserts a 422 with the given error_code and @field.
+   */
+  private function assert422(array $result, $error_code, $field, $label = '') {
+    $this->assertSame(422, $result['status'], $label);
+    $this->assertFalse($result['json']['success'], $label);
+    $this->assertSame($error_code, $result['json']['error_code'], $label);
+    $this->assertSame(myapi_t($error_code, ['@field' => $field]), $result['json']['error'], $label);
+  }
+
+  /**
+   * A valid body answers 200 with the profile object.
+   */
+  public function testPutValidBodyAnswersTheProfile() {
+    $result = $this->put(['first_name' => 'Ana']);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertTrue($result['json']['success']);
+    $this->assertSame(
+      ['uid', 'name', 'mail', 'first_name', 'last_name', 'dni', 'phone', 'language', 'picture', 'roles'],
+      array_keys($result['json']['data'])
+    );
+  }
+
+  /**
+   * Any key outside the five editable ones is 422 invalid_field naming it, so
+   * an attempt to change mail, name, roles or uid never looks like it worked.
+   */
+  public function testUnknownKeyIs422() {
+    foreach (['mail' => 'x@example.com', 'name' => 'x', 'roles' => [], 'uid' => 1, 'picture' => NULL] as $key => $value) {
+      $this->assert422($this->put([$key => $value]), 'invalid_field', $key, $key);
+    }
+  }
+
+  /**
+   * An unknown key next to valid ones is still 422: nothing partial goes
+   * through.
+   */
+  public function testUnknownKeyNextToValidOnesIs422() {
+    $this->assert422($this->put(['first_name' => 'Ana', 'mail' => 'x@example.com']), 'invalid_field', 'mail');
+  }
+
+  /**
+   * An empty body, an absent or unparseable one (NULL), an empty object, and a
+   * JSON scalar are 422 invalid_field on 'body'.
+   */
+  public function testEmptyOrNonObjectBodyIs422() {
+    foreach (['null' => NULL, 'empty' => [], 'string' => 'hola', 'int' => 5] as $label => $body) {
+      $this->assert422($this->put($body), 'invalid_field', 'body', $label);
+    }
+  }
+
+  /**
+   * A JSON list has no editable keys: its first index is the unknown key.
+   */
+  public function testListBodyIs422() {
+    $this->assert422($this->put(['Ana']), 'invalid_field', '0');
+  }
+
+  /**
+   * first_name and last_name: 1 and 128 characters are accepted; empty (also
+   * after trim) is too short, 129 is too long; NULL or a non-string is invalid.
+   */
+  public function testNameLengthBounds() {
+    foreach (['first_name', 'last_name'] as $key) {
+      $this->assertSame(200, $this->put([$key => 'A'])['status'], $key . ' 1');
+      $this->assertSame(200, $this->put([$key => str_repeat('á', 128)])['status'], $key . ' 128 multibyte');
+      $this->assert422($this->put([$key => '']), 'field_too_short', $key, $key . ' empty');
+      $this->assert422($this->put([$key => '   ']), 'field_too_short', $key, $key . ' blank');
+      $this->assert422($this->put([$key => str_repeat('a', 129)]), 'field_too_long', $key, $key . ' 129');
+      $this->assert422($this->put([$key => NULL]), 'invalid_field', $key, $key . ' null');
+      $this->assert422($this->put([$key => 12]), 'invalid_field', $key, $key . ' int');
+    }
+  }
+
+  /**
+   * The length is measured after trim().
+   */
+  public function testNameIsTrimmedBeforeMeasuring() {
+    $this->assertSame(200, $this->put(['first_name' => '  ' . str_repeat('a', 128) . '  '])['status']);
+  }
+
+  /**
+   * phone: 7 and 20 characters are accepted, with digits, spaces, '+' and '-';
+   * 6 is too short, 21 too long, letters or other symbols are invalid; NULL is
+   * accepted (it clears the phone).
+   */
+  public function testPhoneBounds() {
+    $this->assertSame(200, $this->put(['phone' => '1234567'])['status'], '7');
+    $this->assertSame(200, $this->put(['phone' => '+593 99-123 4567 890'])['status'], '20');
+    $this->assertSame(200, $this->put(['phone' => NULL])['status'], 'null');
+    $this->assert422($this->put(['phone' => '123456']), 'field_too_short', 'phone', '6');
+    $this->assert422($this->put(['phone' => str_repeat('1', 21)]), 'field_too_long', 'phone', '21');
+    $this->assert422($this->put(['phone' => '0999abc123']), 'invalid_field', 'phone', 'letters');
+    $this->assert422($this->put(['phone' => '(099) 123-4567']), 'invalid_field', 'phone', 'parentheses');
+    $this->assert422($this->put(['phone' => "0999\n123456"]), 'invalid_field', 'phone', 'inner newline');
+    $this->assertSame(200, $this->put(['phone' => " 0999123456\n"])['status'], 'outer whitespace is trimmed');
+  }
+
+  /**
+   * phone that is not a string or NULL is invalid.
+   */
+  public function testPhoneNonStringIs422() {
+    $this->assert422($this->put(['phone' => 999123456]), 'invalid_field', 'phone');
+  }
+
+  /**
+   * dni: exactly 10 or 13 digits; 9, 11, 14, letters, NULL, an empty string
+   * or a JSON number are invalid.
+   */
+  public function testDniBounds() {
+    $this->assertSame(200, $this->put(['dni' => '1712345678'])['status'], '10');
+    $this->assertSame(200, $this->put(['dni' => '1712345678001'])['status'], '13');
+    $this->assertSame(200, $this->put(['dni' => ' 1712345678 '])['status'], 'trimmed');
+    foreach (['9' => '171234567', '11' => '17123456780', '14' => '17123456780012', 'letters' => '17123456AB', 'empty' => '', 'null' => NULL, 'int' => 1712345678] as $label => $value) {
+      $this->assert422($this->put(['dni' => $value]), 'invalid_field', 'dni', $label);
+    }
+  }
+
+  /**
+   * language: exactly 'es' or 'en' (after trim); anything else is invalid.
+   */
+  public function testLanguageValues() {
+    $this->assertSame(200, $this->put(['language' => 'es'])['status'], 'es');
+    $this->assertSame(200, $this->put(['language' => 'en'])['status'], 'en');
+    foreach (['fr' => 'fr', 'EN' => 'EN', 'null' => NULL, 'empty' => '', 'en-US' => 'en-US', 'array' => ['en']] as $label => $value) {
+      $this->assert422($this->put(['language' => $value]), 'invalid_field', 'language', $label);
+    }
+  }
+
+  /**
+   * Validation stops at the first error, in the order of the rules table:
+   * first_name, last_name, phone, dni, language — whatever the body's order.
+   */
+  public function testFirstErrorWinsInRulesOrder() {
+    $result = $this->put(['language' => 'fr', 'dni' => '1', 'phone' => 'x', 'last_name' => '', 'first_name' => '']);
+    $this->assert422($result, 'field_too_short', 'first_name');
+
+    $result = $this->put(['language' => 'fr', 'dni' => '1', 'phone' => '123']);
+    $this->assert422($result, 'field_too_short', 'phone');
+  }
+
+  /**
+   * The validator returns only the received keys, trimmed.
+   */
+  public function testValidatorReturnsOnlyReceivedKeysTrimmed() {
+    $this->assertSame(
+      ['ok' => TRUE, 'values' => ['first_name' => 'Ana', 'phone' => NULL, 'language' => 'en']],
+      myapi_user_profile_validate(['language' => ' en ', 'phone' => NULL, 'first_name' => ' Ana '])
+    );
+  }
+
+  /**
    * POST and DELETE are 405, before the token is even looked at.
    */
   public function testPostAndDeleteAre405() {

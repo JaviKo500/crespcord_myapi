@@ -27,6 +27,9 @@ function myapi_user_me_dispatch() {
   if ($method === 'GET') {
     myapi_user_me_get();
   }
+  elseif ($method === 'PUT') {
+    myapi_user_me_put();
+  }
   else {
     myapi_error('method_not_allowed', 405);
   }
@@ -44,4 +47,161 @@ function myapi_user_me_get() {
   $account = user_load($token->uid);
 
   myapi_respond(myapi_user_build_payload($account), 200);
+}
+
+/**
+ * Handles PUT /api/v1/users/me.
+ *
+ * Authenticates, then hands the decoded body to myapi_user_me_update(). The
+ * split exists for the tests: myapi_request_body() reads php://input, which a
+ * unit test cannot write, so everything after the body is read lives in a
+ * function that takes the body as an argument.
+ */
+function myapi_user_me_put() {
+  $token = myapi_auth_require_access_token();
+
+  $account = user_load($token->uid);
+
+  myapi_user_me_update($account, myapi_request_body());
+}
+
+/**
+ * Applies a partial profile update for an authenticated account.
+ *
+ * @param object $account
+ *   The account behind the access token, already loaded and active.
+ * @param mixed $body
+ *   The decoded JSON body, or anything at all when the client sent no body or
+ *   an unparseable one.
+ */
+function myapi_user_me_update($account, $body) {
+  $result = myapi_user_profile_validate($body);
+  if (!$result['ok']) {
+    myapi_error($result['error_code'], 422, ['@field' => $result['field']]);
+  }
+
+  myapi_respond(myapi_user_build_payload($account), 200);
+}
+
+/**
+ * Validates the body of PUT /api/v1/users/me.
+ *
+ * A PARTIAL update: only the keys that arrive are validated and returned, and
+ * a key that does not arrive is left as it is. What is refused:
+ *  - a body that is not a JSON object, or that has no keys at all
+ *    (invalid_field, @field 'body');
+ *  - any key outside the five editable ones, so an attempt to change mail,
+ *    name, roles or uid never looks like it worked (invalid_field, @field the
+ *    key);
+ *  - a value that breaks its rule (see below).
+ *
+ * Validation stops at the first error, checking unknown keys first and then
+ * the five fields in the order of the spec's rules table. Text values are
+ * trimmed before they are checked, and lengths are counted in characters.
+ *
+ * Rules:
+ *  - first_name, last_name: string of 1 to 128 characters; never NULL.
+ *  - phone: string of 7 to 20 characters, only digits, spaces, '+' and '-';
+ *    NULL clears the phone.
+ *  - dni: string of exactly 10 or 13 digits; never NULL.
+ *  - language: exactly 'es' or 'en'; never NULL.
+ *
+ * @param mixed $body
+ *   The decoded JSON body.
+ *
+ * @return array
+ *   ['ok' => TRUE, 'values' => [key => value]] with only the received keys,
+ *   trimmed, or ['ok' => FALSE, 'error_code' => string, 'field' => string].
+ */
+function myapi_user_profile_validate($body) {
+  if (!is_array($body) || $body === []) {
+    return _myapi_user_profile_invalid('invalid_field', 'body');
+  }
+
+  $editable = ['first_name', 'last_name', 'phone', 'dni', 'language'];
+
+  foreach (array_keys($body) as $key) {
+    if (!in_array($key, $editable, TRUE)) {
+      return _myapi_user_profile_invalid('invalid_field', (string) $key);
+    }
+  }
+
+  $values = [];
+
+  foreach (['first_name', 'last_name'] as $key) {
+    if (!array_key_exists($key, $body)) {
+      continue;
+    }
+    if (!is_string($body[$key])) {
+      return _myapi_user_profile_invalid('invalid_field', $key);
+    }
+    $value = trim($body[$key]);
+    if (drupal_strlen($value) < 1) {
+      return _myapi_user_profile_invalid('field_too_short', $key);
+    }
+    if (drupal_strlen($value) > 128) {
+      return _myapi_user_profile_invalid('field_too_long', $key);
+    }
+    $values[$key] = $value;
+  }
+
+  if (array_key_exists('phone', $body)) {
+    if ($body['phone'] === NULL) {
+      $values['phone'] = NULL;
+    }
+    else {
+      if (!is_string($body['phone'])) {
+        return _myapi_user_profile_invalid('invalid_field', 'phone');
+      }
+      $value = trim($body['phone']);
+      if (drupal_strlen($value) < 7) {
+        return _myapi_user_profile_invalid('field_too_short', 'phone');
+      }
+      if (drupal_strlen($value) > 20) {
+        return _myapi_user_profile_invalid('field_too_long', 'phone');
+      }
+      if (!preg_match('/^[0-9 +\-]+$/D', $value)) {
+        return _myapi_user_profile_invalid('invalid_field', 'phone');
+      }
+      $values['phone'] = $value;
+    }
+  }
+
+  if (array_key_exists('dni', $body)) {
+    if (!is_string($body['dni'])) {
+      return _myapi_user_profile_invalid('invalid_field', 'dni');
+    }
+    $value = trim($body['dni']);
+    if (!preg_match('/^([0-9]{10}|[0-9]{13})$/D', $value)) {
+      return _myapi_user_profile_invalid('invalid_field', 'dni');
+    }
+    $values['dni'] = $value;
+  }
+
+  if (array_key_exists('language', $body)) {
+    if (!is_string($body['language'])) {
+      return _myapi_user_profile_invalid('invalid_field', 'language');
+    }
+    $value = trim($body['language']);
+    if ($value !== 'es' && $value !== 'en') {
+      return _myapi_user_profile_invalid('invalid_field', 'language');
+    }
+    $values['language'] = $value;
+  }
+
+  return ['ok' => TRUE, 'values' => $values];
+}
+
+/**
+ * The failure shape of myapi_user_profile_validate().
+ *
+ * @param string $error_code
+ *   Catalogue key.
+ * @param string $field
+ *   The offending key, for the @field placeholder.
+ *
+ * @return array
+ */
+function _myapi_user_profile_invalid($error_code, $field) {
+  return ['ok' => FALSE, 'error_code' => $error_code, 'field' => $field];
 }
