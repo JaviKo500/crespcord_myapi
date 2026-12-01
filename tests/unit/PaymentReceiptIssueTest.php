@@ -33,6 +33,10 @@ require_once __DIR__ . '/../../includes/myapi.i18n.inc';
  * The mail is the fifth: once the PDF is stored the worker enqueues one mail
  * to the payer, in the payer's language, and the formatter attaches the PDF
  * read by fid at send time.
+ *
+ * The notification is the sixth: inbox rows in Spanish for every "payment
+ * approved" recipient, and a push with both languages, deep-linked to the
+ * payment, showing {condominium_nid}-{number} and never the security code.
  */
 class PaymentReceiptIssueTest extends TestCase {
 
@@ -516,6 +520,8 @@ class PaymentReceiptIssueTest extends TestCase {
 
     $this->assertSame([], $this->requeued());
     $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'one mail, to the payer');
+    $this->assertCount(1, myapi_test_db_writes('myapi_notifications'), 'one notification fan-out');
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE));
     $this->assertSame([], $GLOBALS['myapi_test_watchdog']);
   }
 
@@ -555,6 +561,8 @@ class PaymentReceiptIssueTest extends TestCase {
       ['receipt_id' => self::RECEIPT, 'attempts' => 2],
     ], $this->requeued(), 'the third failure adds nothing');
     $this->assertSame([], myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'no mail for a failed receipt');
+    $this->assertSame([], myapi_test_db_writes('myapi_notifications'), 'no notification for a failed receipt');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE));
     $last = end($GLOBALS['myapi_test_watchdog']);
     $this->assertSame(WATCHDOG_ERROR, $last['severity']);
     $this->assertStringContainsString('giving up', $last['text']);
@@ -768,6 +776,92 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertArrayNotHasKey('attachments', $message['params']);
     $this->assertSame(WATCHDOG_ERROR, $GLOBALS['myapi_test_watchdog'][0]['severity']);
     $this->assertStringContainsString('no longer exists', $GLOBALS['myapi_test_watchdog'][0]['text']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The notification and the push.
+   * ---------------------------------------------------------------------- */
+
+  private function runWorkerForNotification() {
+    $this->seedPendingReceipt();
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+  }
+
+  public function testTheInboxRowsMatchTheDataModel() {
+    $this->runWorkerForNotification();
+
+    $rows = myapi_test_db_writes('myapi_notifications')[0]['rows'];
+    $this->assertCount(1, $rows);
+    $row = $rows[0];
+    $this->assertSame(15, $row['uid']);
+    $this->assertSame('payment', $row['source_type']);
+    $this->assertSame(self::PAYMENT, $row['source_nid']);
+    $this->assertSame('payment_receipt_generated', $row['type']);
+    $this->assertSame('Comprobante N.º 000277 generado', $row['title']);
+    $this->assertSame('Tu comprobante de pago (Ref. 000123) ya está disponible. Código: 42-277.', $row['body']);
+    $this->assertSame('payment', $row['deep_link_target']);
+    $this->assertSame(self::PAYMENT, $row['deep_link_id']);
+    $this->assertSame(self::CONDOMINIUM, $row['condominium_id']);
+    $this->assertSame(self::UNIT, $row['unit_id']);
+  }
+
+  public function testThePushGoesToEveryApprovedRecipient() {
+    $GLOBALS['myapi_test_users'] = [
+      1  => ['uid' => 1, 'mail' => 'admin@example.com', 'status' => 1, 'roles' => [3 => 'administrator']],
+      15 => ['uid' => 15, 'mail' => 'ana@example.com', 'status' => 1],
+      22 => ['uid' => 22, 'mail' => 'luis@example.com', 'status' => 1],
+    ];
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_nodes'][self::PAYMENT]->uid = 1;
+    $GLOBALS['myapi_test_db']['field_data_field_ocupante'] = [
+      ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_ocupante_target_id' => '22'],
+      ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_ocupante_target_id' => '15'],
+    ];
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $uids = array_column(myapi_test_db_writes('myapi_notifications')[0]['rows'], 'uid');
+    sort($uids);
+    $this->assertSame([15, 22], $uids);
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'but the mail only to the payer');
+  }
+
+  public function testThePushCarriesBothLanguagesAndNeverTheSecurityCode() {
+    $this->runWorkerForNotification();
+    $item = myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE)[0]['data'];
+
+    $this->configureOneSignal();
+    myapi_onesignal_queue_worker($item);
+    $payload = $this->sentPayload();
+
+    $this->assertSame([
+      'en' => 'Receipt No. 000277 generated',
+      'es' => 'Comprobante N.º 000277 generado',
+    ], $payload['headings']);
+    $this->assertSame([
+      'en' => 'Your payment receipt (Ref. 000123) is now available. Code: 42-277.',
+      'es' => 'Tu comprobante de pago (Ref. 000123) ya está disponible. Código: 42-277.',
+    ], $payload['contents']);
+    $this->assertSame('payment', $payload['data']['target']);
+    $this->assertSame(self::PAYMENT, $payload['data']['id']);
+    $this->assertSame('payment_receipt_generated', $payload['data']['notification_type']);
+
+    foreach ([$payload['headings'], $payload['contents'], $payload['data']] as $part) {
+      $this->assertStringNotContainsString('K7M2AAAAAAAAAAAAAAAB', json_encode($part, JSON_UNESCAPED_UNICODE));
+    }
+    $this->assertStringNotContainsString('K7M2AAAAAAAAAAAAAAAB', serialize(myapi_test_db_writes('myapi_notifications')));
+  }
+
+  public function testAFailingNotificationDoesNotFailTheReceipt() {
+    $this->seedPendingReceipt();
+    myapi_test_db_fail_writes('myapi_notifications');
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('generated', $this->receipt()['status']);
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'the mail still goes');
+    $this->assertSame([], $this->requeued());
+    $this->assertStringContainsString('notification could not be created', end($GLOBALS['myapi_test_watchdog'])['text']);
   }
 
 }

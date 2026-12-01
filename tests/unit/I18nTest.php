@@ -361,11 +361,6 @@ class I18nTest extends TestCase {
   const UNREACHED_KEYS = [
     'user_not_found',
     'missing_token',
-    // SPEC 140, TEMPORARY: the push texts enter the catalogue in step 3 and
-    // are used by step 7, which removes them from here. None may survive the
-    // spec.
-    'payment_receipt_push_title',
-    'payment_receipt_push_body',
   ];
 
   /**

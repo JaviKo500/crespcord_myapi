@@ -329,12 +329,22 @@ function myapi_payment_receipt_queue_worker($item) {
 
   // The PDF is stored: from here on the row never goes back to 'failed'. The
   // mail and the push have their own queues and retries, and a failure to
-  // enqueue them is logged, not retried.
+  // enqueue either is logged, not retried. Each has its own try so one failing
+  // does not cost the other.
   try {
     myapi_payment_receipt_issue_enqueue_mail($receipt);
   }
   catch (Throwable $e) {
     watchdog('myapi', 'Payment receipt @id: the mail could not be enqueued: @message', [
+      '@id'      => $receipt_id,
+      '@message' => $e->getMessage(),
+    ], WATCHDOG_ERROR);
+  }
+  try {
+    myapi_payment_receipt_issue_notify($receipt);
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Payment receipt @id: the notification could not be created: @message', [
       '@id'      => $receipt_id,
       '@message' => $e->getMessage(),
     ], WATCHDOG_ERROR);
@@ -570,4 +580,81 @@ function myapi_payment_receipt_issue_mail_params($receipt, $payment, array $snap
  */
 function myapi_payment_receipt_issue_code($receipt) {
   return (int) $receipt->condominium_nid . '-' . (int) $receipt->number;
+}
+
+/**
+ * Creates the "receipt generated" notification: inbox rows and push (SPEC 140).
+ *
+ * Goes to every recipient of "payment approved" (SPEC 27), not only the payer:
+ * the push carries no personal data, only the reference and the code. The
+ * inbox stores the Spanish text; the push carries both languages and OneSignal
+ * picks by device. The code is {condominium_nid}-{number}, never the security
+ * code.
+ *
+ * @param object $receipt
+ *   The receipt row, already 'generated'.
+ *
+ * @return int
+ *   Number of recipients notified.
+ *
+ * @throws RuntimeException
+ *   When the payment no longer exists.
+ */
+function myapi_payment_receipt_issue_notify($receipt) {
+  module_load_include('inc', 'myapi', 'includes/myapi.notification');
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
+
+  $payment = node_load((int) $receipt->payment_nid);
+  if (!$payment) {
+    throw new RuntimeException('Payment ' . (int) $receipt->payment_nid . ' does not exist.');
+  }
+
+  $unit_nid = myapi_payment_receipt_issue_unit_nid($payment);
+  $texts = myapi_payment_receipt_issue_push_texts($receipt, $payment);
+
+  return myapi_notification_create([
+    'source_type'      => MYAPI_NOTIFICATION_SOURCE_PAYMENT,
+    'source_nid'       => (int) $payment->nid,
+    'type'             => MYAPI_NOTIFICATION_TYPE_PAYMENT_RECEIPT_GENERATED,
+    'title'            => $texts['title']['es'],
+    'body'             => $texts['body']['es'],
+    'title_i18n'       => $texts['title'],
+    'body_i18n'        => $texts['body'],
+    'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_PAYMENT,
+    'deep_link_id'     => (int) $payment->nid,
+    'condominium_id'   => (int) $receipt->condominium_nid,
+    'unit_id'          => $unit_nid,
+    'uids'             => myapi_payment_notify_recipients($payment, $unit_nid),
+  ]);
+}
+
+/**
+ * The push title and body in both languages.
+ *
+ * Plain text, unescaped: the inbox and the push are not HTML, and the app
+ * renders them as text, like the "payment approved" notification.
+ *
+ * @param object $receipt
+ *   The receipt row.
+ * @param object $payment
+ *   The 'pagos' node.
+ *
+ * @return array
+ *   ['title' => ['es' => ..., 'en' => ...], 'body' => ['es' => ..., 'en' => ...]].
+ */
+function myapi_payment_receipt_issue_push_texts($receipt, $payment) {
+  $reference = myapi_payment_field_value($payment, 'field_referencia');
+  $replacements = [
+    '@number' => sprintf('%06d', (int) $receipt->number),
+    '@ref'    => $reference !== NULL ? (string) $reference : '',
+    '@code'   => myapi_payment_receipt_issue_code($receipt),
+  ];
+
+  $texts = ['title' => [], 'body' => []];
+  foreach (['es', 'en'] as $lang) {
+    $texts['title'][$lang] = myapi_t('payment_receipt_push_title', $replacements, $lang);
+    $texts['body'][$lang] = myapi_t('payment_receipt_push_body', $replacements, $lang);
+  }
+
+  return $texts;
 }
