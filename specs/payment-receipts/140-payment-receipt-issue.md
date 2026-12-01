@@ -64,7 +64,7 @@
   - el deep link es `target = payment` con el `nid` del pago;
   - el código que se muestra es `{condominium_nid}-{number}`, nunca el `security_code`.
 - **Idioma del correo:** `en` si `$account->language` de `payer_uid` es `en`; si no, `es`.
-- **Idioma de la push:** OneSignal elige según el idioma del dispositivo.
+- **Idioma de la push:** la push lleva `es` y `en`, y OneSignal elige según el idioma **del usuario en OneSignal**, no el de cada dispositivo. Con el SDK v5 el idioma es una sola propiedad por usuario, compartida por todas sus suscripciones, y la fija el último dispositivo que abre sesión o la app con `OneSignal.User.setLanguage()`. Un idioma distinto de `es`/`en` cae en `en`.
 - **Bandeja:** el texto se guarda en español.
 - **PDF:** solo en español (spec 139).
 - **Ruta del archivo:** `private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v{version}.pdf`, donde `{Y}/{m}` es la fecha de emisión.
@@ -269,7 +269,7 @@ Manuales en local (`make up`, `make queue`):
 - [x] Mailpit recibe un único correo para el pagador, con `comprobante-000NNN.pdf` adjunto, que abre y coincide con el número.
 - [x] Con `users.language = 'en'`, el asunto, el cuerpo y el nombre del adjunto llegan en inglés.
 - [x] `GET /api/v1/notifications` devuelve `payment_receipt_generated` con el título y el cuerpo en español y `deep_link.target = "payment"`.
-- [ ] La push llega al móvil con el texto en el idioma del dispositivo. *(Sin verificar: en local no hay credenciales de OneSignal ni un dispositivo. Se comprobó el ítem de la cola, con `headings`/`contents` distintos en `es` y `en`.)*
+- [x] La push llega al móvil con el texto en el idioma del usuario en OneSignal. *(Verificado el 2026-12-01 en un Android, comprobante 16533-7. En la API de OneSignal, el envío llevaba `en` y `es`, y el usuario 80614 tenía `language = es`. La push llegó en español aunque el móvil estaba en inglés, porque el idioma es por usuario y no por dispositivo: ver decisión 12.)*
 - [x] Con TCPDF forzado a fallar, por ejemplo con un `lib/` renombrado en local, la fila queda `failed`. Cada `make queue` hace un solo intento. Tras tres `make queue` no se reencola y hay un error en el watchdog. El pago sigue "Completado" y con sus saldos movidos.
 - [x] La notificación "Pago aprobado" (spec 27) y los saldos (spec 22) se comportan igual que antes.
 - [x] Ninguna entrada nueva de PHP (`Warning`, `Notice`, `Deprecated`) aparece en el watchdog durante las pruebas.
@@ -290,7 +290,7 @@ Manuales en local (`make up`, `make queue`):
 9. **Sí: en la push va el código `{condominium_nid}-{number}`. No: el `security_code`.** El `security_code` es el secreto del QR, y la push se ve en la pantalla de bloqueo.
 10. **Sí: deep link al pago. No: a un endpoint de descarga.** La descarga se mostrará en el detalle del pago de la app (punto 4).
 11. **Sí: el correo en el idioma de `users.language`, con `es` por defecto. No: correo bilingüe, ni guardar el último `Accept-Language`.** Drupal ya tiene el dato en todas las cuentas, y la emisión corre en cron, sin petición.
-12. **Sí: la push en `es` y `en` por OneSignal, que elige según el dispositivo. Sí: la bandeja guarda el texto en español.** La traducción de la bandeja al leerla afecta a todas las notificaciones y va en su propia spec.
+12. **Sí: la push en `es` y `en` por OneSignal, que elige según el idioma del usuario en OneSignal. Sí: la bandeja guarda el texto en español.** La traducción de la bandeja al leerla afecta a todas las notificaciones y va en su propia spec. Corregido tras la prueba en dispositivo: con el SDK v5 de OneSignal el idioma no es por dispositivo sino por usuario, compartido por todas sus suscripciones. Que la app fije ese idioma según la elección del usuario (`OneSignal.User.setLanguage()`) es "selección del idioma desde la app", fuera de esta spec.
 13. **Sí: el PDF solo en español.** Lo decidió la spec 139 y no se reabre.
 14. **Sí: `title_i18n`/`body_i18n` opcionales en `myapi_notification_create()`, compatibles con la cadena. No: un camino de push aparte para el comprobante.** Se reutiliza la cola de OneSignal, y las notificaciones existentes no cambian.
 15. **Sí: en la cola de correo viaja el `fid` y el archivo se lee al enviar. No: los bytes del PDF en el ítem.** Así la tabla `queue` no guarda blobs serializados, y el adjunto es siempre el archivo guardado.
