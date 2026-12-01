@@ -63,27 +63,11 @@ function myapi_flood_is_allowed($event, $identifier, $limit_var, $window_var) {
     // token can probe while leaving far more than a real profile ever needs.
     'myapi_flood_profile_update_limit'   => 10,
   ];
-  static $window_defaults = [
-    'myapi_flood_login_user_window'       => 3600,
-    'myapi_flood_login_ip_window'         => 3600,
-    'myapi_flood_refresh_ip_window'       => 900,
-    'myapi_flood_logout_ip_window'        => 900,
-    'myapi_flood_forgot_ip_window'        => 3600,
-    'myapi_flood_forgot_identifier_window' => 3600,
-    'myapi_flood_reset_ip_window'         => 900,
-    'myapi_flood_chat_token_ip_window'    => 3600,
-    'myapi_flood_chat_notify_ip_window'   => 3600,
-    // Sixty seconds: long enough that a burst of messages is one banner, short
-    // enough that a reply five minutes later still raises one.
-    'myapi_flood_chat_notify_thread_window' => 60,
-    'myapi_flood_profile_update_window'   => 3600,
-  ];
 
-  $default_limit  = isset($limit_defaults[$limit_var])   ? $limit_defaults[$limit_var]   : 10;
-  $default_window = isset($window_defaults[$window_var]) ? $window_defaults[$window_var] : 3600;
+  $default_limit  = isset($limit_defaults[$limit_var]) ? $limit_defaults[$limit_var] : 10;
 
-  $limit  = (int) variable_get($limit_var,  $default_limit);
-  $window = (int) variable_get($window_var, $default_window);
+  $limit  = (int) variable_get($limit_var, $default_limit);
+  $window = myapi_flood_window($window_var);
 
   return flood_is_allowed($event, $limit, $window, $identifier);
 }
@@ -116,6 +100,23 @@ function myapi_flood_check($event, $identifier, $limit_var, $window_var) {
  * @param string $window_var  Drupal variable name holding the window in seconds.
  */
 function myapi_flood_register($event, $identifier, $window_var) {
+  flood_register_event($event, myapi_flood_window($window_var), $identifier);
+}
+
+/**
+ * Resolves the window, in seconds, of a flood event.
+ *
+ * Reads the Drupal variable, falling back to the default of the table below,
+ * or to 3600 for a variable the table does not list. The table used to be
+ * copied into both myapi_flood_is_allowed() and myapi_flood_register(), and a
+ * window added to one copy and not the other would check against one window
+ * and register against another (SPEC 141 moved it here).
+ *
+ * @param string $window_var  Drupal variable name holding the window.
+ *
+ * @return int  The window in seconds.
+ */
+function myapi_flood_window($window_var) {
   static $window_defaults = [
     'myapi_flood_login_user_window'       => 3600,
     'myapi_flood_login_ip_window'         => 3600,
@@ -132,7 +133,7 @@ function myapi_flood_register($event, $identifier, $window_var) {
     'myapi_flood_profile_update_window'   => 3600,
   ];
 
-  $default_window = isset($window_defaults[$window_var]) ? $window_defaults[$window_var] : 3600;
-  $window = (int) variable_get($window_var, $default_window);
-  flood_register_event($event, $window, $identifier);
+  $default = isset($window_defaults[$window_var]) ? $window_defaults[$window_var] : 3600;
+
+  return (int) variable_get($window_var, $default);
 }

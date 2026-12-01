@@ -99,8 +99,8 @@ Los valores de texto se recortan con `trim()` antes de validar.
 
 | Clave | Regla | ¿Admite `null`? |
 |---|---|---|
-| `first_name` | Cadena de 1 a 128 caracteres | no |
-| `last_name` | Cadena de 1 a 128 caracteres | no |
+| `first_name` | Cadena de 1 a 128 caracteres, sin caracteres de control ni caracteres de 4 bytes en UTF-8 | no |
+| `last_name` | Cadena de 1 a 128 caracteres, sin caracteres de control ni caracteres de 4 bytes en UTF-8 | no |
 | `phone` | Cadena de 7 a 20 caracteres; solo dígitos, espacios, `+` y `-` | sí: borra el teléfono |
 | `dni` | Cadena de exactamente 10 o 13 dígitos | no |
 | `language` | Exactamente `es` o `en` | no |
@@ -115,7 +115,9 @@ Los valores de texto se recortan con `trim()` antes de validar.
 | 422 | `invalid_field` (`@field`) | Clave desconocida, valor con tipo o formato inválido, o cuerpo sin claves editables |
 | 422 | `field_too_short` / `field_too_long` (`@field`) | Longitud fuera de rango |
 | 429 | `too_many_attempts` | Más de 10 `PUT` en una hora |
+| 500 | `server_error` | `user_save()` lanza una excepción o devuelve `FALSE`; se registra en el watchdog |
 
+- Los caracteres de control y los de 4 bytes en `first_name` y `last_name` devuelven `invalid_field`: los de control por decisión del usuario en la revisión, y los de 4 bytes porque las columnas son `utf8mb3` y `user_save()` fallaba con una `PDOException` (500 en HTML).
 - La validación se detiene en el primer error, en el orden de la tabla de reglas.
 - Si cualquier clave falla, no se guarda nada.
 

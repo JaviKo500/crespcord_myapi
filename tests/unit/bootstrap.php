@@ -2955,10 +2955,22 @@ if (!function_exists('user_save')) {
    * fields onto $GLOBALS['myapi_test_profile_fields'], the stub of
    * myapi_user_fetch_profile_fields() above. An empty field array
    * ([LANGUAGE_NONE => []]) is Drupal's "delete the value", written back as
-   * NULL. None of Drupal's hooks run here.
+   * NULL. None of Drupal's hooks run here. $GLOBALS['myapi_test_user_save_fails']
+   * makes it fail instead (see below).
    */
   function user_save($account, $edit = [], $category = 'account') {
     $uid = (int) $account->uid;
+
+    // A failing save, on demand: 'throw' raises what Drupal rethrows after its
+    // rollback (a PDOException from the field storage), FALSE is the other
+    // failure user_save() can answer. Neither records nor writes anything.
+    if (isset($GLOBALS['myapi_test_user_save_fails'])) {
+      if ($GLOBALS['myapi_test_user_save_fails'] === 'throw') {
+        throw new PDOException("SQLSTATE[HY000]: General error: 1366 Incorrect string value");
+      }
+      return FALSE;
+    }
+
     $GLOBALS['myapi_test_user_saves'][] = ['uid' => $uid, 'edit' => $edit];
 
     if (array_key_exists('language', $edit) && isset($GLOBALS['myapi_test_users'][$uid])) {

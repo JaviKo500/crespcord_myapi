@@ -104,7 +104,27 @@ function myapi_user_me_update($account, $body) {
   // user_save() and not a direct write to the field tables: Drupal's hooks
   // fire and the field cache is invalidated. Without a 'pass' key the save
   // revokes no token (myapi_user_update() in myapi.module).
-  user_save($account, myapi_user_profile_edit($result['values']));
+  //
+  // Caught, because an uncaught exception here is Drupal's HTML error page
+  // instead of the envelope. user_save() rolls its transaction back before it
+  // rethrows, so nothing half-written stays behind. The validator already
+  // refuses what the columns cannot store (4-byte characters on utf8mb3), so
+  // reaching this branch means something the API did not foresee: logged with
+  // the exception, answered as a 500. myapi_error() stays OUTSIDE the try: it
+  // ends the request, and nothing it does must be caught here.
+  $saved = FALSE;
+  try {
+    $saved = user_save($account, myapi_user_profile_edit($result['values']));
+  }
+  catch (Exception $e) {
+    watchdog_exception('myapi', $e, 'Profile update failed for uid @uid: %message', [
+      '@uid'     => $uid,
+      '%message' => $e->getMessage(),
+    ]);
+  }
+  if ($saved === FALSE) {
+    myapi_error('server_error', 500);
+  }
 
   $account = user_load($account->uid, TRUE);
 
@@ -171,7 +191,11 @@ function myapi_user_profile_edit(array $values) {
  * trimmed before they are checked, and lengths are counted in characters.
  *
  * Rules:
- *  - first_name, last_name: string of 1 to 128 characters; never NULL.
+ *  - first_name, last_name: string of 1 to 128 characters; never NULL; no
+ *    control characters (line breaks, tabs, NUL... anywhere inside the value,
+ *    since trim() already removes them at the edges) and no characters outside
+ *    the Basic Multilingual Plane (4 bytes in UTF-8, such as emoji), which the
+ *    utf8mb3 field columns cannot store.
  *  - phone: string of 7 to 20 characters, only digits, spaces, '+' and '-';
  *    NULL clears the phone.
  *  - dni: string of exactly 10 or 13 digits; never NULL.
@@ -212,6 +236,12 @@ function myapi_user_profile_validate($body) {
     }
     if (drupal_strlen($value) > 128) {
       return _myapi_user_profile_invalid('field_too_long', $key);
+    }
+    // \p{Cc}: C0 and C1 controls and DEL. [\x{10000}-\x{10FFFF}]: every
+    // code point that takes 4 bytes in UTF-8. json_decode() only ever hands
+    // over valid UTF-8, so the /u match cannot fail on malformed input.
+    if (preg_match('/[\p{Cc}\x{10000}-\x{10FFFF}]/u', $value)) {
+      return _myapi_user_profile_invalid('invalid_field', $key);
     }
     $values[$key] = $value;
   }
@@ -254,7 +284,7 @@ function myapi_user_profile_validate($body) {
       return _myapi_user_profile_invalid('invalid_field', 'language');
     }
     $value = trim($body['language']);
-    if ($value !== 'es' && $value !== 'en') {
+    if (!myapi_lang_is_supported($value)) {
       return _myapi_user_profile_invalid('invalid_field', 'language');
     }
     $values['language'] = $value;

@@ -41,7 +41,8 @@ class UserProfileEndpointTest extends TestCase {
     $GLOBALS['myapi_test_user_saves'] = [];
     $GLOBALS['myapi_test_flood_calls'] = [];
     $GLOBALS['myapi_test_variables'] = [];
-    unset($GLOBALS['myapi_test_flood_counting'], $GLOBALS['myapi_test_flood_allowed'], $GLOBALS['myapi_test_flood_denied']);
+    $GLOBALS['myapi_test_watchdog'] = [];
+    unset($GLOBALS['myapi_test_flood_counting'], $GLOBALS['myapi_test_flood_allowed'], $GLOBALS['myapi_test_flood_denied'], $GLOBALS['myapi_test_user_save_fails']);
   }
 
   protected function tearDown(): void {
@@ -51,7 +52,7 @@ class UserProfileEndpointTest extends TestCase {
     $GLOBALS['myapi_test_user_saves'] = [];
     $GLOBALS['myapi_test_flood_calls'] = [];
     $GLOBALS['myapi_test_variables'] = [];
-    unset($GLOBALS['myapi_test_flood_counting']);
+    unset($GLOBALS['myapi_test_flood_counting'], $GLOBALS['myapi_test_user_save_fails']);
     myapi_test_db_seed();
     // The middleware registers the token user's language for the request, and
     // in a test process the "request" never ends: forget it, or the next
@@ -637,6 +638,79 @@ class UserProfileEndpointTest extends TestCase {
       $this->assert422($this->put([$key => NULL]), 'invalid_field', $key, $key . ' null');
       $this->assert422($this->put([$key => 12]), 'invalid_field', $key, $key . ' int');
     }
+  }
+
+  /**
+   * first_name and last_name refuse control characters inside the value: a
+   * line break, a tab, NUL, DEL and a C1 control. At the edges trim() removes
+   * the common ones first, so those still pass.
+   */
+  public function testNameRefusesControlCharacters() {
+    foreach (['first_name', 'last_name'] as $key) {
+      $cases = [
+        'newline' => "<b>x</b>\nline2",
+        'carriage return' => "Ana\rMaría",
+        'tab'     => "Ana\tMaría",
+        'NUL'     => "Ana\0María",
+        'DEL'     => "Ana\x7FMaría",
+        'C1'      => "Ana\u{0085}María",
+      ];
+      foreach ($cases as $label => $value) {
+        $this->assert422($this->put([$key => $value]), 'invalid_field', $key, $key . ' ' . $label);
+      }
+      $this->assertSame(200, $this->put([$key => "\tAna María\n"])['status'], $key . ' controls at the edges are trimmed');
+    }
+    // Only the two edge-trimmed values were saved, already clean.
+    $this->assertSame([
+      ['field_nombre' => [LANGUAGE_NONE => [['value' => 'Ana María']]]],
+      ['field_apellidos' => [LANGUAGE_NONE => [['value' => 'Ana María']]]],
+    ], array_column($GLOBALS['myapi_test_user_saves'], 'edit'));
+  }
+
+  /**
+   * first_name and last_name refuse characters outside the Basic Multilingual
+   * Plane (4 bytes in UTF-8): the utf8mb3 columns cannot store them, and the
+   * save would end in a PDOException. Accented letters, ñ and 3-byte symbols
+   * are fine.
+   */
+  public function testNameRefusesFourByteCharacters() {
+    foreach (['first_name', 'last_name'] as $key) {
+      $this->assert422($this->put([$key => 'Ana 😀']), 'invalid_field', $key, $key . ' emoji');
+      $this->assert422($this->put([$key => '𝓐na']), 'invalid_field', $key, $key . ' math letter');
+      $this->assertSame(200, $this->put([$key => 'Ñandú Ángel-Müller'])['status'], $key . ' accents');
+      $this->assertSame(200, $this->put([$key => 'Ana €'])['status'], $key . ' 3-byte symbol');
+    }
+  }
+
+  /**
+   * A user_save() that throws answers a 500 in the envelope, not Drupal's
+   * HTML error page, and logs the exception.
+   */
+  public function testSaveExceptionIs500InTheEnvelope() {
+    $GLOBALS['myapi_test_user_save_fails'] = 'throw';
+
+    $result = $this->put(['first_name' => 'Ana']);
+
+    $this->assertSame(500, $result['status']);
+    $this->assertFalse($result['json']['success']);
+    $this->assertSame('server_error', $result['json']['error_code']);
+    $this->assertSame(myapi_t('server_error'), $result['json']['error']);
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $this->assertSame('myapi', $GLOBALS['myapi_test_watchdog'][0]['type']);
+    $this->assertSame(WATCHDOG_ERROR, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+    $this->assertSame('7', $GLOBALS['myapi_test_watchdog'][0]['variables']['@uid']);
+  }
+
+  /**
+   * A user_save() that answers FALSE is the same 500.
+   */
+  public function testSaveReturningFalseIs500() {
+    $GLOBALS['myapi_test_user_save_fails'] = FALSE;
+
+    $result = $this->put(['first_name' => 'Ana']);
+
+    $this->assertSame(500, $result['status']);
+    $this->assertSame('server_error', $result['json']['error_code']);
   }
 
   /**

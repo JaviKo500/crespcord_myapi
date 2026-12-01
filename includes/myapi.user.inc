@@ -5,6 +5,8 @@
  * User profile field helpers for the myapi module.
  */
 
+module_load_include('inc', 'myapi', 'includes/myapi.i18n');
+
 /**
  * Fetches profile fields (first name, last name, DNI, phone) for a user.
  *
@@ -67,7 +69,9 @@ function myapi_user_fetch_profile_fields($uid) {
  * @return string  'es' or 'en'.
  */
 function myapi_user_language($account) {
-  return is_object($account) && isset($account->language) && $account->language === 'en' ? 'en' : 'es';
+  return is_object($account) && isset($account->language) && myapi_lang_is_supported($account->language)
+    ? $account->language
+    : 'es';
 }
 
 /**

@@ -12,6 +12,23 @@
  */
 
 /**
+ * Tells whether a language code is one the API speaks: 'es' or 'en'.
+ *
+ * The one place that list is written (SPEC 141). The request resolution, the
+ * user's registered language, users.language in the "user" object and the
+ * validation of PUT /api/v1/users/me all ask here, so adding a language is a
+ * catalogue plus this line.
+ *
+ * @param mixed $lang
+ *   Candidate code. Compared strictly: 'EN', 'en-US' or NULL are not codes.
+ *
+ * @return bool
+ */
+function myapi_lang_is_supported($lang) {
+  return in_array($lang, ['es', 'en'], TRUE);
+}
+
+/**
  * The per-request language state shared by the two functions below.
  *
  * One static behind a reference instead of a static in each function, because
@@ -56,11 +73,9 @@ function myapi_get_lang() {
     return $state['resolved'];
   }
 
-  $allowed = ['es', 'en'];
-
   if (isset($_GET['lang']) && is_string($_GET['lang'])) {
     $candidate = strtolower(substr($_GET['lang'], 0, 2));
-    if (in_array($candidate, $allowed, TRUE)) {
+    if (myapi_lang_is_supported($candidate)) {
       return $state['resolved'] = $candidate;
     }
   }
@@ -69,7 +84,7 @@ function myapi_get_lang() {
     ? $_SERVER['HTTP_ACCEPT_LANGUAGE']
     : '';
   $candidate = strtolower(substr($header, 0, 2));
-  if (in_array($candidate, $allowed, TRUE)) {
+  if (myapi_lang_is_supported($candidate)) {
     return $state['resolved'] = $candidate;
   }
 
@@ -95,7 +110,7 @@ function myapi_get_lang() {
  */
 function myapi_set_user_lang($lang) {
   $state = &_myapi_lang_state();
-  $state['user'] = ($lang === 'es' || $lang === 'en') ? $lang : NULL;
+  $state['user'] = myapi_lang_is_supported($lang) ? $lang : NULL;
   $state['resolved'] = NULL;
 }
 

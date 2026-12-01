@@ -2,6 +2,7 @@
 
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/../../includes/myapi.i18n.inc';
 require_once __DIR__ . '/../../includes/myapi.user.inc';
 
 /**

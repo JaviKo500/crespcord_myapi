@@ -89,12 +89,17 @@ with `trim()` before they are validated, and lengths are counted in characters.
 
 | Key | Rule | `null` |
 |-----|------|--------|
-| `first_name` | String, 1 to 128 characters | not allowed |
-| `last_name` | String, 1 to 128 characters | not allowed |
+| `first_name` | String, 1 to 128 characters; no control characters, no 4-byte characters | not allowed |
+| `last_name` | String, 1 to 128 characters; no control characters, no 4-byte characters | not allowed |
 | `phone` | String, 7 to 20 characters; only digits, spaces, `+` and `-` | allowed: clears the phone |
 | `dni` | String of exactly 10 or 13 digits (no check digit validation) | not allowed |
 | `language` | Exactly `es` or `en` | not allowed |
 
+- In `first_name` and `last_name`, **control characters** (line break, tab,
+  NUL, …) inside the value are refused; at the edges `trim()` removes them
+  first. **Characters outside the Basic Multilingual Plane** (4 bytes in UTF-8,
+  such as emoji) are refused too, because the field columns are `utf8mb3`.
+  Accented letters, `ñ` and symbols such as `€` are accepted.
 - Any other key (`mail`, `name`, `uid`, `roles`, `picture`, …) is refused with
   `422`, so an attempt to change it never looks like it worked. Email,
   password, username and picture cannot be changed here.
@@ -146,6 +151,7 @@ Notes:
 | 401  | `missing_authorization`: no `Authorization` header. `invalid_token`: unknown, revoked or expired token, or blocked user. |
 | 405  | `method_not_allowed`: any method other than `GET` or `PUT`. |
 | 409  | `dni_already_in_use`: `dni` differs from the current one and another user already has it. |
-| 422  | `invalid_field` (`@field`): unknown key; wrong type or format; `null` where it is not allowed; or a body that is empty, missing, not valid JSON or not an object (`@field` = `body`). |
+| 422  | `invalid_field` (`@field`): unknown key; wrong type or format (including a control or 4-byte character in a name); `null` where it is not allowed; or a body that is empty, missing, not valid JSON or not an object (`@field` = `body`). |
 | 422  | `field_too_short` / `field_too_long` (`@field`): `first_name`, `last_name` or `phone` outside its length range (an empty or blank name is `field_too_short`). |
 | 429  | `too_many_attempts`: more than 10 `PUT` in one hour for this user. |
+| 500  | `server_error`: the save failed unexpectedly. Nothing was written (the transaction is rolled back) and the error is logged in the watchdog. |
