@@ -46,11 +46,17 @@ jobs:
       # pcov, not xdebug: it only does line coverage, which is all the gate
       # reads, and it costs a fraction of xdebug's slowdown on a suite this
       # size.
+      #
+      # pcov.directory must be explicit: left unset, pcov auto-detects src/,
+      # lib/ or app/ and only records files under it. Since lib/tcpdf/ exists
+      # that silently drops includes/ and resources/ to 0%. The real scope is
+      # narrowed by <coverage> in phpunit.xml.
       - name: Set up PHP 8.3
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
           coverage: pcov
+          ini-values: pcov.directory=.
           tools: composer:v2
 
       - name: Cache Composer packages
