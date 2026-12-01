@@ -3405,6 +3405,81 @@ function myapi_test_node_load_multiple_calls() {
   return isset($GLOBALS['myapi_test_node_load_multiple']) ? $GLOBALS['myapi_test_node_load_multiple'] : [];
 }
 
+/**
+ * The file constants the receipt worker uses (SPEC 140), with core's values.
+ */
+foreach ([
+  'FILE_CREATE_DIRECTORY'   => 1,
+  'FILE_MODIFY_PERMISSIONS' => 2,
+  'FILE_EXISTS_RENAME'      => 0,
+  'FILE_EXISTS_REPLACE'     => 1,
+  'FILE_STATUS_PERMANENT'   => 1,
+] as $myapi_test_constant => $myapi_test_value) {
+  if (!defined($myapi_test_constant)) {
+    define($myapi_test_constant, $myapi_test_value);
+  }
+}
+unset($myapi_test_constant, $myapi_test_value);
+
+if (!function_exists('drupal_dirname')) {
+  function drupal_dirname($uri) {
+    return dirname($uri);
+  }
+}
+
+if (!function_exists('file_prepare_directory')) {
+  /**
+   * Records the directory and answers what the test says (SPEC 140): TRUE
+   * unless $GLOBALS['myapi_test_file_prepare_fails'] is set, which is how a
+   * case simulates a private path that is missing or not writable.
+   */
+  function file_prepare_directory(&$directory, $options = FILE_MODIFY_PERMISSIONS) {
+    $GLOBALS['myapi_test_prepared_directories'][] = ['directory' => $directory, 'options' => $options];
+
+    return empty($GLOBALS['myapi_test_file_prepare_fails']);
+  }
+}
+
+if (!function_exists('file_save_data')) {
+  /**
+   * Saves into $GLOBALS['myapi_test_files'] instead of the disk (SPEC 140).
+   *
+   * Like core, a REPLACE onto a URI that already has a managed file reuses its
+   * fid; otherwise the next fid is max + 1. The new file is permanent, as core
+   * makes it. $GLOBALS['myapi_test_file_save_fails'] makes it answer FALSE.
+   */
+  function file_save_data($data, $destination = NULL, $replace = FILE_EXISTS_RENAME) {
+    $GLOBALS['myapi_test_saved_data'][] = ['uri' => $destination, 'data' => $data, 'replace' => $replace];
+
+    if (!empty($GLOBALS['myapi_test_file_save_fails'])) {
+      return FALSE;
+    }
+
+    $files = isset($GLOBALS['myapi_test_files']) ? $GLOBALS['myapi_test_files'] : [];
+    $fid = NULL;
+    foreach ($files as $existing_fid => $existing) {
+      if (isset($existing->uri) && $existing->uri === $destination) {
+        $fid = (int) $existing_fid;
+      }
+    }
+    if ($fid === NULL) {
+      $fid = $files ? max(array_map('intval', array_keys($files))) + 1 : 1;
+    }
+
+    $file = (object) [
+      'fid'      => $fid,
+      'uri'      => $destination,
+      'filename' => basename($destination),
+      'filemime' => 'application/pdf',
+      'filesize' => strlen($data),
+      'status'   => FILE_STATUS_PERMANENT,
+    ];
+    $GLOBALS['myapi_test_files'][$fid] = $file;
+
+    return $file;
+  }
+}
+
 if (!function_exists('file_load')) {
   function file_load($fid) {
     return isset($GLOBALS['myapi_test_files'][(int) $fid])

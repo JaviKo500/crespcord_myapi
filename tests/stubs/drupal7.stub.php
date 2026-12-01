@@ -100,6 +100,8 @@ define('DRUPAL_ROOT', '');
 define('FIELD_CARDINALITY_UNLIMITED', -1);
 define('FILE_CREATE_DIRECTORY', 1);
 define('FILE_EXISTS_RENAME', 0);
+define('FILE_EXISTS_REPLACE', 1);
+define('FILE_MODIFY_PERMISSIONS', 2);
 define('FILE_STATUS_PERMANENT', 1);
 define('LANGUAGE_NONE', 'und');
 define('MENU_ACCESS_DENIED', 3);
@@ -590,6 +592,20 @@ function file_move(...$arguments) {}
  * @return mixed
  */
 function file_prepare_directory(...$arguments) {}
+
+/**
+ * @param mixed ...$arguments
+ *
+ * @return mixed
+ */
+function file_save_data(...$arguments) {}
+
+/**
+ * @param mixed ...$arguments
+ *
+ * @return mixed
+ */
+function drupal_dirname(...$arguments) {}
 
 /**
  * @param mixed ...$arguments

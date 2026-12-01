@@ -50,7 +50,7 @@ make up            # start web (PHP 8.3 FPM + Apache), MariaDB 10.6 and Mailpit
 make cc            # drush cc all, inside the container as www-data
 make updb          # drush updb -y && drush cc all
 make test          # PHPUnit on PHP 8.3      make stan   # PHPStan
-make queue         # drain the mail/push queues (no automatic cron locally)
+make queue         # drain the receipt/mail/push queues (no automatic cron locally)
 scripts/local/drush.sh <command>
 ```
 

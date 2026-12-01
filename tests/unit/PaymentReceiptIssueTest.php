@@ -21,6 +21,11 @@ require_once __DIR__ . '/../../includes/myapi.payment_receipt_issue.inc';
  * The emission in the hook is the third: myapi_payment_receipt_issue()
  * reserves the number inside a transaction, inserts one 'pending' row, enqueues
  * it, is idempotent per payment and never lets an exception reach node_save().
+ *
+ * The PDF worker is the fourth: it renders with the real TCPDF (as
+ * PaymentReceiptPdfTest does), stores a permanent private managed file of the
+ * payment and moves the row to 'generated', or to 'failed' with a bounded
+ * retry.
  */
 class PaymentReceiptIssueTest extends TestCase {
 
@@ -38,6 +43,13 @@ class PaymentReceiptIssueTest extends TestCase {
     $GLOBALS['myapi_test_receipt_sequence_locks'] = [];
     $GLOBALS['myapi_test_transactions_open'] = 0;
     myapi_test_node_seed();
+    myapi_test_file_seed();
+    $GLOBALS['myapi_test_taxonomy_terms'] = [];
+    $GLOBALS['myapi_test_realpath_map'] = [];
+    $GLOBALS['myapi_test_file_usage'] = [];
+    $GLOBALS['myapi_test_prepared_directories'] = [];
+    $GLOBALS['myapi_test_saved_data'] = [];
+    unset($GLOBALS['myapi_test_file_prepare_fails'], $GLOBALS['myapi_test_file_save_fails']);
     unset($GLOBALS['myapi_test_profile_fields']);
     $GLOBALS['myapi_test_users'] = [
       15 => ['uid' => 15, 'mail' => 'ana@example.com', 'status' => 1],
@@ -52,6 +64,10 @@ class PaymentReceiptIssueTest extends TestCase {
     $GLOBALS['myapi_test_watchdog'] = [];
     $GLOBALS['myapi_test_variables'] = [];
     myapi_test_node_seed();
+    myapi_test_file_seed();
+    unset($GLOBALS['myapi_test_taxonomy_terms'], $GLOBALS['myapi_test_realpath_map']);
+    unset($GLOBALS['myapi_test_file_usage'], $GLOBALS['myapi_test_prepared_directories'], $GLOBALS['myapi_test_saved_data']);
+    unset($GLOBALS['myapi_test_file_prepare_fails'], $GLOBALS['myapi_test_file_save_fails']);
     unset($GLOBALS['myapi_test_receipt_sequences'], $GLOBALS['myapi_test_receipt_sequence_locks']);
     $GLOBALS['myapi_test_transactions_open'] = 0;
     unset($GLOBALS['myapi_test_profile_fields'], $GLOBALS['myapi_test_users']);
@@ -420,6 +436,159 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertFalse(myapi_payment_receipt_issue_is_code_collision($other));
 
     $this->assertFalse(myapi_payment_receipt_issue_is_code_collision(new RuntimeException("for key 'security_code'")));
+  }
+
+  /* -------------------------------------------------------------------------
+   * The PDF worker.
+   * ---------------------------------------------------------------------- */
+
+  const RECEIPT = 812;
+
+  /**
+   * A 'pending' receipt of payment 9876, complete enough for the real render.
+   */
+  private function seedPendingReceipt(array $receipt = []) {
+    myapi_test_node_seed([
+      self::CONDOMINIUM => [
+        'nid'   => self::CONDOMINIUM,
+        'type'  => 'condominio',
+        'title' => 'Condominio Galicia',
+      ],
+      self::PAYMENT => [
+        'nid'  => self::PAYMENT,
+        'type' => 'pagos',
+        'uid'  => 15,
+        'field_vivienda'      => [LANGUAGE_NONE => [['target_id' => self::UNIT]]],
+        'field_fecha_de_pago' => [LANGUAGE_NONE => [['value' => '2026-07-03T10:00:00']]],
+        'field_valor'         => [LANGUAGE_NONE => [['value' => '125.5']]],
+        'field_referencia'    => [LANGUAGE_NONE => [['value' => '000123']]],
+      ],
+    ]);
+    myapi_test_db_seed([
+      'myapi_payment_receipts' => [$receipt + [
+        'id'               => self::RECEIPT,
+        'condominium_nid'  => self::CONDOMINIUM,
+        'number'           => 277,
+        'version'          => 1,
+        'payment_nid'      => self::PAYMENT,
+        'billing_data_id'  => NULL,
+        'billing_snapshot' => json_encode(array_fill_keys(self::SNAPSHOT_KEYS, 'x')),
+        'security_code'    => 'K7M2AAAAAAAAAAAAAAAB',
+        'pdf_fid'          => NULL,
+        'status'           => 'pending',
+        'created'          => mktime(10, 0, 0, 7, 3, 2026),
+      ]],
+    ]);
+  }
+
+  private function receipt() {
+    return (array) $this->receiptRows()[0];
+  }
+
+  private function requeued() {
+    return array_column(myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE), 'data');
+  }
+
+  public function testASuccessfulRunStoresThePdfAndMarksTheRowGenerated() {
+    $this->seedPendingReceipt();
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $row = $this->receipt();
+    $this->assertSame('generated', $row['status']);
+    $this->assertSame(1, $row['pdf_fid']);
+
+    $uri = 'private://payment_receipts/42/2026/07/receipt-000277-v1.pdf';
+    $this->assertSame([['directory' => 'private://payment_receipts/42/2026/07', 'options' => FILE_CREATE_DIRECTORY | FILE_MODIFY_PERMISSIONS]], $GLOBALS['myapi_test_prepared_directories']);
+    $this->assertCount(1, $GLOBALS['myapi_test_saved_data']);
+    $this->assertSame($uri, $GLOBALS['myapi_test_saved_data'][0]['uri']);
+    $this->assertSame(FILE_EXISTS_REPLACE, $GLOBALS['myapi_test_saved_data'][0]['replace']);
+    $this->assertStringStartsWith('%PDF-', $GLOBALS['myapi_test_saved_data'][0]['data']);
+    $this->assertSame(FILE_STATUS_PERMANENT, file_load(1)->status);
+    $this->assertSame([['op' => 'add', 'fid' => 1, 'module' => 'myapi', 'type' => 'node', 'id' => self::PAYMENT]], $GLOBALS['myapi_test_file_usage']);
+
+    $this->assertSame([], $this->requeued());
+    $this->assertSame([], $GLOBALS['myapi_test_watchdog']);
+  }
+
+  public function testARetryOfAFailedRowReusesNumberAndCode() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 1]);
+
+    $row = $this->receipt();
+    $this->assertSame('generated', $row['status']);
+    $this->assertSame(277, $row['number']);
+    $this->assertSame('K7M2AAAAAAAAAAAAAAAB', $row['security_code']);
+  }
+
+  public function testAFailedRenderMarksTheRowFailedAndRequeuesWithOneMoreAttempt() {
+    $this->seedPendingReceipt(['billing_snapshot' => 'not json']);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('failed', $this->receipt()['status']);
+    $this->assertNull($this->receipt()['pdf_fid']);
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 1]], $this->requeued());
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+    $this->assertSame(WATCHDOG_WARNING, end($GLOBALS['myapi_test_watchdog'])['severity']);
+  }
+
+  public function testTheThirdFailureIsNotRequeuedAndLogsAnError() {
+    $this->seedPendingReceipt(['billing_snapshot' => 'not json']);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 1]);
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 2]);
+
+    $this->assertSame('failed', $this->receipt()['status']);
+    $this->assertSame([
+      ['receipt_id' => self::RECEIPT, 'attempts' => 1],
+      ['receipt_id' => self::RECEIPT, 'attempts' => 2],
+    ], $this->requeued(), 'the third failure adds nothing');
+    $last = end($GLOBALS['myapi_test_watchdog']);
+    $this->assertSame(WATCHDOG_ERROR, $last['severity']);
+    $this->assertStringContainsString('giving up', $last['text']);
+  }
+
+  public function testAnUnwritablePrivateDirectoryFailsTheRow() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('failed', $this->receipt()['status']);
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+    $this->assertStringContainsString('not writable', end($GLOBALS['myapi_test_watchdog'])['text']);
+  }
+
+  public function testAFileThatCannotBeSavedFailsTheRow() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_file_save_fails'] = TRUE;
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('failed', $this->receipt()['status']);
+    $this->assertSame([], $GLOBALS['myapi_test_file_usage']);
+  }
+
+  public function testAMissingReceiptIsIgnoredAndLogged() {
+    myapi_test_db_seed(['myapi_payment_receipts' => []]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => 999, 'attempts' => 0]);
+
+    $this->assertSame([], $this->requeued());
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+    $this->assertStringContainsString('does not exist', $GLOBALS['myapi_test_watchdog'][0]['text']);
+  }
+
+  public function testAGeneratedRowIsNotRenderedAgain() {
+    $this->seedPendingReceipt(['status' => 'generated', 'pdf_fid' => 77]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame(77, $this->receipt()['pdf_fid']);
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
   }
 
 }

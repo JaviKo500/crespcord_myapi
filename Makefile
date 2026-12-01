@@ -66,7 +66,8 @@ updb: ## drush updb -y && drush cc all (local "deploy")
 cron: ## Run Drupal cron once
 	$(L)/drush.sh cron
 
-queue: ## Drain the mail and push queues once (production does it every minute)
+queue: ## Drain the receipt, mail and push queues once (production does it every minute)
+	$(L)/drush.sh queue-run myapi_payment_receipt
 	$(L)/drush.sh queue-run myapi_mail_send
 	$(L)/drush.sh queue-run myapi_onesignal_push
 

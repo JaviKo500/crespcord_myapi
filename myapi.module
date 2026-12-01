@@ -40,6 +40,13 @@ if (!defined('MYAPI_MAIL_QUEUE')) {
   define('MYAPI_MAIL_QUEUE', 'myapi_mail_send');
 }
 
+// Payment receipt PDF queue (SPEC 140). Defined here for the same reason as the
+// two queues above; also defined, guarded, in
+// includes/myapi.payment_receipt_issue.inc.
+if (!defined('MYAPI_PAYMENT_RECEIPT_QUEUE')) {
+  define('MYAPI_PAYMENT_RECEIPT_QUEUE', 'myapi_payment_receipt');
+}
+
 /**
  * Implements hook_menu().
  */
@@ -2664,7 +2671,8 @@ function myapi_cron() {
  * Retry policy differs per queue: a failing push item throws and is retried on
  * the next cron (standard Queue API behaviour), while the mail worker re-enqueues
  * with a bounded attempt counter and drops afterwards (see
- * includes/myapi.mail_queue.inc).
+ * includes/myapi.mail_queue.inc). The payment receipt worker (SPEC 140) does
+ * the same as the mail one, with the receipt row left in 'failed'.
  */
 function myapi_cron_queue_info() {
   // Load the includes so the worker callbacks are defined when drupal_cron_run()
@@ -2673,6 +2681,7 @@ function myapi_cron_queue_info() {
   // above succeeding.
   module_load_include('inc', 'myapi', 'includes/myapi.onesignal');
   module_load_include('inc', 'myapi', 'includes/myapi.mail_queue');
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
 
   $queues = [];
   $queues[MYAPI_ONESIGNAL_QUEUE] = [
@@ -2681,6 +2690,12 @@ function myapi_cron_queue_info() {
   ];
   $queues[MYAPI_MAIL_QUEUE] = [
     'worker callback' => 'myapi_mail_queue_worker',
+    'time'            => 60,
+  ];
+  // SPEC 140. Renders the receipt PDF of a completed payment. The worker
+  // counts its own attempts, like the mail queue, and never throws.
+  $queues[MYAPI_PAYMENT_RECEIPT_QUEUE] = [
+    'worker callback' => 'myapi_payment_receipt_queue_worker',
     'time'            => 60,
   ];
   return $queues;

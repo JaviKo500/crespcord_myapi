@@ -258,3 +258,182 @@ function myapi_payment_receipt_issue_is_code_collision(Exception $e) {
 
   return $duplicate && strpos($e->getMessage(), "'security_code'") !== FALSE;
 }
+
+/**
+ * Attempts at rendering and storing a receipt PDF before it stays 'failed'.
+ */
+define('MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS', 3);
+
+/**
+ * Directory of the receipt PDFs, under the private stream wrapper.
+ *
+ * Not private://comprobantes_pago: that folder holds the images residents
+ * upload with their payments.
+ */
+define('MYAPI_PAYMENT_RECEIPT_DIRECTORY', 'private://payment_receipts');
+
+/**
+ * Queue worker of MYAPI_PAYMENT_RECEIPT_QUEUE: renders and stores the PDF.
+ *
+ * Runs on cron, after the payment's transaction committed. On success the row
+ * gets its pdf_fid and moves to 'generated'. On failure it moves to 'failed'
+ * and the item is re-enqueued with attempts + 1, up to
+ * MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS; after the last one it stays 'failed'
+ * and an error is logged. A retry reuses the number and the security code:
+ * only the PDF is rebuilt.
+ *
+ * Never throws: the Queue API would otherwise keep the item claimed and retry
+ * it forever, bypassing the attempt counter.
+ *
+ * @param array $item
+ *   ['receipt_id' => int, 'attempts' => int].
+ */
+function myapi_payment_receipt_queue_worker($item) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_pdf');
+
+  $receipt_id = isset($item['receipt_id']) ? (int) $item['receipt_id'] : 0;
+  $attempts = isset($item['attempts']) ? (int) $item['attempts'] : 0;
+
+  $receipt = $receipt_id > 0 ? myapi_payment_receipt_issue_load($receipt_id) : FALSE;
+  if (!$receipt) {
+    watchdog('myapi', 'Payment receipt queue item ignored: receipt @id does not exist.', ['@id' => $receipt_id], WATCHDOG_WARNING);
+    return;
+  }
+
+  $status = (string) $receipt->status;
+  if ($status !== MYAPI_PAYMENT_RECEIPT_STATUS_PENDING && $status !== MYAPI_PAYMENT_RECEIPT_STATUS_FAILED) {
+    // Already generated, or voided/superseded by another spec: nothing to do.
+    return;
+  }
+
+  try {
+    $pdf = myapi_payment_receipt_pdf_render($receipt_id);
+    $file = myapi_payment_receipt_issue_store_pdf($receipt, $pdf);
+
+    db_update('myapi_payment_receipts')
+      ->fields([
+        'pdf_fid' => (int) $file->fid,
+        'status'  => MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED,
+      ])
+      ->condition('id', $receipt_id)
+      ->execute();
+  }
+  catch (Throwable $e) {
+    myapi_payment_receipt_issue_fail($receipt_id, $item, $attempts + 1, $e);
+  }
+}
+
+/**
+ * Loads a receipt row.
+ *
+ * @param int $receipt_id
+ *   The receipt id.
+ *
+ * @return object|false
+ */
+function myapi_payment_receipt_issue_load($receipt_id) {
+  return db_select('myapi_payment_receipts', 'r')
+    ->fields('r')
+    ->condition('r.id', (int) $receipt_id)
+    ->execute()
+    ->fetchObject();
+}
+
+/**
+ * Marks a receipt 'failed' and re-enqueues it while attempts remain.
+ *
+ * @param int $receipt_id
+ *   The receipt id.
+ * @param array $item
+ *   The queue item that failed.
+ * @param int $attempts
+ *   Attempts made so far, this one included.
+ * @param Throwable $e
+ *   What went wrong.
+ */
+function myapi_payment_receipt_issue_fail($receipt_id, array $item, $attempts, Throwable $e) {
+  try {
+    db_update('myapi_payment_receipts')
+      ->fields(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_FAILED])
+      ->condition('id', (int) $receipt_id)
+      ->execute();
+  }
+  catch (Throwable $update_error) {
+    // The retry below is what matters; the status is re-read on the next run.
+    watchdog('myapi', 'Payment receipt @id: could not mark it failed: @message', [
+      '@id'      => (int) $receipt_id,
+      '@message' => $update_error->getMessage(),
+    ], WATCHDOG_ERROR);
+  }
+
+  $variables = [
+    '@id'      => (int) $receipt_id,
+    '@n'       => $attempts,
+    '@max'     => MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS,
+    '@message' => $e->getMessage(),
+  ];
+
+  if ($attempts < MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS) {
+    $item['attempts'] = $attempts;
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE)->createItem($item);
+    watchdog('myapi', 'Payment receipt @id PDF failed (attempt @n of @max), retry queued: @message', $variables, WATCHDOG_WARNING);
+  }
+  else {
+    watchdog('myapi', 'Payment receipt @id PDF failed (attempt @n of @max), giving up: @message', $variables, WATCHDOG_ERROR);
+  }
+}
+
+/**
+ * The URI of a receipt PDF.
+ *
+ * private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v{version}.pdf,
+ * where {Y}/{m} is the emission date and {number} is padded to six digits, the
+ * way it is printed. No user data in the name.
+ *
+ * @param object $receipt
+ *   The receipt row.
+ *
+ * @return string
+ */
+function myapi_payment_receipt_issue_pdf_uri($receipt) {
+  return MYAPI_PAYMENT_RECEIPT_DIRECTORY
+    . '/' . (int) $receipt->condominium_nid
+    . '/' . format_date((int) $receipt->created, 'custom', 'Y/m')
+    . '/receipt-' . sprintf('%06d', (int) $receipt->number) . '-v' . (int) $receipt->version . '.pdf';
+}
+
+/**
+ * Stores the PDF bytes as a permanent private managed file of the payment.
+ *
+ * FILE_EXISTS_REPLACE so a retry after a half-finished run reuses the same
+ * URI (and its file_managed row) instead of piling up renamed copies.
+ *
+ * @param object $receipt
+ *   The receipt row.
+ * @param string $pdf
+ *   The PDF bytes.
+ *
+ * @return object
+ *   The saved file.
+ *
+ * @throws RuntimeException
+ *   When the directory cannot be prepared or the file cannot be saved.
+ */
+function myapi_payment_receipt_issue_store_pdf($receipt, $pdf) {
+  $uri = myapi_payment_receipt_issue_pdf_uri($receipt);
+  $directory = drupal_dirname($uri);
+
+  if (!file_prepare_directory($directory, FILE_CREATE_DIRECTORY | FILE_MODIFY_PERMISSIONS)) {
+    throw new RuntimeException('The directory ' . $directory . ' cannot be created or is not writable.');
+  }
+
+  $file = file_save_data($pdf, $uri, FILE_EXISTS_REPLACE);
+  if (!$file || empty($file->fid)) {
+    throw new RuntimeException('The PDF could not be saved to ' . $uri . '.');
+  }
+
+  file_usage_add($file, 'myapi', 'node', (int) $receipt->payment_nid);
+
+  return $file;
+}
