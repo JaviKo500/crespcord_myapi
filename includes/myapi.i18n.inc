@@ -295,6 +295,21 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       // is a .exe, the other that the flow never attached the image.
       'invalid_payload'                    => 'The payload field is missing or is not a valid JSON object.',
       'missing_file'                       => 'The receipt file is required.',
+      // SPEC 140 — the payment receipt e-mail and push. Not API errors: they
+      // are the texts a resident reads when the receipt PDF is ready. The mail
+      // picks the payer's users.language; the push carries both and OneSignal
+      // picks by device. @number is always the 6-digit padded receipt number
+      // and @code is {condominium_nid}-{number}, never the security code.
+      'payment_receipt_push_title'           => 'Receipt No. @number generated',
+      'payment_receipt_push_body'            => 'Your payment receipt (Ref. @ref) is now available. Code: @code.',
+      'payment_receipt_mail_subject'         => 'Payment receipt No. @number',
+      'payment_receipt_mail_heading'         => 'Your payment receipt',
+      'payment_receipt_mail_intro'           => 'Hello @name, please find attached the receipt for your payment at @condominium.',
+      'payment_receipt_mail_footer'          => 'Keep this document as proof of your payment.',
+      'payment_receipt_mail_label_reference' => 'Reference',
+      'payment_receipt_mail_label_amount'    => 'Amount',
+      'payment_receipt_mail_label_date'      => 'Payment date',
+      'payment_receipt_mail_label_code'      => 'Code',
     ],
     'es' => [
       'invalid_credentials'    => 'Usuario o contraseña incorrectos.',
@@ -437,6 +452,17 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       // SPEC 130 — ver la nota junto al bloque en inglés.
       'invalid_payload'                    => 'El campo payload falta o no es un objeto JSON válido.',
       'missing_file'                       => 'El archivo del comprobante es obligatorio.',
+      // SPEC 140 — ver la nota junto al bloque en inglés.
+      'payment_receipt_push_title'           => 'Comprobante N.º @number generado',
+      'payment_receipt_push_body'            => 'Tu comprobante de pago (Ref. @ref) ya está disponible. Código: @code.',
+      'payment_receipt_mail_subject'         => 'Comprobante de pago N.º @number',
+      'payment_receipt_mail_heading'         => 'Tu comprobante de pago',
+      'payment_receipt_mail_intro'           => 'Hola @name, adjuntamos el comprobante de tu pago en @condominium.',
+      'payment_receipt_mail_footer'          => 'Conserve este documento como respaldo de su pago.',
+      'payment_receipt_mail_label_reference' => 'Referencia',
+      'payment_receipt_mail_label_amount'    => 'Valor',
+      'payment_receipt_mail_label_date'      => 'Fecha de pago',
+      'payment_receipt_mail_label_code'      => 'Código',
     ],
   ];
 

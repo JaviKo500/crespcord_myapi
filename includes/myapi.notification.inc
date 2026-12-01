@@ -47,6 +47,12 @@ define('MYAPI_NOTIFICATION_TYPE_PAYMENT_APPROVED', 'payment_approved');
 define('MYAPI_NOTIFICATION_TYPE_PAYMENT_CANCELLED', 'payment_cancelled');
 
 /**
+ * Notification category (4.2.7) for a payment receipt whose PDF was generated
+ * (SPEC 140). Sent after 'payment_approved', from the receipt queue.
+ */
+define('MYAPI_NOTIFICATION_TYPE_PAYMENT_RECEIPT_GENERATED', 'payment_receipt_generated');
+
+/**
  * App section the payment deep-link points to.
  */
 define('MYAPI_NOTIFICATION_DEEP_LINK_PAYMENT', 'payment');
