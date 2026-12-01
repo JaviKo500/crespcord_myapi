@@ -187,36 +187,36 @@ Un `PUT` que cambia `language` responde en el idioma que resulte de esta misma c
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] `AuthUserPayloadTest`: el `user` de login y de refresh incluye `language`, y vale `es` cuando `users.language` está vacío.
-- [ ] `UserProfileEndpointTest`: `GET /api/v1/users/me` devuelve las diez claves del objeto `user` con los valores del usuario del token.
-- [ ] `UserProfileEndpointTest`: `GET` y `PUT` sin token devuelven 401; `POST` y `DELETE` devuelven 405.
-- [ ] `UserProfileEndpointTest`: un `PUT` con solo `phone` cambia el teléfono y deja intactas las otras cuatro claves editables.
-- [ ] `UserProfileEndpointTest`: un `PUT` con las cinco claves las cambia todas y responde 200 con el objeto actualizado y `message`.
-- [ ] `UserProfileEndpointTest`: `phone: null` borra el teléfono y el objeto devuelve `phone: null`.
-- [ ] `UserProfileEndpointTest`: una clave desconocida (`mail`, `name`, `roles`, `uid`) devuelve 422 y no guarda nada.
-- [ ] `UserProfileEndpointTest`: un cuerpo vacío o sin claves editables devuelve 422.
-- [ ] `UserProfileEndpointTest`: `first_name` vacío o de 129 caracteres devuelve 422; de 1 y de 128 se acepta.
-- [ ] `UserProfileEndpointTest`: `phone` de 6 o 21 caracteres, o con letras, devuelve 422.
-- [ ] `UserProfileEndpointTest`: `dni` de 9, 11 o 14 dígitos, o con letras, devuelve 422; de 10 y de 13 se acepta.
-- [ ] `UserProfileEndpointTest`: `language` distinto de `es` y `en` (por ejemplo `fr`, `EN`, `null`) devuelve 422.
-- [ ] `UserProfileEndpointTest`: un cuerpo con una clave válida y otra inválida devuelve 422 y no guarda ninguna.
-- [ ] `UserProfileEndpointTest`: un `dni` que ya tiene otro usuario devuelve 409 con `dni_already_in_use`.
-- [ ] `UserProfileEndpointTest`: enviar el `dni` propio sin cambios devuelve 200 aunque otro usuario tenga el mismo.
-- [ ] `UserProfileEndpointTest`: el `PUT` número 11 del mismo usuario dentro de la ventana devuelve 429.
-- [ ] `I18nTest`: `?lang` gana a `Accept-Language`, y `Accept-Language` gana al idioma del usuario.
-- [ ] `I18nTest`: sin `?lang` ni `Accept-Language`, un usuario autenticado con `language = en` recibe los mensajes en inglés.
-- [ ] `I18nTest`: un 401 sin `?lang` ni `Accept-Language` responde en español.
-- [ ] `EndpointContractTest` y `ModuleContractTest` pasan con la ruta y el archivo nuevos.
-- [ ] PHPStan sin errores nuevos.
+- [x] `AuthUserPayloadTest`: el `user` de login y de refresh incluye `language`, y vale `es` cuando `users.language` está vacío.
+- [x] `UserProfileEndpointTest`: `GET /api/v1/users/me` devuelve las diez claves del objeto `user` con los valores del usuario del token.
+- [x] `UserProfileEndpointTest`: `GET` y `PUT` sin token devuelven 401; `POST` y `DELETE` devuelven 405.
+- [x] `UserProfileEndpointTest`: un `PUT` con solo `phone` cambia el teléfono y deja intactas las otras cuatro claves editables.
+- [x] `UserProfileEndpointTest`: un `PUT` con las cinco claves las cambia todas y responde 200 con el objeto actualizado y `message`.
+- [x] `UserProfileEndpointTest`: `phone: null` borra el teléfono y el objeto devuelve `phone: null`.
+- [x] `UserProfileEndpointTest`: una clave desconocida (`mail`, `name`, `roles`, `uid`) devuelve 422 y no guarda nada.
+- [x] `UserProfileEndpointTest`: un cuerpo vacío o sin claves editables devuelve 422.
+- [x] `UserProfileEndpointTest`: `first_name` vacío o de 129 caracteres devuelve 422; de 1 y de 128 se acepta.
+- [x] `UserProfileEndpointTest`: `phone` de 6 o 21 caracteres, o con letras, devuelve 422.
+- [x] `UserProfileEndpointTest`: `dni` de 9, 11 o 14 dígitos, o con letras, devuelve 422; de 10 y de 13 se acepta.
+- [x] `UserProfileEndpointTest`: `language` distinto de `es` y `en` (por ejemplo `fr`, `EN`, `null`) devuelve 422.
+- [x] `UserProfileEndpointTest`: un cuerpo con una clave válida y otra inválida devuelve 422 y no guarda ninguna.
+- [x] `UserProfileEndpointTest`: un `dni` que ya tiene otro usuario devuelve 409 con `dni_already_in_use`.
+- [x] `UserProfileEndpointTest`: enviar el `dni` propio sin cambios devuelve 200 aunque otro usuario tenga el mismo.
+- [x] `UserProfileEndpointTest`: el `PUT` número 11 del mismo usuario dentro de la ventana devuelve 429.
+- [x] `I18nTest`: `?lang` gana a `Accept-Language`, y `Accept-Language` gana al idioma del usuario.
+- [x] `I18nTest`: sin `?lang` ni `Accept-Language`, un usuario autenticado con `language = en` recibe los mensajes en inglés.
+- [x] `I18nTest`: un 401 sin `?lang` ni `Accept-Language` responde en español.
+- [x] `EndpointContractTest` y `ModuleContractTest` pasan con la ruta y el archivo nuevos.
+- [x] PHPStan sin errores nuevos.
 
 Manuales en local (`make up`):
 
-- [ ] Tras un `PUT` con las cinco claves, `user/{uid}/edit` en el back office muestra los valores nuevos.
-- [ ] El access token y el refresh token usados antes del `PUT` siguen siendo válidos después.
-- [ ] Con `language = en` guardado, completar un pago de ese usuario y `make queue` deja en Mailpit el correo del comprobante en inglés.
-- [ ] Guardar en el back office un usuario con una cédula repetida sigue funcionando sin error.
-- [ ] Ningún `GET` ni `PUT` de esta spec deja `Warning`, `Notice` ni `Deprecated` en el watchdog.
-- [ ] `docs/user.md` documenta `GET` y `PUT` con la plantilla, `docs/auth.md` muestra `language` en `user` y `docs/i18n.md` describe los cuatro niveles.
+- [x] Tras un `PUT` con las cinco claves, `user/{uid}/edit` en el back office muestra los valores nuevos.
+- [x] El access token y el refresh token usados antes del `PUT` siguen siendo válidos después.
+- [x] Con `language = en` guardado, completar un pago de ese usuario y `make queue` deja en Mailpit el correo del comprobante en inglés. *(Verificado el 2026-12-01 con un pago "Completado" creado con `node_save()` como uid 1 y autor el usuario de prueba: comprobante 000008, asunto "Payment receipt No. 000008" y adjunto `receipt-000008.pdf`.)*
+- [x] Guardar en el back office un usuario con una cédula repetida sigue funcionando sin error. *(Verificado el 2026-12-01 enviando el formulario `user/{uid}/edit` como uid 1 con una cédula que ya tenían otros usuarios.)*
+- [x] Ningún `GET` ni `PUT` de esta spec deja `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] `docs/user.md` documenta `GET` y `PUT` con la plantilla, `docs/auth.md` muestra `language` en `user` y `docs/i18n.md` describe los cuatro niveles.
 
 ---
 
