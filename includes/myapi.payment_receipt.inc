@@ -186,3 +186,70 @@ function myapi_payment_receipt_next_number($condominium_nid) {
 
   return (int) $last + 1;
 }
+
+/**
+ * Builds the billing snapshot a receipt freezes for a payer and a unit.
+ *
+ * The active row of {myapi_receipt_billing_data} for (uid, unit) wins when it
+ * exists, and its id is returned so the receipt can point at it. Without one,
+ * the snapshot is built from the user's profile fields and account e-mail, the
+ * address stays empty and billing_data_id is NULL: no billing row is created
+ * on the user's behalf, because those would be billing data the user never
+ * confirmed (SPEC 140, decision 6).
+ *
+ * The emission code and scripts/local/receipt-pdf-preview.sh both call this,
+ * so the receipt a preview shows is the one production issues.
+ *
+ * @param int $uid
+ *   The payer uid.
+ * @param int $unit_nid
+ *   The unit (vivienda) node id.
+ *
+ * @return array
+ *   - billing_data_id: int|NULL, the active row used, or NULL.
+ *   - snapshot: the six keys first_name, last_name, document_number, email,
+ *     address and phone, always strings.
+ */
+function myapi_payment_receipt_billing_snapshot($uid, $unit_nid) {
+  $uid = (int) $uid;
+  $unit_nid = (int) $unit_nid;
+
+  $row = db_select('myapi_receipt_billing_data', 'b')
+    ->fields('b', ['id', 'first_name', 'last_name', 'document_number', 'email', 'address', 'phone'])
+    ->condition('b.uid', $uid)
+    ->condition('b.unit_nid', $unit_nid)
+    ->condition('b.status', MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE)
+    ->orderBy('b.id', 'DESC')
+    ->range(0, 1)
+    ->execute()
+    ->fetchObject();
+
+  if ($row) {
+    return [
+      'billing_data_id' => (int) $row->id,
+      'snapshot' => [
+        'first_name'      => (string) $row->first_name,
+        'last_name'       => (string) $row->last_name,
+        'document_number' => (string) $row->document_number,
+        'email'           => (string) $row->email,
+        'address'         => (string) $row->address,
+        'phone'           => (string) $row->phone,
+      ],
+    ];
+  }
+
+  $profile = myapi_user_fetch_profile_fields($uid);
+  $account = user_load($uid);
+
+  return [
+    'billing_data_id' => NULL,
+    'snapshot' => [
+      'first_name'      => (string) ($profile['first_name'] ?? ''),
+      'last_name'       => (string) ($profile['last_name'] ?? ''),
+      'document_number' => (string) ($profile['dni'] ?? ''),
+      'email'           => $account && !empty($account->mail) ? (string) $account->mail : '',
+      'address'         => '',
+      'phone'           => (string) ($profile['phone'] ?? ''),
+    ],
+  ];
+}

@@ -205,8 +205,10 @@ scripts/local/receipt-pdf-preview.sh <payment_nid>
 ```
 
 `scripts/local/receipt-pdf-preview.sh` (**local only**) takes a `pagos` nid
-from the **local** DB, creates `myapi_receipt_billing_data` from the payment
-owner's profile if the payment doesn't have it, inserts a **`pending`**
+from the **local** DB, builds the billing snapshot with
+`myapi_payment_receipt_billing_snapshot()` (the owner's active
+`myapi_receipt_billing_data` row, or the profile when there is none; since
+SPEC 140 it no longer creates a billing row), inserts a **`pending`**
 receipt inside a transaction with `myapi_payment_receipt_next_number()` +
 `myapi_payment_receipt_security_code()`, renders, and writes
 `.local/receipt-preview/receipt-{id}.pdf`. The `drush php-eval` runs as

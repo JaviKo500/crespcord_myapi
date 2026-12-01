@@ -5,7 +5,8 @@
 #   scripts/local/receipt-pdf-preview.sh <payment_nid>
 #
 # Given the nid of a 'pagos' node in the LOCAL database, it creates a 'pending'
-# receipt version (with a real number + security code) inside a transaction,
+# receipt version (with a real number + security code and the billing snapshot
+# of myapi_payment_receipt_billing_snapshot()) inside a transaction,
 # renders the PDF, and writes it to:
 #   .local/receipt-preview/receipt-{id}.pdf
 #
@@ -85,67 +86,13 @@ if (!$condominium || (isset($condominium->type) && $condominium->type !== 'condo
 }
 
 // --- billing data -------------------------------------------------------
-// Create myapi_receipt_billing_data from the payment owner's profile if the
-// payment does not already have one (no active row for this user + unit).
+// Same snapshot production freezes (SPEC 140): the active billing row of the
+// payment owner for this unit, or the profile when there is none. No billing
+// row is created.
 $uid = (int) $payment->uid;
-
-$billing_data_id = NULL;
-$existing = db_select('myapi_receipt_billing_data', 'b')
-  ->fields('b', array('id'))
-  ->condition('uid', $uid)
-  ->condition('unit_nid', $unit_nid)
-  ->condition('status', 'active')
-  ->range(0, 1)
-  ->execute()
-  ->fetchObject();
-
-if ($existing) {
-  $billing_data_id = (int) $existing->id;
-}
-else {
-  $profile = function_exists('myapi_user_fetch_profile_fields') ? myapi_user_fetch_profile_fields($uid) : array();
-  $account = user_load($uid);
-  $email = ($account && !empty($account->mail)) ? $account->mail : '';
-  $first_name = !empty($profile['first_name']) ? $profile['first_name'] : '';
-  $last_name  = !empty($profile['last_name'])  ? $profile['last_name']  : '';
-  $document   = !empty($profile['dni'])        ? $profile['dni']        : '';
-  $phone     = !empty($profile['phone'])       ? $profile['phone']      : '';
-
-  $billing_data_id = db_insert('myapi_receipt_billing_data')
-    ->fields(array(
-      'uid'             => $uid,
-      'unit_nid'        => $unit_nid,
-      'first_name'      => (string) $first_name,
-      'last_name'       => (string) $last_name,
-      'document_number' => (string) $document,
-      'email'           => (string) $email,
-      'address'         => '',
-      'phone'           => (string) $phone,
-      'status'          => 'active',
-      'created'         => REQUEST_TIME,
-      'changed'         => REQUEST_TIME,
-    ))
-    ->execute();
-}
-
-// billing_snapshot: exactly the six keys (SPEC 138), copied from billing data.
-$billing = db_select('myapi_receipt_billing_data', 'b')
-  ->fields('b', array('first_name','last_name','document_number','email','address','phone'))
-  ->condition('id', (int) $billing_data_id)
-  ->execute()
-  ->fetchObject();
-if (!$billing) {
-  fwrite(STDERR, "No se pudieron obtener los datos de facturacion.\n");
-  exit(1);
-}
-$billing_snapshot = json_encode(array(
-  'first_name'      => (string) $billing->first_name,
-  'last_name'       => (string) $billing->last_name,
-  'document_number' => (string) $billing->document_number,
-  'email'           => (string) $billing->email,
-  'address'         => (string) $billing->address,
-  'phone'           => (string) $billing->phone,
-));
+$billing = myapi_payment_receipt_billing_snapshot($uid, $unit_nid);
+$billing_data_id = $billing['billing_data_id'];
+$billing_snapshot = json_encode($billing['snapshot']);
 
 // --- insert pending receipt inside a transaction ------------------------
 $tx = db_transaction();
@@ -159,7 +106,7 @@ try {
       'number'           => (int) $number,
       'version'          => 1,
       'payment_nid'      => $payment_nid,
-      'billing_data_id'  => (int) $billing_data_id,
+      'billing_data_id'  => $billing_data_id,
       'billing_snapshot' => $billing_snapshot,
       'security_code'    => $security_code,
       'pdf_fid'          => NULL,
