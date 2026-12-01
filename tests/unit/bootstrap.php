@@ -672,7 +672,7 @@ if (!function_exists('myapi_user_fetch_profile_fields')) {
    * The real function (includes/myapi.user.inc) is four LEFT JOINs over
    * field_data_field_nombre/apellidos/cedula/telefono; there is no way to
    * exercise it without a database, and no reason to, since what SPEC 73 tests
-   * is its CONSUMER: myapi_auth_build_user_payload(), the "user" sub-object
+   * is its CONSUMER: myapi_user_build_payload(), the "user" sub-object
    * that login and refresh both return and must never let drift apart.
    *
    * The default is the all-NULL row the real function answers for an account

@@ -572,6 +572,10 @@ function myapi_payment_receipt_issue_enqueue_mail($receipt) {
  * Language of the receipt mail: 'en' when the payer's account says so, 'es'
  * otherwise, including an empty language (the site default).
  *
+ * Delegates to myapi_user_language() (SPEC 141), the one rule every reader of
+ * users.language shares. The include is loaded here because the mail is
+ * enqueued from the queue worker, not only from myapi_payment_receipt_issue().
+ *
  * @param object|false $account
  *   The payer account.
  *
@@ -579,7 +583,8 @@ function myapi_payment_receipt_issue_enqueue_mail($receipt) {
  *   'es' or 'en'.
  */
 function myapi_payment_receipt_issue_mail_lang($account) {
-  return $account && isset($account->language) && $account->language === 'en' ? 'en' : 'es';
+  module_load_include('inc', 'myapi', 'includes/myapi.user');
+  return myapi_user_language($account);
 }
 
 /**

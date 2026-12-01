@@ -56,6 +56,7 @@ Or, with the same field, an email address:
       "last_name": "Contreras",
       "dni": "12345678",
       "phone": "04121234567",
+      "language": "es",
       "picture": null,
       "roles": [
         { "name": "administrator", "uid": 3 },
@@ -75,6 +76,9 @@ Notes:
 - `first_name`, `last_name`, `dni` and `phone` come from the user's profile
   fields (`field_nombre`, `field_apellidos`, `field_cedula`, `field_telefono`
   respectively). Any of them is `null` when the field has no value set.
+- `language` is the account's language (`users.language`): `en` when it is
+  `en`, `es` otherwise, including an empty value. It can be changed with
+  `PUT /api/v1/users/me` (see `docs/user.md`).
 - `picture` is always `null` in this version (fid → URL resolution is out of
   scope).
 - Each `roles` entry is `{ name, uid }` where `name` is `dr_role.name` and
@@ -157,6 +161,7 @@ invalidated so it cannot be reused.
       "last_name": "Contreras",
       "dni": "12345678",
       "phone": "04121234567",
+      "language": "es",
       "picture": null,
       "roles": [
         { "name": "administrator", "uid": 3 }
@@ -174,6 +179,7 @@ Notes:
 - `first_name`, `last_name`, `dni` and `phone` come from the user's profile
   fields; see the notes under `POST /api/v1/auth/login`. Any of them is `null`
   when the field has no value set.
+- `language` is `es` or `en`; see the notes under `POST /api/v1/auth/login`.
 - `picture` is always `null` in this version.
 - Each `roles` entry is `{ name, uid }` where `uid` is the role id (`rid`).
 

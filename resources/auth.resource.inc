@@ -145,42 +145,8 @@ function myapi_auth_login() {
     'access_token'  => $access,
     'refresh_token' => $refresh,
     'expires_in'    => myapi_token_access_ttl(),
-    'user'          => myapi_auth_build_user_payload($account),
+    'user'          => myapi_user_build_payload($account),
   ], 200);
-}
-
-/**
- * Builds the "user" sub-object returned by login and refresh.
- *
- * Combines account properties, mapped roles, and profile fields (first name,
- * last name, DNI, phone) read via myapi_user_fetch_profile_fields(). Shared
- * by both endpoints so their "user" payload never drifts apart.
- *
- * @param object $account  Loaded user account.
- *
- * @return array  The "user" sub-object.
- */
-function myapi_auth_build_user_payload($account) {
-  // Map $account->roles (rid => name) to a list of {name, uid} objects, where
-  // uid is the role id (rid) per the client requirement.
-  $roles = [];
-  foreach ($account->roles as $rid => $name) {
-    $roles[] = ['name' => $name, 'uid' => (int) $rid];
-  }
-
-  $profile = myapi_user_fetch_profile_fields($account->uid);
-
-  return [
-    'uid'        => (int) $account->uid,
-    'name'       => $account->name,
-    'mail'       => $account->mail,
-    'first_name' => $profile['first_name'],
-    'last_name'  => $profile['last_name'],
-    'dni'        => $profile['dni'],
-    'phone'      => $profile['phone'],
-    'picture'    => NULL,
-    'roles'      => $roles,
-  ];
 }
 
 /**
@@ -300,7 +266,7 @@ function myapi_auth_refresh() {
     'access_token'  => $access,
     'refresh_token' => $refresh,
     'expires_in'    => myapi_token_access_ttl(),
-    'user'          => myapi_auth_build_user_payload($account),
+    'user'          => myapi_user_build_payload($account),
   ], 200);
 }
 

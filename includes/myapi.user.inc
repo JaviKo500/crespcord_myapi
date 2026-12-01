@@ -54,6 +54,62 @@ function myapi_user_fetch_profile_fields($uid) {
 }
 
 /**
+ * Language of a user account: 'en' when users.language is 'en', 'es' otherwise.
+ *
+ * SPEC 141. An empty column (the site default), any other language code, or a
+ * missing account all answer 'es', the first language of the i18n catalogue.
+ * The receipt mail (SPEC 140), the "user" object and the response language
+ * fallback all read the account's language through here, so they cannot
+ * disagree on what an unset or unsupported value means.
+ *
+ * @param object|false|null $account  Loaded user account.
+ *
+ * @return string  'es' or 'en'.
+ */
+function myapi_user_language($account) {
+  return is_object($account) && isset($account->language) && $account->language === 'en' ? 'en' : 'es';
+}
+
+/**
+ * Builds the "user" object returned by login, refresh and /users/me.
+ *
+ * SPEC 141 moved it here from myapi_auth_build_user_payload() (SPEC 73): the
+ * auth and user resources both answer it, and a resource never calls another
+ * resource's functions (rules 3 and 5 of CLAUDE.md). One builder keeps the
+ * object identical across the four endpoints.
+ *
+ * Combines account properties, mapped roles, profile fields read via
+ * myapi_user_fetch_profile_fields(), and the account language.
+ *
+ * @param object $account  Loaded user account.
+ *
+ * @return array  The "user" object.
+ */
+function myapi_user_build_payload($account) {
+  // Map $account->roles (rid => name) to a list of {name, uid} objects, where
+  // uid is the role id (rid) per the client requirement.
+  $roles = [];
+  foreach ($account->roles as $rid => $name) {
+    $roles[] = ['name' => $name, 'uid' => (int) $rid];
+  }
+
+  $profile = myapi_user_fetch_profile_fields($account->uid);
+
+  return [
+    'uid'        => (int) $account->uid,
+    'name'       => $account->name,
+    'mail'       => $account->mail,
+    'first_name' => $profile['first_name'],
+    'last_name'  => $profile['last_name'],
+    'dni'        => $profile['dni'],
+    'phone'      => $profile['phone'],
+    'language'   => myapi_user_language($account),
+    'picture'    => NULL,
+    'roles'      => $roles,
+  ];
+}
+
+/**
  * Fetches display names for a set of user ids.
  *
  * Uses "$field_nombre $field_apellidos" when both are non-empty; falls back to

@@ -286,8 +286,8 @@ reached, three of them shared by every resource rather than by `auth` alone:
   key, no duplicates, and no key resolving to empty. `myapi_get_lang()` is
   tested with `@runInSeparateProcess`, one case per process, because it
   memoises the resolved language in a static that no test can reset.
-- `tests/unit/AuthUserPayloadTest.php` — `myapi_auth_build_user_payload()`,
-  the `data.user` sub-object login and refresh share so they cannot drift
+- `tests/unit/AuthUserPayloadTest.php` — `myapi_user_build_payload()`,
+  the `data.user` sub-object login, refresh and `users/me` share so they cannot drift
   apart. The app picks its screens off `data.user.roles[].uid`, so the int
   casts and the list (not object) shape of `roles` are the assertions that
   matter; the payload is compared whole, which pins the key order too.

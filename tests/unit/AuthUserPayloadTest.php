@@ -2,14 +2,16 @@
 
 use PHPUnit\Framework\TestCase;
 
-require_once __DIR__ . '/../../resources/auth.resource.inc';
+require_once __DIR__ . '/../../includes/myapi.user.inc';
 
 /**
- * Unit tests for myapi_auth_build_user_payload() (SPEC 73).
+ * Unit tests for myapi_user_build_payload() (SPEC 73, moved by SPEC 141).
  *
  * The "user" sub-object of POST /auth/login and POST /auth/refresh. It exists
  * as a shared function precisely so the two endpoints cannot drift apart, and
- * these cases are what make that guarantee checkable: the app reads
+ * these cases are what make that guarantee checkable. Since SPEC 141 it lives
+ * in includes/myapi.user.inc, because GET and PUT /api/v1/users/me answer the
+ * same object: the app reads
  * data.user.roles[].uid to decide which screens it opens, so a role id that
  * arrives as a string instead of an int, or a key that quietly disappears from
  * the object, is a client-side bug with no server-side symptom.
@@ -60,7 +62,7 @@ class AuthUserPayloadTest extends TestCase {
       'phone'      => '0999123456',
     ];
 
-    $payload = myapi_auth_build_user_payload($this->account());
+    $payload = myapi_user_build_payload($this->account());
 
     $this->assertSame([
       'uid'        => 7,
@@ -70,6 +72,7 @@ class AuthUserPayloadTest extends TestCase {
       'last_name'  => 'Pérez',
       'dni'        => '0102030405',
       'phone'      => '0999123456',
+      'language'   => 'es',
       'picture'    => NULL,
       'roles'      => [
         ['name' => 'authenticated user', 'uid' => 2],
@@ -78,14 +81,14 @@ class AuthUserPayloadTest extends TestCase {
   }
 
   /**
-   * The keys are always the same nine, whatever the account looks like — the
+   * The keys are always the same ten, whatever the account looks like — the
    * app can read them without a guard.
    */
   public function testKeysAreAlwaysPresent() {
-    $payload = myapi_auth_build_user_payload($this->account());
+    $payload = myapi_user_build_payload($this->account());
 
     $this->assertSame(
-      ['uid', 'name', 'mail', 'first_name', 'last_name', 'dni', 'phone', 'picture', 'roles'],
+      ['uid', 'name', 'mail', 'first_name', 'last_name', 'dni', 'phone', 'language', 'picture', 'roles'],
       array_keys($payload)
     );
   }
@@ -99,7 +102,7 @@ class AuthUserPayloadTest extends TestCase {
    * app's parser expects.
    */
   public function testUidIsCastToInt() {
-    $payload = myapi_auth_build_user_payload($this->account(['uid' => '7']));
+    $payload = myapi_user_build_payload($this->account(['uid' => '7']));
 
     $this->assertSame(7, $payload['uid']);
   }
@@ -109,7 +112,7 @@ class AuthUserPayloadTest extends TestCase {
    * is keyed by rid, and those keys arrive as strings from the same layer.
    */
   public function testRoleIdIsCastToInt() {
-    $payload = myapi_auth_build_user_payload($this->account([
+    $payload = myapi_user_build_payload($this->account([
       'roles' => ['2' => 'authenticated user', '4' => 'administrador'],
     ]));
 
@@ -126,7 +129,7 @@ class AuthUserPayloadTest extends TestCase {
    * instead of returning $account->roles as it is.
    */
   public function testRolesAreAListInAccountOrder() {
-    $payload = myapi_auth_build_user_payload($this->account([
+    $payload = myapi_user_build_payload($this->account([
       'roles' => [9 => 'guardia', 2 => 'authenticated user', 5 => 'residente'],
     ]));
 
@@ -140,7 +143,7 @@ class AuthUserPayloadTest extends TestCase {
    * app iterates the field unconditionally.
    */
   public function testNoRolesIsAnEmptyList() {
-    $payload = myapi_auth_build_user_payload($this->account(['roles' => []]));
+    $payload = myapi_user_build_payload($this->account(['roles' => []]));
 
     $this->assertSame([], $payload['roles']);
     $this->assertSame('[]', json_encode($payload['roles']));
@@ -154,7 +157,7 @@ class AuthUserPayloadTest extends TestCase {
    * normalises to NULL so the app does not have to tell "" from "not set".
    */
   public function testMissingProfileFieldsAreNull() {
-    $payload = myapi_auth_build_user_payload($this->account());
+    $payload = myapi_user_build_payload($this->account());
 
     $this->assertNull($payload['first_name']);
     $this->assertNull($payload['last_name']);
@@ -168,7 +171,7 @@ class AuthUserPayloadTest extends TestCase {
    * it here would double-escape a name with an accent.
    */
   public function testAccountStringsPassThroughUnchanged() {
-    $payload = myapi_auth_build_user_payload($this->account([
+    $payload = myapi_user_build_payload($this->account([
       'name' => 'José Ángel',
       'mail' => 'jose.angel+test@example.com',
     ]));
@@ -186,9 +189,42 @@ class AuthUserPayloadTest extends TestCase {
    * leak a file object into the response.
    */
   public function testPictureIsAlwaysNull() {
-    $payload = myapi_auth_build_user_payload($this->account(['picture' => (object) ['fid' => 3]]));
+    $payload = myapi_user_build_payload($this->account(['picture' => (object) ['fid' => 3]]));
 
     $this->assertNull($payload['picture']);
+  }
+
+  /**
+   * 'language' is the account's users.language when it is 'en' (SPEC 141).
+   */
+  public function testLanguageEnIsKept() {
+    $payload = myapi_user_build_payload($this->account(['language' => 'en']));
+
+    $this->assertSame('en', $payload['language']);
+  }
+
+  /**
+   * An empty users.language (the site default), a missing property, or any
+   * code other than 'en' answers 'es': the app only ever sees the two
+   * languages of the catalogue.
+   */
+  public function testLanguageFallsBackToEs() {
+    $this->assertSame('es', myapi_user_build_payload($this->account(['language' => '']))['language']);
+    $this->assertSame('es', myapi_user_build_payload($this->account())['language']);
+    $this->assertSame('es', myapi_user_build_payload($this->account(['language' => 'fr']))['language']);
+    $this->assertSame('es', myapi_user_build_payload($this->account(['language' => 'EN']))['language']);
+  }
+
+  /**
+   * myapi_user_language() on its own, including the non-account inputs the
+   * receipt mail can pass it (user_load() answering FALSE).
+   */
+  public function testUserLanguageHelper() {
+    $this->assertSame('en', myapi_user_language((object) ['language' => 'en']));
+    $this->assertSame('es', myapi_user_language((object) ['language' => 'es']));
+    $this->assertSame('es', myapi_user_language((object) []));
+    $this->assertSame('es', myapi_user_language(FALSE));
+    $this->assertSame('es', myapi_user_language(NULL));
   }
 
 }
