@@ -80,6 +80,19 @@ function myapi_user_me_update($account, $body) {
     myapi_error($result['error_code'], 422, ['@field' => $result['field']]);
   }
 
+  // A DNI already held by another user is refused, but only when it CHANGES:
+  // the back office does not enforce uniqueness and duplicates may already
+  // exist, so a user who has one keeps being able to edit the rest of the
+  // profile while sending their own DNI back unchanged.
+  if (array_key_exists('dni', $result['values'])) {
+    $profile = myapi_user_fetch_profile_fields($account->uid);
+    $current = $profile['dni'] !== NULL ? trim($profile['dni']) : NULL;
+    if ($result['values']['dni'] !== $current
+        && myapi_user_dni_in_use($result['values']['dni'], $account->uid)) {
+      myapi_error('dni_already_in_use', 409);
+    }
+  }
+
   // user_save() and not a direct write to the field tables: Drupal's hooks
   // fire and the field cache is invalidated. Without a 'pass' key the save
   // revokes no token (myapi_user_update() in myapi.module).

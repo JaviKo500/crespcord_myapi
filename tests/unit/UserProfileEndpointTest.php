@@ -347,6 +347,131 @@ class UserProfileEndpointTest extends TestCase {
   }
 
   /**
+   * Seeds field_cedula rows, as uid => DNI.
+   *
+   * myapi_test_db_seed() replaces every table, so the token row of the
+   * authenticated user is seeded again next to them.
+   */
+  private function seedDnis(array $dnis, $uid = 7) {
+    $rows = [];
+    foreach ($dnis as $entity_id => $dni) {
+      $rows[] = [
+        'entity_type'        => 'user',
+        'entity_id'          => (string) $entity_id,
+        'deleted'            => '0',
+        'field_cedula_value' => $dni,
+      ];
+    }
+    myapi_test_db_seed([
+      'my_api_tokens'           => [$this->tokenRow($uid)],
+      'field_data_field_cedula' => $rows,
+    ]);
+  }
+
+  /**
+   * Runs the PUT handler over the DNI rows already seeded (put() would reseed
+   * the tables and drop them).
+   */
+  private function putOverDnis($body, $uid = 7) {
+    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . self::TOKEN;
+    $GLOBALS['myapi_test_users'][$uid] = [
+      'uid'      => (string) $uid,
+      'name'     => 'user' . $uid,
+      'mail'     => 'user' . $uid . '@example.com',
+      'status'   => 1,
+      'language' => '',
+      'roles'    => [2 => 'authenticated user'],
+    ];
+    $loaded = user_load($uid);
+
+    return myapi_test_capture(function () use ($loaded, $body) {
+      myapi_user_me_update($loaded, $body);
+    });
+  }
+
+  /**
+   * A DNI another user already has: 409 dni_already_in_use, nothing saved.
+   */
+  public function testDniOfAnotherUserIs409() {
+    $GLOBALS['myapi_test_profile_fields'] = ['dni' => '1712345678'];
+    $this->seedDnis([7 => '1712345678', 9 => '0912345678']);
+
+    $result = $this->putOverDnis(['first_name' => 'Ana', 'dni' => '0912345678']);
+
+    $this->assertSame(409, $result['status']);
+    $this->assertFalse($result['json']['success']);
+    $this->assertSame('dni_already_in_use', $result['json']['error_code']);
+    $this->assertSame(myapi_t('dni_already_in_use'), $result['json']['error']);
+    $this->assertSame([], $GLOBALS['myapi_test_user_saves']);
+  }
+
+  /**
+   * The user's own DNI sent back unchanged is 200, even when another user has
+   * the same one: duplicates may already exist, and they must not lock the
+   * rest of the profile.
+   */
+  public function testOwnUnchangedDniIs200EvenIfDuplicated() {
+    $GLOBALS['myapi_test_profile_fields'] = ['dni' => '1712345678'];
+    $this->seedDnis([7 => '1712345678', 9 => '1712345678']);
+
+    $result = $this->putOverDnis(['dni' => '1712345678', 'first_name' => 'Ana']);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertCount(1, $GLOBALS['myapi_test_user_saves']);
+  }
+
+  /**
+   * A DNI nobody has: 200 and saved.
+   */
+  public function testFreeDniIs200() {
+    $GLOBALS['myapi_test_profile_fields'] = ['dni' => '1712345678'];
+    $this->seedDnis([7 => '1712345678', 9 => '0912345678']);
+
+    $result = $this->putOverDnis(['dni' => '1312345678001']);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame('1312345678001', $result['json']['data']['dni']);
+  }
+
+  /**
+   * A user with no DNI yet who sets one that is free: 200.
+   */
+  public function testFirstDniIs200() {
+    $this->seedDnis([9 => '0912345678']);
+
+    $this->assertSame(200, $this->putOverDnis(['dni' => '1712345678'])['status']);
+  }
+
+  /**
+   * A 422 wins over a 409: an invalid field elsewhere in the body is reported
+   * before the DNI is looked up.
+   */
+  public function testValidationRunsBeforeTheDniLookup() {
+    $GLOBALS['myapi_test_profile_fields'] = ['dni' => '1712345678'];
+    $this->seedDnis([7 => '1712345678', 9 => '0912345678']);
+
+    $this->assert422($this->putOverDnis(['dni' => '0912345678', 'language' => 'fr']), 'invalid_field', 'language');
+  }
+
+  /**
+   * myapi_user_dni_in_use() on its own: excludes the given user and ignores
+   * other entity types and deleted rows.
+   */
+  public function testDniInUseHelper() {
+    myapi_test_db_seed(['field_data_field_cedula' => [
+      ['entity_type' => 'user', 'entity_id' => '7', 'deleted' => '0', 'field_cedula_value' => '1712345678'],
+      ['entity_type' => 'node', 'entity_id' => '9', 'deleted' => '0', 'field_cedula_value' => '0912345678'],
+      ['entity_type' => 'user', 'entity_id' => '9', 'deleted' => '1', 'field_cedula_value' => '1312345678'],
+    ]]);
+
+    $this->assertTrue(myapi_user_dni_in_use('1712345678', 9));
+    $this->assertFalse(myapi_user_dni_in_use('1712345678', 7));
+    $this->assertFalse(myapi_user_dni_in_use('0912345678', 7), 'node rows are not users');
+    $this->assertFalse(myapi_user_dni_in_use('1312345678', 7), 'deleted rows do not count');
+    $this->assertFalse(myapi_user_dni_in_use('9999999999', 7));
+  }
+
+  /**
    * The edit mapping on its own: only received keys, NULL phone as an empty
    * field array.
    */

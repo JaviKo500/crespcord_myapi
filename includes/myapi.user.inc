@@ -110,6 +110,34 @@ function myapi_user_build_payload($account) {
 }
 
 /**
+ * Tells whether a user other than $exclude_uid has this DNI (SPEC 141).
+ *
+ * Reads field_cedula directly, like myapi_user_fetch_profile_fields(). There
+ * is no unique index behind it: Drupal does not require the DNI to be unique
+ * and the back office can still save duplicates, so this is a check the app's
+ * profile update makes, not a guarantee of the data (two simultaneous PUTs can
+ * both pass it; the spec accepts that risk).
+ *
+ * @param string $dni          The DNI to look for, already trimmed.
+ * @param int    $exclude_uid  The user making the change.
+ *
+ * @return bool  TRUE when another user's field_cedula holds this value.
+ */
+function myapi_user_dni_in_use($dni, $exclude_uid) {
+  $uid = db_select('field_data_field_cedula', 'fc')
+    ->fields('fc', ['entity_id'])
+    ->condition('fc.entity_type', 'user')
+    ->condition('fc.deleted', 0)
+    ->condition('fc.field_cedula_value', $dni)
+    ->condition('fc.entity_id', (int) $exclude_uid, '<>')
+    ->range(0, 1)
+    ->execute()
+    ->fetchField();
+
+  return $uid !== FALSE && $uid !== NULL;
+}
+
+/**
  * Fetches display names for a set of user ids.
  *
  * Uses "$field_nombre $field_apellidos" when both are non-empty; falls back to
