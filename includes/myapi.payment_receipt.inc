@@ -104,6 +104,41 @@ function myapi_payment_receipt_security_code() {
 }
 
 /**
+ * Loads one row of {myapi_payment_receipts}.
+ *
+ * The single read of a receipt by id, shared by the PDF renderer and the
+ * emission worker (SPEC 140).
+ *
+ * @param int $receipt_id
+ *   The receipt id.
+ *
+ * @return object|false
+ *   The row, or FALSE when it does not exist.
+ */
+function myapi_payment_receipt_load($receipt_id) {
+  return db_select('myapi_payment_receipts', 'r')
+    ->fields('r')
+    ->condition('r.id', (int) $receipt_id)
+    ->execute()
+    ->fetchObject();
+}
+
+/**
+ * The receipt number as people read it: padded to six digits ("000277").
+ *
+ * One definition for the PDF, the file name, the mail and the push (SPEC 140).
+ * The code under the barcode ({condominium_nid}-{number}) is NOT padded.
+ *
+ * @param int $number
+ *   The receipt number.
+ *
+ * @return string
+ */
+function myapi_payment_receipt_number_label($number) {
+  return sprintf('%06d', (int) $number);
+}
+
+/**
  * Reserves the next receipt number of a condominium.
  *
  * MUST BE CALLED INSIDE AN OPEN TRANSACTION. The row lock this function takes

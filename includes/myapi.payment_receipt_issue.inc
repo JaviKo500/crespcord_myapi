@@ -295,7 +295,7 @@ function myapi_payment_receipt_queue_worker($item) {
   $receipt_id = isset($item['receipt_id']) ? (int) $item['receipt_id'] : 0;
   $attempts = isset($item['attempts']) ? (int) $item['attempts'] : 0;
 
-  $receipt = $receipt_id > 0 ? myapi_payment_receipt_issue_load($receipt_id) : FALSE;
+  $receipt = $receipt_id > 0 ? myapi_payment_receipt_load($receipt_id) : FALSE;
   if (!$receipt) {
     watchdog('myapi', 'Payment receipt queue item ignored: receipt @id does not exist.', ['@id' => $receipt_id], WATCHDOG_WARNING);
     return;
@@ -427,7 +427,7 @@ function myapi_payment_receipt_issue_pdf_uri($receipt) {
   return MYAPI_PAYMENT_RECEIPT_DIRECTORY
     . '/' . (int) $receipt->condominium_nid
     . '/' . format_date((int) $receipt->created, 'custom', 'Y/m')
-    . '/receipt-' . sprintf('%06d', (int) $receipt->number) . '-v' . (int) $receipt->version . '.pdf';
+    . '/receipt-' . myapi_payment_receipt_number_label($receipt->number) . '-v' . (int) $receipt->version . '.pdf';
 }
 
 /**
@@ -550,7 +550,7 @@ function myapi_payment_receipt_issue_mail_params($receipt, $payment, array $snap
   module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_pdf');
   module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
 
-  $number = sprintf('%06d', (int) $receipt->number);
+  $number = myapi_payment_receipt_number_label($receipt->number);
   $condominium = node_load((int) $receipt->condominium_nid);
   $payer_name = trim((isset($snapshot['first_name']) ? $snapshot['first_name'] : '') . ' ' . (isset($snapshot['last_name']) ? $snapshot['last_name'] : ''));
 
@@ -645,7 +645,7 @@ function myapi_payment_receipt_issue_notify($receipt) {
 function myapi_payment_receipt_issue_push_texts($receipt, $payment) {
   $reference = myapi_payment_field_value($payment, 'field_referencia');
   $replacements = [
-    '@number' => sprintf('%06d', (int) $receipt->number),
+    '@number' => myapi_payment_receipt_number_label($receipt->number),
     '@ref'    => $reference !== NULL ? (string) $reference : '',
     '@code'   => myapi_payment_receipt_issue_code($receipt),
   ];

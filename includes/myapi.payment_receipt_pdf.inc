@@ -60,13 +60,11 @@
  *   exist, or billing_snapshot is not valid JSON or lacks any of the six keys.
  */
 function myapi_payment_receipt_pdf_data($receipt_id) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
   $receipt_id = (int) $receipt_id;
 
-  $receipt = db_select('myapi_payment_receipts', 'r')
-    ->fields('r')
-    ->condition('id', $receipt_id)
-    ->execute()
-    ->fetchObject();
+  $receipt = myapi_payment_receipt_load($receipt_id);
 
   if (!$receipt) {
     throw new InvalidArgumentException(
@@ -460,6 +458,8 @@ function myapi_payment_receipt_pdf_render($receipt_id) {
  * @return string  PDF bytes (starts with "%PDF-").
  */
 function myapi_payment_receipt_pdf_build(array $data) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
   // --- Normalize input (every text a string; absent -> '') ---------------
   $receipt = isset($data['receipt']) && is_array($data['receipt']) ? $data['receipt'] : [];
   $condominium = isset($data['condominium']) && is_array($data['condominium']) ? $data['condominium'] : [];
@@ -591,7 +591,7 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $pdf->SetTextColorArray($c['ink']);
   $pdf->SetFont('dejavusans', 'B', 16);
   $pdf->SetXY($rx, $head_y + 4);
-  $pdf->Cell($rw, 8, 'N.º ' . str_pad((string) $number, 6, '0', STR_PAD_LEFT), 0, 1, 'R');
+  $pdf->Cell($rw, 8, 'N.º ' . myapi_payment_receipt_number_label($number), 0, 1, 'R');
 
   $period = myapi_payment_receipt_pdf_text(isset($payment['period']) ? $payment['period'] : '');
   myapi_payment_receipt_pdf_label_value_right($pdf, $rx, $head_y + 13, $rw, 'Período: ', myapi_payment_receipt_pdf_or_dash($period), $c);
