@@ -39,7 +39,7 @@ module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
  */
 function myapi_billing_data_dispatch($unit_nid, $id = NULL) {
   $method = myapi_request_method();
-  if (!in_array($method, ['GET', 'POST'], TRUE)) {
+  if (!in_array($method, ['GET', 'POST', 'PUT'], TRUE)) {
     myapi_error('method_not_allowed', 405);
   }
 
@@ -51,6 +51,9 @@ function myapi_billing_data_dispatch($unit_nid, $id = NULL) {
   }
   elseif ($id === NULL && $method === 'POST') {
     myapi_billing_data_create($uid, $unit_nid, myapi_request_body());
+  }
+  elseif ($id !== NULL && $method === 'PUT') {
+    myapi_billing_data_update($uid, $unit_nid, $id, myapi_request_body());
   }
   else {
     myapi_error('method_not_allowed', 405);
@@ -136,6 +139,83 @@ function myapi_billing_data_create($uid, $unit_nid, $body) {
 }
 
 /**
+ * Handles PUT /api/v1/units/%/billing-data/%.
+ *
+ * A partial update in place: only the keys sent change, plus 'changed'. The
+ * status is not touched, so editing an inactive record leaves it inactive
+ * (SPEC 142, decision 7).
+ *
+ * @param int $uid
+ *   The authenticated user.
+ * @param int $unit_nid
+ *   The unit, already checked.
+ * @param mixed $id
+ *   The record id from the route.
+ * @param mixed $body
+ *   The decoded JSON body.
+ */
+function myapi_billing_data_update($uid, $unit_nid, $id, $body) {
+  $record = myapi_billing_data_require_record($uid, $unit_nid, $id);
+
+  $result = myapi_billing_data_validate($body, TRUE);
+  if (!$result['ok']) {
+    myapi_error($result['error_code'], 422, ['@field' => $result['field']]);
+  }
+
+  $transaction = db_transaction();
+  try {
+    db_update('myapi_receipt_billing_data')
+      ->fields($result['values'] + ['changed' => REQUEST_TIME])
+      ->condition('id', (int) $record->id)
+      ->execute();
+  }
+  catch (Exception $e) {
+    myapi_billing_data_write_failed($transaction, $e);
+  }
+  unset($transaction);
+
+  myapi_billing_data_respond_list($uid, $unit_nid, 200, 'billing_data_updated');
+}
+
+/**
+ * Loads one of the user's records on the unit, or answers 404.
+ *
+ * An id that does not exist, belongs to another user or another unit, or is
+ * deleted is the same 404 billing_data_not_found: the answer never reveals
+ * that the id exists for someone else (SPEC 142, decision 13).
+ *
+ * @param int $uid
+ *   The authenticated user.
+ * @param int $unit_nid
+ *   The unit, already checked.
+ * @param mixed $id
+ *   The record id from the route.
+ *
+ * @return object
+ *   The row: id and status.
+ */
+function myapi_billing_data_require_record($uid, $unit_nid, $id) {
+  if (!ctype_digit((string) $id) || (int) $id <= 0) {
+    myapi_error('billing_data_not_found', 404);
+  }
+
+  $record = db_select('myapi_receipt_billing_data', 'b')
+    ->fields('b', ['id', 'status'])
+    ->condition('b.id', (int) $id)
+    ->condition('b.uid', $uid)
+    ->condition('b.unit_nid', $unit_nid)
+    ->condition('b.status', MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED, '<>')
+    ->execute()
+    ->fetchObject();
+
+  if (!$record) {
+    myapi_error('billing_data_not_found', 404);
+  }
+
+  return $record;
+}
+
+/**
  * Moves the user's active record(s) for the unit to inactive.
  *
  * "Record(s)": there should be at most one, but nothing in the database
@@ -176,19 +256,25 @@ function myapi_billing_data_write_failed($transaction, Exception $e) {
 /**
  * Validates a billing data body.
  *
- * Every key is required and stops at the first error, in the order of the
- * rules table of SPEC 142. A key outside the six is invalid_field: 'active'
- * included, because a new record is always the active one.
+ * Stops at the first error, in the order of the rules table of SPEC 142. A key
+ * outside the six is invalid_field: on POST that includes 'active', because a
+ * new record is always the active one.
+ *
+ * On POST ($partial FALSE) every key is required. On PUT ($partial TRUE) every
+ * key is optional, but at least one must arrive: a body with none is
+ * invalid_field 'body'.
  *
  * @param mixed $body
  *   The decoded JSON body.
+ * @param bool $partial
+ *   TRUE for PUT.
  *
  * @return array
  *   ['ok' => TRUE, 'values' => [column => trimmed value]] or
  *   ['ok' => FALSE, 'error_code' => string, 'field' => string].
  */
-function myapi_billing_data_validate($body) {
-  if (!is_array($body)) {
+function myapi_billing_data_validate($body, $partial = FALSE) {
+  if (!is_array($body) || ($partial && $body === [])) {
     return ['ok' => FALSE, 'error_code' => 'invalid_field', 'field' => 'body'];
   }
 
@@ -203,6 +289,9 @@ function myapi_billing_data_validate($body) {
   $values = [];
   foreach ($validators as $key => $validator) {
     if (!array_key_exists($key, $body)) {
+      if ($partial) {
+        continue;
+      }
       return ['ok' => FALSE, 'error_code' => 'missing_field', 'field' => $key];
     }
     $result = $validator($body[$key]);

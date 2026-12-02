@@ -190,6 +190,42 @@ class BillingDataEndpointTest extends TestCase {
   }
 
   /**
+   * Runs the PUT handler with a body, as UID on UNIT. Same reason and same
+   * write-log reset as post().
+   */
+  private function put($id, $body, $uid = self::UID, $unit = self::UNIT) {
+    $GLOBALS['myapi_test_db_writes'] = [];
+
+    return myapi_test_capture(function () use ($id, $body, $uid, $unit) {
+      myapi_billing_data_update($uid, $unit, $id, $body);
+    });
+  }
+
+  /**
+   * One fixture row of the table, by id.
+   */
+  private function row($id) {
+    foreach ($GLOBALS['myapi_test_db']['myapi_receipt_billing_data'] ?? [] as $row) {
+      $row = (array) $row;
+      if ((int) $row['id'] === $id) {
+        return $row;
+      }
+    }
+    $this->fail('no fixture row ' . $id);
+  }
+
+  /**
+   * Asserts a 404 billing_data_not_found and that nothing was written.
+   */
+  private function assert404(array $result, $label = '') {
+    $this->assertSame(404, $result['status'], $label);
+    $this->assertFalse($result['json']['success'], $label);
+    $this->assertSame('billing_data_not_found', $result['json']['error_code'], $label);
+    $this->assertSame(myapi_t('billing_data_not_found'), $result['json']['error'], $label);
+    $this->assertSame([], myapi_test_db_writes('myapi_receipt_billing_data'), $label . ': wrote to the table');
+  }
+
+  /**
    * The fixture rows of the table, as id => status, for one user and unit.
    */
   private function statuses($uid = self::UID, $unit = self::UNIT) {
@@ -356,6 +392,7 @@ class BillingDataEndpointTest extends TestCase {
     return [
       ['GET', NULL],
       ['POST', NULL],
+      ['PUT', 1],
     ];
   }
 
@@ -746,6 +783,191 @@ class BillingDataEndpointTest extends TestCase {
    */
   public function testTheCreatedMessageIsTranslated() {
     $this->assertSame('Billing data saved.', myapi_t('billing_data_created', [], 'en'));
+  }
+
+  /* -------------------------------------------------------------------------
+   * PUT: editing.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * Only address sent: address and changed move, the other five keys and the
+   * active flag stay.
+   */
+  public function testPutWithOnlyAddressChangesOnlyTheAddressAndChanged() {
+    $before = $this->billingRow(5, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]);
+    $this->seed([$before]);
+
+    $result = $this->put(5, ['address' => '  Calle Larga 7-89  ']);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame(myapi_t('billing_data_updated'), $result['json']['message']);
+    $this->assertSame('Datos de facturación actualizados.', $result['json']['message']);
+
+    $item = $result['json']['data']['items'][0];
+    $this->assertSame('Calle Larga 7-89', $item['address']);
+    $this->assertTrue($item['active']);
+    $this->assertSame(format_date(REQUEST_TIME, 'custom', 'Y-m-d\TH:i:s'), $item['changed']);
+    $this->assertSame(format_date((int) $before['created'], 'custom', 'Y-m-d\TH:i:s'), $item['created']);
+    foreach (['first_name', 'last_name', 'document_number', 'email', 'phone'] as $key) {
+      $this->assertSame($before[$key], $item[$key], $key);
+    }
+
+    $updates = myapi_test_db_writes('myapi_receipt_billing_data');
+    $this->assertCount(1, $updates);
+    $this->assertSame('db_update', $updates[0]['call']);
+    $this->assertSame(1, $updates[0]['changed'], 'one row');
+  }
+
+  /**
+   * All six keys sent: all six change.
+   */
+  public function testPutWithTheSixKeysChangesThemAll() {
+    $this->seed([$this->billingRow(5, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE])]);
+
+    $body = $this->validBody();
+    $result = $this->put(5, $body);
+
+    $this->assertSame(200, $result['status']);
+    $item = $result['json']['data']['items'][0];
+    $this->assertSame($body, array_intersect_key($item, $body));
+    $row = $this->row(5);
+    $this->assertSame($body, array_intersect_key($row, $body));
+    $this->assertSame(MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE, $row['status']);
+  }
+
+  /**
+   * Editing an inactive record without 'active' leaves it inactive, and the
+   * active one stays active.
+   */
+  public function testPutOnAnInactiveRecordLeavesItInactive() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    $result = $this->put(1, ['first_name' => 'Edited']);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+    ], $this->statuses());
+    $this->assertSame('Edited', $this->row(1)['first_name']);
+  }
+
+  /**
+   * An empty object, or no object at all: invalid_field 'body', nothing saved.
+   */
+  public function testPutWithoutEditableKeysIs422() {
+    $this->seed([$this->billingRow(5)]);
+
+    foreach ([[], NULL, 'text', 12] as $body) {
+      $this->assert422($this->put(5, $body), 'invalid_field', 'body', var_export($body, TRUE));
+    }
+  }
+
+  /**
+   * A key outside the six is invalid_field naming it, even next to valid
+   * ones, and nothing is saved.
+   */
+  public function testPutWithAnUnknownKeyIs422() {
+    $this->seed([$this->billingRow(5)]);
+
+    foreach (['uid' => 8, 'status' => 'deleted', 'id' => 9, 'unit_nid' => 46, 'created' => 1] as $key => $value) {
+      $this->assert422($this->put(5, ['address' => 'Calle Larga', $key => $value]), 'invalid_field', $key, $key);
+    }
+    $this->assertSame('Address 5', $this->row(5)['address']);
+  }
+
+  /**
+   * null or "" on any key: 422, nothing saved, even when another key is valid.
+   */
+  public function testPutWithNullOrEmptyValuesIs422() {
+    $this->seed([$this->billingRow(5)]);
+
+    foreach (array_keys($this->validBody()) as $key) {
+      foreach ([NULL, ''] as $value) {
+        $body = ($key === 'address' ? ['phone' => '0999999999'] : ['address' => 'Calle Larga']) + [$key => $value];
+        $result = $this->put(5, $body);
+
+        $label = $key . ' ' . var_export($value, TRUE);
+        $this->assertSame(422, $result['status'], $label);
+        $this->assertSame(myapi_t($result['json']['error_code'], ['@field' => $key]), $result['json']['error'], $label . ': names the key');
+        $this->assertSame([], myapi_test_db_writes('myapi_receipt_billing_data'), $label);
+      }
+    }
+    $this->assertSame('Address 5', $this->row(5)['address']);
+  }
+
+  /**
+   * The same rules as POST apply to each key sent.
+   */
+  public function testPutAppliesTheSameRules() {
+    $this->seed([$this->billingRow(5)]);
+
+    $this->assert422($this->put(5, ['first_name' => str_repeat('a', 129)]), 'field_too_long', 'first_name');
+    $this->assert422($this->put(5, ['document_number' => '12345678901']), 'invalid_field', 'document_number');
+    $this->assert422($this->put(5, ['email' => 'no-at-sign']), 'invalid_field', 'email');
+    $this->assert422($this->put(5, ['phone' => '099999']), 'field_too_short', 'phone');
+    $this->assert422($this->put(5, ['address' => str_repeat('a', 256)]), 'field_too_long', 'address');
+  }
+
+  /**
+   * An id of another user, of another unit, that does not exist, that is
+   * deleted, or that is not a positive integer: 404, nothing saved.
+   */
+  public function testPutOnARecordThatIsNotTheUsersIs404() {
+    $this->seed([
+      $this->billingRow(1, ['uid' => (string) self::OTHER_UID]),
+      $this->billingRow(2, ['unit_nid' => (string) self::OTHER_UNIT]),
+      $this->billingRow(3, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED]),
+    ]);
+
+    foreach ([1 => 'other user', 2 => 'other unit', 3 => 'deleted', 99 => 'missing', '0' => 'zero', '2x' => 'suffix', '-2' => 'negative'] as $id => $label) {
+      $this->assert404($this->put($id, ['address' => 'Calle Larga']), $label);
+    }
+    $this->assertSame('Address 1', $this->row(1)['address']);
+    $this->assertSame('Address 2', $this->row(2)['address']);
+    $this->assertSame('Address 3', $this->row(3)['address']);
+  }
+
+  /**
+   * The 404 comes before the body is looked at.
+   */
+  public function testPutOnAForeignRecordIs404EvenWithAnInvalidBody() {
+    $this->seed([$this->billingRow(1, ['uid' => (string) self::OTHER_UID])]);
+
+    $this->assert404($this->put(1, ['nope' => TRUE]));
+  }
+
+  /**
+   * A failed update rolls back, is logged, and answers 500 server_error.
+   */
+  public function testAFailedUpdateIs500() {
+    $this->seed([$this->billingRow(5)]);
+    $GLOBALS['myapi_test_transaction_rollbacks'] = 0;
+    $GLOBALS['myapi_test_watchdog'] = [];
+    myapi_test_db_fail_writes('myapi_receipt_billing_data');
+
+    try {
+      $result = $this->put(5, ['address' => 'Calle Larga']);
+    }
+    finally {
+      myapi_test_db_fail_writes([]);
+    }
+
+    $this->assertSame(500, $result['status']);
+    $this->assertSame('server_error', $result['json']['error_code']);
+    $this->assertSame(1, $GLOBALS['myapi_test_transaction_rollbacks']);
+    $this->assertNotEmpty($GLOBALS['myapi_test_watchdog']);
+  }
+
+  /**
+   * The messages in English.
+   */
+  public function testTheUpdateMessagesAreTranslated() {
+    $this->assertSame('Billing data updated.', myapi_t('billing_data_updated', [], 'en'));
+    $this->assertSame('Billing data not found.', myapi_t('billing_data_not_found', [], 'en'));
   }
 
 }
