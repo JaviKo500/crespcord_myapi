@@ -39,7 +39,7 @@ module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
  */
 function myapi_billing_data_dispatch($unit_nid, $id = NULL) {
   $method = myapi_request_method();
-  if (!in_array($method, ['GET', 'POST', 'PUT'], TRUE)) {
+  if (!in_array($method, ['GET', 'POST', 'PUT', 'DELETE'], TRUE)) {
     myapi_error('method_not_allowed', 405);
   }
 
@@ -54,6 +54,9 @@ function myapi_billing_data_dispatch($unit_nid, $id = NULL) {
   }
   elseif ($id !== NULL && $method === 'PUT') {
     myapi_billing_data_update($uid, $unit_nid, $id, myapi_request_body());
+  }
+  elseif ($id !== NULL && $method === 'DELETE') {
+    myapi_billing_data_delete($uid, $unit_nid, $id);
   }
   else {
     myapi_error('method_not_allowed', 405);
@@ -190,6 +193,59 @@ function myapi_billing_data_update($uid, $unit_nid, $id, $body) {
   }
 
   myapi_billing_data_respond_list($uid, $unit_nid, 200, 'billing_data_updated');
+}
+
+/**
+ * Handles DELETE /api/v1/units/%/billing-data/%.
+ *
+ * A soft delete: the row moves to 'deleted' and stays, so the receipts whose
+ * billing_data_id points at it keep resolving (SPEC 142, decision 8). If it
+ * was the active record, the remaining one with the highest id takes over
+ * (decision 9); with none left there is no active record and the receipt falls
+ * back to the profile (decision 10).
+ *
+ * @param int $uid
+ *   The authenticated user.
+ * @param int $unit_nid
+ *   The unit, already checked.
+ * @param mixed $id
+ *   The record id from the route.
+ */
+function myapi_billing_data_delete($uid, $unit_nid, $id) {
+  $record = myapi_billing_data_require_record($uid, $unit_nid, $id);
+
+  $transaction = db_transaction();
+  try {
+    db_update('myapi_receipt_billing_data')
+      ->fields(['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED])
+      ->condition('id', (int) $record->id)
+      ->execute();
+
+    if ($record->status === MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE) {
+      $next = db_select('myapi_receipt_billing_data', 'b')
+        ->fields('b', ['id'])
+        ->condition('b.uid', $uid)
+        ->condition('b.unit_nid', $unit_nid)
+        ->condition('b.status', MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE)
+        ->orderBy('b.id', 'DESC')
+        ->range(0, 1)
+        ->execute()
+        ->fetchField();
+
+      if ($next) {
+        db_update('myapi_receipt_billing_data')
+          ->fields(['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE])
+          ->condition('id', (int) $next)
+          ->execute();
+      }
+    }
+  }
+  catch (Exception $e) {
+    myapi_billing_data_write_failed($transaction, $e);
+  }
+  unset($transaction);
+
+  myapi_billing_data_respond_list($uid, $unit_nid, 200, 'billing_data_deleted');
 }
 
 /**

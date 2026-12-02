@@ -202,6 +202,17 @@ class BillingDataEndpointTest extends TestCase {
   }
 
   /**
+   * Runs the DELETE handler, as UID on UNIT, with the write log reset.
+   */
+  private function delete($id, $uid = self::UID, $unit = self::UNIT) {
+    $GLOBALS['myapi_test_db_writes'] = [];
+
+    return myapi_test_capture(function () use ($id, $uid, $unit) {
+      myapi_billing_data_delete($uid, $unit, $id);
+    });
+  }
+
+  /**
    * One fixture row of the table, by id.
    */
   private function row($id) {
@@ -393,6 +404,7 @@ class BillingDataEndpointTest extends TestCase {
       ['GET', NULL],
       ['POST', NULL],
       ['PUT', 1],
+      ['DELETE', 1],
     ];
   }
 
@@ -1124,6 +1136,160 @@ class BillingDataEndpointTest extends TestCase {
   public function testTheUpdateMessagesAreTranslated() {
     $this->assertSame('Billing data updated.', myapi_t('billing_data_updated', [], 'en'));
     $this->assertSame('Billing data not found.', myapi_t('billing_data_not_found', [], 'en'));
+  }
+
+  /* -------------------------------------------------------------------------
+   * DELETE.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * Deleting an inactive record takes it out of items, leaves the active one
+   * as it was, and keeps the row as 'deleted'.
+   */
+  public function testDeleteOfAnInactiveRecordKeepsTheActiveOne() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    $result = $this->delete(1);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame(myapi_t('billing_data_deleted'), $result['json']['message']);
+    $this->assertSame('Datos de facturación eliminados.', $result['json']['message']);
+    $this->assertSame([2], $this->ids($result));
+    $this->assertSame([TRUE], array_column($result['json']['data']['items'], 'active'));
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+    ], $this->statuses());
+  }
+
+  /**
+   * Deleting the active record promotes the remaining one with the highest
+   * id, whether it is above or below the deleted one.
+   */
+  public function testDeleteOfTheActiveRecordPromotesTheHighestRemainingId() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(3),
+      $this->billingRow(4),
+      $this->billingRow(6, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED]),
+    ]);
+
+    $result = $this->delete(2);
+
+    $this->assertSame([4, 3, 1], $this->ids($result));
+    $this->assertSame([TRUE, FALSE, FALSE], array_column($result['json']['data']['items'], 'active'));
+
+    $result = $this->delete(4);
+
+    $this->assertSame([3, 1], $this->ids($result));
+    $this->assertSame([TRUE, FALSE], array_column($result['json']['data']['items'], 'active'));
+    $this->assertSame(MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED, $this->row(6)['status'], 'a deleted row is never promoted');
+  }
+
+  /**
+   * The promotion never reaches another user's or another unit's records.
+   */
+  public function testDeletePromotesOnlyTheUsersRecordsOfThisUnit() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(3, ['uid' => (string) self::OTHER_UID]),
+      $this->billingRow(4, ['unit_nid' => (string) self::OTHER_UNIT]),
+    ]);
+
+    $this->delete(2);
+
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED,
+    ], $this->statuses());
+    $this->assertSame([3 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE], $this->statuses(self::OTHER_UID));
+    $this->assertSame([4 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE], $this->statuses(self::UID, self::OTHER_UNIT));
+  }
+
+  /**
+   * Deleting the only record leaves items empty, the row in the table as
+   * 'deleted', and the receipt back on the profile.
+   */
+  public function testDeleteOfTheOnlyRecordLeavesNoActiveOne() {
+    $this->seed([$this->billingRow(1, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE])]);
+
+    $result = $this->delete(1);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame([], $result['json']['data']['items']);
+    $this->assertArrayHasKey('defaults', $result['json']['data']);
+    $this->assertSame([1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED], $this->statuses());
+
+    $snapshot = myapi_payment_receipt_billing_snapshot(self::UID, self::UNIT);
+    $this->assertNull($snapshot['billing_data_id']);
+    $this->assertSame('Juan', $snapshot['snapshot']['first_name']);
+  }
+
+  /**
+   * PUT and DELETE on a record that is already deleted: 404.
+   */
+  public function testPutOrDeleteOnADeletedRecordIs404() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+    $this->delete(1);
+
+    $this->assert404($this->delete(1), 'DELETE');
+    $this->assert404($this->put(1, ['address' => 'Calle Larga']), 'PUT');
+    $this->assert404($this->put(1, ['active' => TRUE]), 'PUT active');
+    $this->assertSame(MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE, $this->row(2)['status']);
+  }
+
+  /**
+   * An id of another user, of another unit, or that does not exist: 404,
+   * nothing written.
+   */
+  public function testDeleteOnARecordThatIsNotTheUsersIs404() {
+    $this->seed([
+      $this->billingRow(1, ['uid' => (string) self::OTHER_UID, 'status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(2, ['unit_nid' => (string) self::OTHER_UNIT, 'status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    foreach ([1 => 'other user', 2 => 'other unit', 99 => 'missing', '0' => 'zero', 'abc' => 'text'] as $id => $label) {
+      $this->assert404($this->delete($id), $label);
+    }
+    $this->assertSame(MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE, $this->row(1)['status']);
+    $this->assertSame(MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE, $this->row(2)['status']);
+  }
+
+  /**
+   * A failed delete rolls back, is logged, and answers 500 server_error.
+   */
+  public function testAFailedDeleteIs500() {
+    $this->seed([$this->billingRow(1, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE])]);
+    $GLOBALS['myapi_test_transaction_rollbacks'] = 0;
+    $GLOBALS['myapi_test_watchdog'] = [];
+    myapi_test_db_fail_writes('myapi_receipt_billing_data');
+
+    try {
+      $result = $this->delete(1);
+    }
+    finally {
+      myapi_test_db_fail_writes([]);
+    }
+
+    $this->assertSame(500, $result['status']);
+    $this->assertSame('server_error', $result['json']['error_code']);
+    $this->assertSame(1, $GLOBALS['myapi_test_transaction_rollbacks']);
+    $this->assertNotEmpty($GLOBALS['myapi_test_watchdog']);
+  }
+
+  /**
+   * The message in English.
+   */
+  public function testTheDeletedMessageIsTranslated() {
+    $this->assertSame('Billing data deleted.', myapi_t('billing_data_deleted', [], 'en'));
   }
 
 }
