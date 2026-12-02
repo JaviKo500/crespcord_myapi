@@ -650,6 +650,74 @@ function myapi_building_admin_access_decision($node_condominium, array $assigned
 }
 
 /**
+ * Whether a back-office account may read a private file of this module.
+ *
+ * The one rule behind the system/files/ owners of myapi_file_download() for
+ * claims (SPEC 65), service requests (SPEC 89) and payment receipts
+ * (SPEC 143). They differ only in where the condominium comes from, which is
+ * why it arrives as a callback:
+ *
+ *  - uid 1: TRUE. The superuser bypass lives inside user_access(), which this
+ *    never calls.
+ *  - No role of myapi_claims_admin_roles(): FALSE.
+ *  - 'administrator' or 'backend' (the admin roles minus the scoped one): TRUE,
+ *    whatever other role the account also holds.
+ *  - Only 'administrador edificio': the callback is called, and only then, so
+ *    the node_load() it may need is paid by this role alone. It answers the
+ *    condominium nid, NULL when the entity has none, or FALSE when the entity
+ *    itself cannot be loaded. FALSE denies; anything else goes through
+ *    myapi_building_admin_access_decision(), whose 'ignore' becomes TRUE here
+ *    because there is nobody else left to decide: the account holds the role
+ *    and the file belongs to the entity. A NULL condominium is therefore
+ *    access, exactly as it was for claims and requests before this function.
+ *
+ * @param object $account
+ *   The account to decide for. Anonymous (uid 0, no roles) falls to FALSE.
+ * @param callable $resolve_condominium
+ *   Returns int|null|false, as described above.
+ *
+ * @return bool
+ */
+function myapi_building_admin_backoffice_file_access($account, callable $resolve_condominium) {
+  if (!is_object($account)) {
+    return FALSE;
+  }
+
+  if ((int) $account->uid === 1) {
+    return TRUE;
+  }
+
+  // $account->roles is rid => name in Drupal 7; names are compared, never rids.
+  $roles = (!empty($account->roles) && is_array($account->roles))
+    ? array_values($account->roles)
+    : [];
+
+  $admin_roles = myapi_claims_admin_roles();
+
+  if (!array_intersect($roles, $admin_roles)) {
+    return FALSE;
+  }
+
+  // Taken as "the admin roles minus the scoped one" so the list stays declared
+  // in myapi_claims_admin_roles() alone.
+  if (array_intersect($roles, array_diff($admin_roles, [MYAPI_BUILDING_ADMIN_ROLE]))) {
+    return TRUE;
+  }
+
+  // Only 'administrador edificio' left.
+  $condominium = $resolve_condominium();
+
+  if ($condominium === FALSE) {
+    return FALSE;
+  }
+
+  return myapi_building_admin_access_decision(
+    $condominium,
+    myapi_building_admin_condominium_ids($account)
+  ) !== 'deny';
+}
+
+/**
  * Validates a bulletin about to be saved by a building admin.
  *
  * Two rules, in this order:

@@ -155,37 +155,18 @@ define('MYAPI_PAYMENT_RECEIPT_URI_PREFIX', 'private://payment_receipts/');
  * @return bool
  */
 function myapi_payment_receipt_backoffice_access($receipt, $account) {
-  if (!is_object($receipt) || !is_object($account)) {
+  if (!is_object($receipt)) {
     return FALSE;
   }
 
-  if ((int) $account->uid === 1) {
-    return TRUE;
-  }
+  module_load_include('inc', 'myapi', 'includes/myapi.building_admin');
 
-  // $account->roles is rid => name in Drupal 7; names are compared, never rids.
-  $roles = (!empty($account->roles) && is_array($account->roles))
-    ? array_values($account->roles)
-    : [];
-
-  $admin_roles = myapi_claims_admin_roles();
-
-  if (!array_intersect($roles, $admin_roles)) {
-    return FALSE;
-  }
-
-  // 'administrator' and 'backend': the admin roles minus the scoped one.
-  if (array_intersect($roles, array_diff($admin_roles, [MYAPI_BUILDING_ADMIN_ROLE]))) {
-    return TRUE;
-  }
-
-  // Only 'administrador edificio' is left.
-  $decision = myapi_building_admin_access_decision(
-    (int) $receipt->condominium_nid,
-    myapi_building_admin_condominium_ids($account)
-  );
-
-  return $decision !== 'deny';
+  // The rule is the one claims and service requests use. The condominium is
+  // the row's, never NULL (the column is NOT NULL), so a building admin is
+  // always scoped and never falls into the 'ignore' of an unresolved one.
+  return myapi_building_admin_backoffice_file_access($account, function () use ($receipt) {
+    return (int) $receipt->condominium_nid;
+  });
 }
 
 /**

@@ -177,47 +177,17 @@ function myapi_claims_file_fid_by_uri($uri) {
  * @return bool  TRUE when the account may read that claim's files.
  */
 function myapi_claims_file_access($claim_nid, $account) {
-  if (!is_object($account)) {
-    return FALSE;
-  }
-
-  if ((int) $account->uid === 1) {
-    return TRUE;
-  }
-
-  // $account->roles is rid => name in Drupal 7; names are compared, never rids.
-  $roles = (!empty($account->roles) && is_array($account->roles))
-    ? array_values($account->roles)
-    : [];
-
-  $admin_roles = myapi_claims_admin_roles();
-
-  if (!array_intersect($roles, $admin_roles)) {
-    return FALSE;
-  }
-
   module_load_include('inc', 'myapi', 'includes/myapi.building_admin');
 
-  // 'administrator' and 'backend' see every claim of the site, exactly as they
-  // do in the back-office listing. Taken as "the admin roles minus the scoped
-  // one" so the list stays declared in myapi_claims_admin_roles() alone.
-  if (array_intersect($roles, array_diff($admin_roles, [MYAPI_BUILDING_ADMIN_ROLE]))) {
-    return TRUE;
-  }
+  // The rule is shared with the service request and payment receipt owners
+  // (SPEC 143); only the condominium is a claim's. 'administrator' and
+  // 'backend' see every claim of the site, exactly as they do in the
+  // back-office listing, and never reach the node_load() below.
+  return myapi_building_admin_backoffice_file_access($account, function () use ($claim_nid) {
+    $claim = node_load((int) $claim_nid);
 
-  // Only 'administrador edificio' left.
-  $claim = node_load((int) $claim_nid);
-
-  if (!is_object($claim)) {
-    return FALSE;
-  }
-
-  $decision = myapi_building_admin_access_decision(
-    myapi_building_admin_node_condominium($claim),
-    myapi_building_admin_condominium_ids($account)
-  );
-
-  return $decision !== 'deny';
+    return is_object($claim) ? myapi_building_admin_node_condominium($claim) : FALSE;
+  });
 }
 
 /**

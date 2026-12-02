@@ -192,47 +192,17 @@ function myapi_service_request_file_fid_by_uri($uri) {
  * @return bool  TRUE when the account may read that request's files.
  */
 function myapi_service_request_file_access($request_nid, $account) {
-  if (!is_object($account)) {
-    return FALSE;
-  }
-
-  if ((int) $account->uid === 1) {
-    return TRUE;
-  }
-
-  // $account->roles is rid => name in Drupal 7; names are compared, never rids.
-  $roles = (!empty($account->roles) && is_array($account->roles))
-    ? array_values($account->roles)
-    : [];
-
-  $admin_roles = myapi_claims_admin_roles();
-
-  if (!array_intersect($roles, $admin_roles)) {
-    return FALSE;
-  }
-
   module_load_include('inc', 'myapi', 'includes/myapi.building_admin');
 
-  // 'administrator' and 'backend' see every request of the site. Taken as "the
-  // admin roles minus the scoped one" so the list stays declared in
-  // myapi_claims_admin_roles() alone.
-  if (array_intersect($roles, array_diff($admin_roles, [MYAPI_BUILDING_ADMIN_ROLE]))) {
-    return TRUE;
-  }
+  // The rule is shared with the claim and payment receipt owners (SPEC 143);
+  // only the condominium is a request's: its own field_condominium.
+  return myapi_building_admin_backoffice_file_access($account, function () use ($request_nid) {
+    $request = node_load((int) $request_nid);
 
-  // Only 'administrador edificio' left.
-  $request = node_load((int) $request_nid);
-
-  if (!is_object($request)) {
-    return FALSE;
-  }
-
-  $decision = myapi_building_admin_access_decision(
-    myapi_building_admin_field_target_id($request, 'field_condominium'),
-    myapi_building_admin_condominium_ids($account)
-  );
-
-  return $decision !== 'deny';
+    return is_object($request)
+      ? myapi_building_admin_field_target_id($request, 'field_condominium')
+      : FALSE;
+  });
 }
 
 /**
