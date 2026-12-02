@@ -280,18 +280,39 @@ function myapi_payment_receipt_billing_snapshot($uid, $unit_nid) {
     ];
   }
 
+  return [
+    'billing_data_id' => NULL,
+    'snapshot' => myapi_payment_receipt_profile_billing($uid),
+  ];
+}
+
+/**
+ * The billing data a user's profile provides, with no stored row involved.
+ *
+ * The fallback of myapi_payment_receipt_billing_snapshot() when the user has
+ * no 'active' row, and the 'defaults' that GET /api/v1/units/%/billing-data
+ * answers to prefill the app's form (SPEC 142). One function so the receipt
+ * and the form can never disagree on what "the profile's data" means.
+ *
+ * @param int $uid
+ *   The user id.
+ *
+ * @return array
+ *   The six keys first_name, last_name, document_number, email, address and
+ *   phone, always strings. 'dni' maps to document_number, the email is the
+ *   account's, and address is always '' because the profile has none.
+ */
+function myapi_payment_receipt_profile_billing($uid) {
+  $uid = (int) $uid;
   $profile = myapi_user_fetch_profile_fields($uid);
   $account = user_load($uid);
 
   return [
-    'billing_data_id' => NULL,
-    'snapshot' => [
-      'first_name'      => (string) ($profile['first_name'] ?? ''),
-      'last_name'       => (string) ($profile['last_name'] ?? ''),
-      'document_number' => (string) ($profile['dni'] ?? ''),
-      'email'           => $account && !empty($account->mail) ? (string) $account->mail : '',
-      'address'         => '',
-      'phone'           => (string) ($profile['phone'] ?? ''),
-    ],
+    'first_name'      => (string) ($profile['first_name'] ?? ''),
+    'last_name'       => (string) ($profile['last_name'] ?? ''),
+    'document_number' => (string) ($profile['dni'] ?? ''),
+    'email'           => $account && !empty($account->mail) ? (string) $account->mail : '',
+    'address'         => '',
+    'phone'           => (string) ($profile['phone'] ?? ''),
   ];
 }
