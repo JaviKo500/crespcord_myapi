@@ -4,6 +4,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_access.inc';
+require_once __DIR__ . '/../../resources/payment_receipt.resource.inc';
 
 /**
  * Unit tests for reading and downloading payment receipts (SPEC 143).
@@ -11,19 +12,38 @@ require_once __DIR__ . '/../../includes/myapi.payment_receipt_access.inc';
  * The first half is the 'receipt' object: which row is current, how each
  * stored state maps onto the two states the app sees, who gets NULL, and which
  * columns must never leak.
+ *
+ * The second half is GET /api/v1/payments/%/receipt: its errors, in the order
+ * of the spec's table, and the translation of its two new keys.
  */
 class PaymentReceiptDownloadTest extends TestCase {
 
   const PAYER = 15;
   const OTHER_OCCUPANT = 16;
+  const STRANGER = 17;
   const PAYMENT = 5123;
+  const UNIT = 45;
+
+  const PAYER_TOKEN = 'payer-access-token';
+  const OCCUPANT_TOKEN = 'occupant-access-token';
+  const STRANGER_TOKEN = 'stranger-access-token';
 
   protected function setUp(): void {
     myapi_test_db_seed();
+    myapi_test_node_seed();
+    $GLOBALS['myapi_test_users'] = [];
+    $GLOBALS['myapi_test_watchdog'] = [];
+    $_GET = [];
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    unset($_SERVER['HTTP_AUTHORIZATION']);
   }
 
   protected function tearDown(): void {
     myapi_test_db_seed();
+    myapi_test_node_seed();
+    $GLOBALS['myapi_test_users'] = [];
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    unset($_SERVER['HTTP_AUTHORIZATION']);
   }
 
   /**
@@ -169,6 +189,185 @@ class PaymentReceiptDownloadTest extends TestCase {
       $this->assertArrayNotHasKey($key, $item);
     }
     $this->assertStringNotContainsString('ABCDEFGHJKLMNPQRSTUV', json_encode($item));
+  }
+
+  /* -------------------------------------------------------------------------
+   * GET /api/v1/payments/%/receipt — the errors.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * A token row for a user.
+   */
+  private function tokenRow($id, $uid, $token) {
+    return [
+      'id'                => (string) $id,
+      'uid'               => (string) $uid,
+      'access_token_hash' => myapi_token_hash($token),
+      'revoked'           => '0',
+      'access_expires_at' => REQUEST_TIME + 1800,
+    ];
+  }
+
+  /**
+   * A 'pagos' node of unit 45, as node_load() answers it.
+   */
+  private function paymentNode(array $overrides = []) {
+    $overrides += ['nid' => self::PAYMENT, 'type' => 'pagos', 'status' => 'Completado', 'unit' => self::UNIT];
+
+    $node = (object) ['nid' => $overrides['nid'], 'type' => $overrides['type'], 'status' => 1, 'title' => 'Pago'];
+    if ($overrides['unit'] !== NULL) {
+      $node->field_vivienda[LANGUAGE_NONE][0]['target_id'] = $overrides['unit'];
+    }
+    if ($overrides['status'] !== NULL) {
+      $node->field_estado_pago[LANGUAGE_NONE][0]['value'] = $overrides['status'];
+    }
+
+    return $node;
+  }
+
+  /**
+   * The payer owns unit 45, the other occupant lives in it, the stranger has
+   * nothing to do with it. All three hold a valid token.
+   *
+   * @param array $receipts
+   *   The {myapi_payment_receipts} rows.
+   * @param array $nodes
+   *   The nodes node_load() answers, keyed by nid. Payment 5123 by default.
+   */
+  private function seedDownload(array $receipts = [], array $nodes = NULL) {
+    myapi_test_db_seed([
+      'my_api_tokens' => [
+        $this->tokenRow(1, self::PAYER, self::PAYER_TOKEN),
+        $this->tokenRow(2, self::OTHER_OCCUPANT, self::OCCUPANT_TOKEN),
+        $this->tokenRow(3, self::STRANGER, self::STRANGER_TOKEN),
+      ],
+      'field_data_field_propietario' => [
+        ['entity_id' => (string) self::UNIT, 'field_propietario_target_id' => (string) self::PAYER, 'deleted' => '0', 'entity_type' => 'node'],
+      ],
+      'field_data_field_ocupante' => [
+        ['entity_id' => (string) self::UNIT, 'field_ocupante_target_id' => (string) self::OTHER_OCCUPANT, 'deleted' => '0', 'entity_type' => 'node'],
+      ],
+      'myapi_payment_receipts' => $receipts,
+    ]);
+    foreach ([self::PAYER, self::OTHER_OCCUPANT, self::STRANGER] as $uid) {
+      $GLOBALS['myapi_test_users'][$uid] = ['uid' => $uid, 'name' => 'user' . $uid, 'status' => 1, 'mail' => $uid . '@example.com', 'roles' => []];
+    }
+    myapi_test_node_seed($nodes !== NULL ? $nodes : [self::PAYMENT => $this->paymentNode()]);
+  }
+
+  private function download($payment_id = self::PAYMENT, $token = self::PAYER_TOKEN, $method = 'GET') {
+    $_SERVER['REQUEST_METHOD'] = $method;
+    if ($token === NULL) {
+      unset($_SERVER['HTTP_AUTHORIZATION']);
+    }
+    else {
+      $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
+    }
+
+    return myapi_test_capture(function () use ($payment_id) {
+      myapi_payment_receipt_dispatch($payment_id);
+    });
+  }
+
+  private function assertError(array $result, $status, $code, $label = '') {
+    $this->assertTrue($result['exited'], $label);
+    $this->assertSame($status, $result['status'], $label);
+    $this->assertFalse($result['json']['success'], $label);
+    $this->assertSame($code, $result['json']['error_code'], $label);
+  }
+
+  public function testEveryMethodButGetIs405() {
+    $this->seedDownload([$this->receiptRow()]);
+
+    foreach (['POST', 'PUT', 'DELETE'] as $method) {
+      $this->assertError($this->download(self::PAYMENT, self::PAYER_TOKEN, $method), 405, 'method_not_allowed', $method);
+    }
+  }
+
+  public function testGetWithoutATokenIs401() {
+    $this->seedDownload([$this->receiptRow()]);
+
+    $this->assertError($this->download(self::PAYMENT, NULL), 401, 'missing_authorization');
+    $this->assertError($this->download(self::PAYMENT, 'not-a-token'), 401, 'invalid_token');
+  }
+
+  public function testEveryUnresolvablePaymentIsTheSame404() {
+    $this->seedDownload([$this->receiptRow()], [
+      self::PAYMENT => $this->paymentNode(),
+      600           => $this->paymentNode(['nid' => 600, 'type' => 'recibo']),
+      601           => $this->paymentNode(['nid' => 601, 'status' => 'Nuevo']),
+    ]);
+
+    $cases = [
+      'non numeric'     => 'abc',
+      'missing'         => 4242,
+      'another bundle'  => 600,
+      'excluded state'  => 601,
+    ];
+    foreach ($cases as $label => $id) {
+      $this->assertError($this->download($id), 404, 'payment_not_found', $label);
+    }
+  }
+
+  public function testAUserWithNoRelationToTheUnitIs403() {
+    $this->seedDownload([$this->receiptRow()]);
+
+    $this->assertError($this->download(self::PAYMENT, self::STRANGER_TOKEN), 403, 'unit_access_denied');
+  }
+
+  public function testAPaymentWithoutAReceiptIs404() {
+    $this->seedDownload([]);
+
+    $this->assertError($this->download(), 404, 'receipt_not_found');
+  }
+
+  public function testAVoidedReceiptIs404() {
+    $this->seedDownload([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED])]);
+
+    $this->assertError($this->download(), 404, 'receipt_not_found');
+  }
+
+  public function testAnOccupantWhoIsNotThePayerIs404() {
+    $this->seedDownload([$this->receiptRow()]);
+
+    $this->assertError($this->download(self::PAYMENT, self::OCCUPANT_TOKEN), 404, 'receipt_not_found');
+  }
+
+  /**
+   * The occupant who is not the payer gets exactly the bytes of "no receipt":
+   * the answer never reveals a receipt in somebody else's name.
+   */
+  public function testTheNotThePayer404IsIndistinguishableFromNoReceipt() {
+    $this->seedDownload([$this->receiptRow()]);
+    $not_payer = $this->download(self::PAYMENT, self::OCCUPANT_TOKEN)['output'];
+
+    $this->seedDownload([]);
+    $no_receipt = $this->download(self::PAYMENT, self::OCCUPANT_TOKEN)['output'];
+
+    $this->assertSame($no_receipt, $not_payer);
+  }
+
+  /**
+   * @dataProvider notReadyProvider
+   */
+  public function testAReceiptWithoutAPdfYetIs409($status) {
+    $this->seedDownload([$this->receiptRow(['status' => $status, 'pdf_fid' => NULL])]);
+
+    $this->assertError($this->download(), 409, 'receipt_not_ready', $status);
+  }
+
+  public function notReadyProvider() {
+    return [
+      'pending' => [MYAPI_PAYMENT_RECEIPT_STATUS_PENDING],
+      'failed'  => [MYAPI_PAYMENT_RECEIPT_STATUS_FAILED],
+    ];
+  }
+
+  public function testTheTwoNewKeysAreTranslated() {
+    $this->assertSame('Este pago no tiene un comprobante disponible.', myapi_t('receipt_not_found', [], 'es'));
+    $this->assertSame('This payment has no receipt available.', myapi_t('receipt_not_found', [], 'en'));
+    $this->assertSame('El comprobante del pago aún no está listo. Inténtalo de nuevo en unos minutos.', myapi_t('receipt_not_ready', [], 'es'));
+    $this->assertSame('The payment receipt is not ready yet. Try again in a few minutes.', myapi_t('receipt_not_ready', [], 'en'));
   }
 
 }

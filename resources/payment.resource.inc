@@ -25,14 +25,6 @@ module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
 module_load_include('inc', 'myapi', 'includes/myapi.payment_write');
 
 /**
- * Payments in this 'field_estado_pago' state are hidden by the endpoint.
- *
- * The criterion is by exclusion: every other state is exposed, and a payment
- * with no estado row is also hidden (inner join with <> this value).
- */
-define('MYAPI_PAYMENT_EXCLUDED_STATUS', 'Nuevo');
-
-/**
  * Dispatcher for /api/v1/units/%/payments.
  *
  * Routes by HTTP method. Only GET is supported.
@@ -214,32 +206,10 @@ function myapi_payment_detail($payment_id) {
   $row = myapi_auth_require_access_token();
   $uid = $row->uid;
 
-  // 2-3. payment_id must be a positive integer and reference an existing
-  // 'pagos' node; both "invalid id" and "not found" map to the same 404 so the
-  // client cannot distinguish them.
-  if (!ctype_digit((string) $payment_id) || (int) $payment_id <= 0) {
-    myapi_error('payment_not_found', 404);
-  }
-  $node = node_load((int) $payment_id);
-  if (!$node || $node->type !== 'pagos') {
-    myapi_error('payment_not_found', 404);
-  }
-
-  // 4. Estado: a payment in the excluded state (or with no estado row) is
-  // hidden, same criterion and code as "does not exist". Checked before
-  // access, so estado-based visibility is resolved first.
-  $estado = myapi_payment_field_value($node, 'field_estado_pago');
-  if ($estado === MYAPI_PAYMENT_EXCLUDED_STATUS) {
-    myapi_error('payment_not_found', 404);
-  }
-
-  // 5. Access: the authenticated user must own or occupy the payment's unit.
-  $vivienda_nid = isset($node->field_vivienda[LANGUAGE_NONE][0]['target_id'])
-    ? $node->field_vivienda[LANGUAGE_NONE][0]['target_id']
-    : NULL;
-  if ($vivienda_nid === NULL || !in_array($vivienda_nid, myapi_unit_related_nids($uid))) {
-    myapi_error('unit_access_denied', 403);
-  }
+  // 2-5. Valid id, existing 'pagos' node, not in the excluded estado (404
+  // payment_not_found), and a unit the user owns or occupies (403). Shared
+  // with the receipt download (SPEC 143).
+  $node = myapi_payment_load_visible($payment_id, $uid);
 
   // 6. Reload the attachment and bank term for the response, same pattern as
   // myapi_payment_cancel().

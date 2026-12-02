@@ -37,6 +37,7 @@ files[] = includes/myapi.payment_receipt.inc
 files[] = includes/myapi.payment_receipt_pdf.inc
 files[] = includes/myapi.payment_receipt_issue.inc
 files[] = includes/myapi.payment_receipt_access.inc
+files[] = resources/payment_receipt.resource.inc
 files[] = includes/myapi.notification.inc
 files[] = includes/myapi.onesignal.inc
 files[] = resources/notification.resource.inc

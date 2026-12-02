@@ -38,6 +38,18 @@ define('MYAPI_PAYMENT_STATUS_TRIGGER', 'Nuevo');
 define('MYAPI_PAYMENT_STATUS_COMPLETED', 'Completado');
 
 /**
+ * Payments in this 'field_estado_pago' state are hidden from the app.
+ *
+ * The criterion is by exclusion: every other state is exposed. The listing also
+ * hides a payment with no estado row (inner join with <> this value); the
+ * detail and the receipt download hide only this exact value.
+ *
+ * Lived in resources/payment.resource.inc until SPEC 143, when the receipt
+ * download became a second resource that needs it.
+ */
+define('MYAPI_PAYMENT_EXCLUDED_STATUS', 'Nuevo');
+
+/**
  * Payment status written when a pending payment is cancelled by its owner or
  * occupant (PUT /api/v1/payments/%/cancel).
  */
@@ -119,6 +131,56 @@ function myapi_payment_field_value($node, $field) {
     return $node->{$field}[LANGUAGE_NONE][0]['value'];
   }
   return NULL;
+}
+
+/**
+ * Loads a payment the user may read from the app, or ends the request.
+ *
+ * The checks of GET /api/v1/payments/% (SPEC 24), shared with
+ * GET /api/v1/payments/%/receipt (SPEC 143), in their contractual order:
+ *
+ *  1. payment_id must be a positive integer, and reference an existing node of
+ *     type 'pagos': otherwise 404 payment_not_found. The two cases are the
+ *     same 404 so the client cannot tell them apart.
+ *  2. A payment in MYAPI_PAYMENT_EXCLUDED_STATUS is hidden with the same 404.
+ *     Checked BEFORE access, so a hidden payment never leaks its existence
+ *     through a 403.
+ *  3. The user must own or occupy the payment's unit: otherwise 403
+ *     unit_access_denied. A payment with no unit reference is a 403 too.
+ *
+ * Authentication is the caller's: it runs before this, so the uid is known.
+ *
+ * @param mixed $payment_id
+ *   The 'pagos' nid from the route, unvalidated.
+ * @param int $uid
+ *   The authenticated user.
+ *
+ * @return object
+ *   The loaded 'pagos' node. Never returns on failure.
+ */
+function myapi_payment_load_visible($payment_id, $uid) {
+  module_load_include('inc', 'myapi', 'includes/myapi.unit_access');
+
+  if (!ctype_digit((string) $payment_id) || (int) $payment_id <= 0) {
+    myapi_error('payment_not_found', 404);
+  }
+  $node = node_load((int) $payment_id);
+  if (!$node || $node->type !== 'pagos') {
+    myapi_error('payment_not_found', 404);
+  }
+
+  if (myapi_payment_field_value($node, 'field_estado_pago') === MYAPI_PAYMENT_EXCLUDED_STATUS) {
+    myapi_error('payment_not_found', 404);
+  }
+
+  $vivienda_nid = isset($node->field_vivienda[LANGUAGE_NONE][0]['target_id'])
+    ? $node->field_vivienda[LANGUAGE_NONE][0]['target_id']
+    : NULL;
+  if ($vivienda_nid === NULL || !in_array($vivienda_nid, myapi_unit_related_nids($uid))) {
+    myapi_error('unit_access_denied', 403);
+  }
+
+  return $node;
 }
 
 /**

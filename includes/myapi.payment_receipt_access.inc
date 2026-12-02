@@ -36,6 +36,48 @@ function myapi_payment_receipt_current($payment_nid) {
 }
 
 /**
+ * The current receipt of a payment, if this user may see it from the app.
+ *
+ * The rule the 'receipt' object and GET /api/v1/payments/%/receipt share, so
+ * that a NULL in the detail and a 404 receipt_not_found in the download always
+ * mean the same thing:
+ *
+ *  - no row: FALSE;
+ *  - the user is not the payer_uid of the current row, or the row has no
+ *    payer_uid at all: FALSE;
+ *  - the current row is 'voided', or 'superseded' (only possible with
+ *    inconsistent data, and treated as 'voided'): FALSE.
+ *
+ * What is left is a 'pending', 'failed' or 'generated' row of this payer.
+ *
+ * @param int $payment_nid
+ *   The payment (pagos) node id.
+ * @param int $uid
+ *   The authenticated user.
+ *
+ * @return object|false
+ *   The {myapi_payment_receipts} row, or FALSE.
+ */
+function myapi_payment_receipt_for_payer($payment_nid, $uid) {
+  // The status constants and the number label.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
+  $receipt = myapi_payment_receipt_current($payment_nid);
+
+  if (!$receipt || $receipt->payer_uid === NULL || (int) $receipt->payer_uid !== (int) $uid) {
+    return FALSE;
+  }
+
+  $visible = [
+    MYAPI_PAYMENT_RECEIPT_STATUS_PENDING,
+    MYAPI_PAYMENT_RECEIPT_STATUS_FAILED,
+    MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED,
+  ];
+
+  return in_array($receipt->status, $visible, TRUE) ? $receipt : FALSE;
+}
+
+/**
  * The 'receipt' object of a payment, as one user sees it.
  *
  * NULL when the payment has no receipt, when the user is not the payer of the
@@ -60,30 +102,15 @@ function myapi_payment_receipt_current($payment_nid) {
  *   number, status, issued and download_url, or NULL.
  */
 function myapi_payment_receipt_build_item($payment_nid, $uid) {
-  // The status constants and the number label.
-  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
-
   $payment_nid = (int) $payment_nid;
-  $receipt = myapi_payment_receipt_current($payment_nid);
+  $receipt = myapi_payment_receipt_for_payer($payment_nid, $uid);
 
-  if (!$receipt || $receipt->payer_uid === NULL || (int) $receipt->payer_uid !== (int) $uid) {
+  if (!$receipt) {
     return NULL;
   }
 
-  switch ($receipt->status) {
-    case MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED:
-      $available = $receipt->pdf_fid !== NULL;
-      break;
-
-    case MYAPI_PAYMENT_RECEIPT_STATUS_PENDING:
-    case MYAPI_PAYMENT_RECEIPT_STATUS_FAILED:
-      $available = FALSE;
-      break;
-
-    default:
-      // 'voided', and 'superseded' as an inconsistent current row.
-      return NULL;
-  }
+  $available = $receipt->status === MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED
+    && $receipt->pdf_fid !== NULL;
 
   return [
     'number'       => myapi_payment_receipt_number_label($receipt->number),
