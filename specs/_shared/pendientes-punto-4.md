@@ -9,10 +9,10 @@ Temas que salieron al definir el punto 4 de la hoja de tareas y que no entran, p
 | Spec | Contenido | Estado |
 |---|---|---|
 | 141 | Perfil del usuario: `GET` y `PUT /api/v1/users/me`, idioma | Draft (`specs/users/141-user-profile-and-language.md`) |
-| 142 | Datos de facturación por vivienda: `GET`, `POST` y `PUT /api/v1/units/%/billing-data` | Sin escribir |
+| 142 | Datos de facturación por vivienda: `GET`, `POST`, `PUT` y `DELETE` bajo `/api/v1/units/%/billing-data` | Implemented (`specs/payment-receipts/142-unit-billing-data.md`) |
 | 143 | Descarga del comprobante: campo `receipt` en `GET /api/v1/payments/%`, `GET /api/v1/payments/%/receipt` y acceso al archivo privado | Sin escribir |
 
-Las rutas de la 142 y la 143 son una propuesta; se cierran al definir cada spec.
+Las rutas de la 143 son una propuesta; se cierran al definir la spec.
 
 ## Perfil del usuario
 

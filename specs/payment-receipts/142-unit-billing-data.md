@@ -1,6 +1,6 @@
 # SPEC 142 — Datos de facturación por vivienda
 
-> **Estado:** Approved · **Depende de:** SPEC 03 (catálogo i18n), SPEC 05 (middleware de access token), SPEC 08 (viviendas del usuario), SPEC 122 (parseo de entrada), SPEC 123 (`EndpointContractTest` y `ModuleContractTest`), SPEC 138 (tabla `myapi_receipt_billing_data`), SPEC 140 (el comprobante usa el registro `active`), SPEC 141 (reglas de validación del perfil) · **Fecha:** 2026-12-02
+> **Estado:** Implemented · **Depende de:** SPEC 03 (catálogo i18n), SPEC 05 (middleware de access token), SPEC 08 (viviendas del usuario), SPEC 122 (parseo de entrada), SPEC 123 (`EndpointContractTest` y `ModuleContractTest`), SPEC 138 (tabla `myapi_receipt_billing_data`), SPEC 140 (el comprobante usa el registro `active`), SPEC 141 (reglas de validación del perfil) · **Fecha:** 2026-12-02
 >
 > **Objetivo:** Exponer `GET`, `POST`, `PUT` y `DELETE` bajo `/api/v1/units/%/billing-data` para que cada usuario guarde varios datos de facturación por vivienda y elija cuál usa el comprobante de pago.
 
@@ -224,41 +224,41 @@ Tres funciones extraídas de `myapi_user_profile_validate()`, que devuelven el v
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] `UserProfileEndpointTest` pasa sin modificaciones tras extraer los validadores.
-- [ ] `PaymentReceiptIssueTest`: con un registro `deleted` y ninguno `active`, el snapshot sale del perfil y `billing_data_id` es `NULL`.
-- [ ] `BillingDataEndpointTest`: `GET` sin registros devuelve `items: []` y `defaults` con los seis valores del perfil, con `address: ""`.
-- [ ] `BillingDataEndpointTest`: `GET` devuelve los registros por `id` descendente, cada uno con las diez claves del objeto, y exactamente uno con `active: true`.
-- [ ] `BillingDataEndpointTest`: `GET` no devuelve registros de otro usuario de la misma vivienda, ni los del mismo usuario en otra vivienda, ni los `deleted`.
-- [ ] `BillingDataEndpointTest`: los cuatro métodos sin token devuelven 401.
-- [ ] `BillingDataEndpointTest`: una vivienda ajena devuelve 403 con `unit_access_denied` en los cuatro métodos.
-- [ ] `BillingDataEndpointTest`: `PUT` y `DELETE` sobre la colección, y `GET` y `POST` sobre un registro, devuelven 405.
-- [ ] `BillingDataEndpointTest`: un `POST` válido devuelve 201 con `message`, y el registro nuevo sale el primero de `items` con `active: true`.
-- [ ] `BillingDataEndpointTest`: un segundo `POST` deja el primero con `active: false` y el segundo con `active: true`.
-- [ ] `BillingDataEndpointTest`: un `POST` sin cualquiera de las seis claves devuelve 422 con `missing_field` y no inserta nada.
-- [ ] `BillingDataEndpointTest`: un `POST` con una clave desconocida (`active`, `uid`, `status`, `id`) devuelve 422 y no inserta nada.
-- [ ] `BillingDataEndpointTest`: `first_name` de 129 caracteres, `document_number` de 9, 11 o 14 dígitos o con letras, `email` sin `@`, `address` vacía o de 256 caracteres, y `phone` de 6 o 21 caracteres o con letras devuelven 422.
-- [ ] `BillingDataEndpointTest`: `document_number` de 10 y de 13 dígitos se acepta.
-- [ ] `BillingDataEndpointTest`: un `PUT` con solo `address` cambia la dirección y `changed`, y deja intactas las otras cinco claves y `active`.
-- [ ] `BillingDataEndpointTest`: un `PUT` sobre un registro `inactive` sin `active` lo deja `inactive`.
-- [ ] `BillingDataEndpointTest`: un `PUT` con cuerpo vacío, con una clave desconocida, o con `null` o `""` en cualquier campo devuelve 422 y no guarda nada.
-- [ ] `BillingDataEndpointTest`: un `PUT` con `active: true` sobre un `inactive` lo deja como único `active`.
-- [ ] `BillingDataEndpointTest`: un `PUT` con `active: false` o `active: "true"` devuelve 422.
-- [ ] `BillingDataEndpointTest`: `PUT` y `DELETE` con un `id` de otro usuario, de otra vivienda, inexistente o `deleted` devuelven 404 con `billing_data_not_found`.
-- [ ] `BillingDataEndpointTest`: `DELETE` de un `inactive` lo quita de `items` y no cambia el activo.
-- [ ] `BillingDataEndpointTest`: `DELETE` del activo deja como `active` el de mayor `id` de los restantes.
-- [ ] `BillingDataEndpointTest`: `DELETE` del único registro devuelve `items: []`, y la fila sigue en la tabla con `status = 'deleted'`.
-- [ ] `EndpointContractTest` y `ModuleContractTest` pasan con las dos rutas y el archivo nuevos.
-- [ ] PHPStan sin errores nuevos.
+- [x] `UserProfileEndpointTest` pasa sin modificaciones tras extraer los validadores.
+- [x] `PaymentReceiptIssueTest`: con un registro `deleted` y ninguno `active`, el snapshot sale del perfil y `billing_data_id` es `NULL`.
+- [x] `BillingDataEndpointTest`: `GET` sin registros devuelve `items: []` y `defaults` con los seis valores del perfil, con `address: ""`.
+- [x] `BillingDataEndpointTest`: `GET` devuelve los registros por `id` descendente, cada uno con las diez claves del objeto, y exactamente uno con `active: true`.
+- [x] `BillingDataEndpointTest`: `GET` no devuelve registros de otro usuario de la misma vivienda, ni los del mismo usuario en otra vivienda, ni los `deleted`.
+- [x] `BillingDataEndpointTest`: los cuatro métodos sin token devuelven 401.
+- [x] `BillingDataEndpointTest`: una vivienda ajena devuelve 403 con `unit_access_denied` en los cuatro métodos.
+- [x] `BillingDataEndpointTest`: `PUT` y `DELETE` sobre la colección, y `GET` y `POST` sobre un registro, devuelven 405.
+- [x] `BillingDataEndpointTest`: un `POST` válido devuelve 201 con `message`, y el registro nuevo sale el primero de `items` con `active: true`.
+- [x] `BillingDataEndpointTest`: un segundo `POST` deja el primero con `active: false` y el segundo con `active: true`.
+- [x] `BillingDataEndpointTest`: un `POST` sin cualquiera de las seis claves devuelve 422 con `missing_field` y no inserta nada.
+- [x] `BillingDataEndpointTest`: un `POST` con una clave desconocida (`active`, `uid`, `status`, `id`) devuelve 422 y no inserta nada.
+- [x] `BillingDataEndpointTest`: `first_name` de 129 caracteres, `document_number` de 9, 11 o 14 dígitos o con letras, `email` sin `@`, `address` vacía o de 256 caracteres, y `phone` de 6 o 21 caracteres o con letras devuelven 422.
+- [x] `BillingDataEndpointTest`: `document_number` de 10 y de 13 dígitos se acepta.
+- [x] `BillingDataEndpointTest`: un `PUT` con solo `address` cambia la dirección y `changed`, y deja intactas las otras cinco claves y `active`.
+- [x] `BillingDataEndpointTest`: un `PUT` sobre un registro `inactive` sin `active` lo deja `inactive`.
+- [x] `BillingDataEndpointTest`: un `PUT` con cuerpo vacío, con una clave desconocida, o con `null` o `""` en cualquier campo devuelve 422 y no guarda nada.
+- [x] `BillingDataEndpointTest`: un `PUT` con `active: true` sobre un `inactive` lo deja como único `active`.
+- [x] `BillingDataEndpointTest`: un `PUT` con `active: false` o `active: "true"` devuelve 422.
+- [x] `BillingDataEndpointTest`: `PUT` y `DELETE` con un `id` de otro usuario, de otra vivienda, inexistente o `deleted` devuelven 404 con `billing_data_not_found`.
+- [x] `BillingDataEndpointTest`: `DELETE` de un `inactive` lo quita de `items` y no cambia el activo.
+- [x] `BillingDataEndpointTest`: `DELETE` del activo deja como `active` el de mayor `id` de los restantes.
+- [x] `BillingDataEndpointTest`: `DELETE` del único registro devuelve `items: []`, y la fila sigue en la tabla con `status = 'deleted'`.
+- [x] `EndpointContractTest` y `ModuleContractTest` pasan con las dos rutas y el archivo nuevos.
+- [x] PHPStan sin errores nuevos.
 
 Manuales en local (`make up`):
 
-- [ ] Tras dos `POST` y un `PUT` con `active: true` sobre el primero, `SELECT id, status FROM myapi_receipt_billing_data` muestra una sola fila `active` para ese usuario y vivienda.
-- [ ] Con un registro `active`, completar un pago de ese usuario y `make queue` deja en Mailpit un comprobante cuyo PDF muestra el nombre, el documento y la dirección de ese registro.
-- [ ] Tras cambiar el activo a otro registro, el comprobante del siguiente pago sale con los datos del nuevo, y el PDF del pago anterior no cambia.
-- [ ] Tras eliminar todos los registros, el comprobante del siguiente pago sale con los datos del perfil.
-- [ ] Un ocupante y un propietario de la misma vivienda crean cada uno un registro, y ninguno ve el del otro en su `GET`.
-- [ ] Ninguna petición de esta spec deja `Warning`, `Notice` ni `Deprecated` en el watchdog.
-- [ ] `docs/billing_data.md` documenta los cuatro métodos con la plantilla, y `docs/payment-receipt-model.md` describe los tres estados.
+- [x] Tras dos `POST` y un `PUT` con `active: true` sobre el primero, `SELECT id, status FROM myapi_receipt_billing_data` muestra una sola fila `active` para ese usuario y vivienda.
+- [x] Con un registro `active`, completar un pago de ese usuario y `make queue` deja en Mailpit un comprobante cuyo PDF muestra el nombre, el documento y la dirección de ese registro.
+- [x] Tras cambiar el activo a otro registro, el comprobante del siguiente pago sale con los datos del nuevo, y el PDF del pago anterior no cambia.
+- [x] Tras eliminar todos los registros, el comprobante del siguiente pago sale con los datos del perfil.
+- [x] Un ocupante y un propietario de la misma vivienda crean cada uno un registro, y ninguno ve el del otro en su `GET`.
+- [x] Ninguna petición de esta spec deja `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] `docs/billing_data.md` documenta los cuatro métodos con la plantilla, y `docs/payment-receipt-model.md` describe los tres estados.
 
 ---
 
