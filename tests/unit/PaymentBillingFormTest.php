@@ -247,7 +247,7 @@ class PaymentBillingFormTest extends TestCase {
 
     $this->assertSame('fieldset', $form['myapi_billing']['#type']);
     $this->assertTrue($form['myapi_billing']['#tree']);
-    $this->assertSame(array_keys(self::VALUES), array_values(array_filter(array_keys($form['myapi_billing']), function ($key) {
+    $this->assertSame(array_merge(array_keys(self::VALUES), ['prefill', 'prefill_message']), array_values(array_filter(array_keys($form['myapi_billing']), function ($key) {
       return $key[0] !== '#';
     })));
     $this->assertSame($this->emptyBlock(), $this->blockValues($form));
@@ -380,6 +380,155 @@ class PaymentBillingFormTest extends TestCase {
 
     $this->assertSame([], $this->validate(['first_name' => 'Solo'] + $this->emptyBlock(), 500));
     $this->assertNotSame([], $this->validate(['first_name' => 'Solo'] + $this->emptyBlock(), 501), 'another payment still is');
+  }
+
+  /* -------------------------------------------------------------------------
+   * The prefill.
+   * ---------------------------------------------------------------------- */
+
+  const UNIT = 2873;
+  const OTHER_UNIT = 2874;
+  const CONDOMINIUM = 12;
+  const OTHER_CONDOMINIUM = 13;
+
+  private function unitPayment($payment_nid, $unit_nid) {
+    return ['entity_id' => (string) $payment_nid, 'entity_type' => 'node', 'bundle' => 'pagos', 'deleted' => '0', 'field_vivienda_target_id' => (string) $unit_nid];
+  }
+
+  private function receiptRow($id, $payment_nid, $created, $status, array $values) {
+    return ['id' => $id, 'payment_nid' => $payment_nid, 'version' => 1, 'created' => $created, 'status' => $status, 'billing_snapshot' => json_encode($values)];
+  }
+
+  private function value($first_name) {
+    return array_replace(self::VALUES, ['first_name' => $first_name]);
+  }
+
+  /**
+   * Unit 2873 (condominium 12) has three payments with receipts: an old one,
+   * the newest which is voided, and a newer valid one. Unit 2874 (condominium
+   * 13) has one.
+   */
+  private function seedPrefill() {
+    myapi_test_static_reset();
+    myapi_test_db_seed([
+      'field_data_field_vivienda' => [
+        $this->unitPayment(600, self::UNIT),
+        $this->unitPayment(601, self::UNIT),
+        $this->unitPayment(602, self::UNIT),
+        $this->unitPayment(700, self::OTHER_UNIT),
+      ],
+      'myapi_payment_receipts' => [
+        $this->receiptRow(1, 600, 1000, 'generated', $this->value('Old')),
+        $this->receiptRow(2, 601, 3000, 'voided', $this->value('Voided')),
+        $this->receiptRow(3, 602, 2000, 'failed', $this->value('Latest')),
+        $this->receiptRow(4, 700, 5000, 'generated', $this->value('Other unit')),
+      ],
+      'field_data_field_condominio' => [
+        ['entity_id' => (string) self::UNIT, 'entity_type' => 'node', 'deleted' => '0', 'field_condominio_target_id' => (string) self::CONDOMINIUM],
+        ['entity_id' => (string) self::OTHER_UNIT, 'entity_type' => 'node', 'deleted' => '0', 'field_condominio_target_id' => (string) self::OTHER_CONDOMINIUM],
+      ],
+    ]);
+  }
+
+  private function buildingAdmin() {
+    return (object) [
+      'uid'   => 88,
+      'roles' => [2 => 'authenticated user', 9 => 'administrador edificio'],
+      'field_condominio_admin' => [LANGUAGE_NONE => [['target_id' => self::CONDOMINIUM]]],
+    ];
+  }
+
+  public function testThePrefillIsTheLatestReceiptThatIsNotVoided() {
+    $this->seedPrefill();
+
+    $this->assertSame($this->value('Latest'), myapi_payment_billing_last_snapshot(self::UNIT, $GLOBALS['user']));
+    $this->assertSame($this->value('Other unit'), myapi_payment_billing_last_snapshot(self::OTHER_UNIT, $GLOBALS['user']));
+  }
+
+  public function testOnlyAVoidedReceiptMeansNoPrefill() {
+    myapi_test_db_seed([
+      'field_data_field_vivienda' => [$this->unitPayment(601, self::UNIT)],
+      'myapi_payment_receipts'    => [$this->receiptRow(2, 601, 3000, 'voided', $this->value('Voided'))],
+    ]);
+
+    $this->assertNull(myapi_payment_billing_last_snapshot(self::UNIT, $GLOBALS['user']));
+  }
+
+  public function testWithoutReceiptsThePrefillIsNull() {
+    myapi_test_db_seed(['field_data_field_vivienda' => [$this->unitPayment(600, self::UNIT)]]);
+    $this->assertNull(myapi_payment_billing_last_snapshot(self::UNIT, $GLOBALS['user']));
+
+    myapi_test_db_seed();
+    $this->assertNull(myapi_payment_billing_last_snapshot(self::UNIT, $GLOBALS['user']), 'a unit without payments');
+    $this->assertNull(myapi_payment_billing_last_snapshot(0, $GLOBALS['user']), 'no unit');
+  }
+
+  public function testABuildingAdminGetsTheUnitsOfTheirCondominiumsOnly() {
+    $this->seedPrefill();
+    $admin = $this->buildingAdmin();
+
+    $this->assertSame($this->value('Latest'), myapi_payment_billing_last_snapshot(self::UNIT, $admin));
+    $this->assertNull(myapi_payment_billing_last_snapshot(self::OTHER_UNIT, $admin));
+    myapi_test_static_reset();
+  }
+
+  public function testTheBlockOfAPaymentWithoutReceiptHasThePrefillButton() {
+    $form_state = [];
+    $form = ['#node' => (object) ['type' => 'pagos']];
+    myapi_payment_billing_form_alter($form, $form_state);
+
+    $button = $form['myapi_billing']['prefill'];
+    $this->assertSame('myapi_payment_billing_prefill_ajax', $button['#ajax']['callback']);
+    $this->assertSame([], $button['#submit'], 'it never saves the payment');
+    $this->assertSame([['field_vivienda']], $button['#limit_validation_errors']);
+    $this->assertSame(['myapi_billing_prefill'], $button['#parents'], 'outside the six values');
+    $this->assertArrayHasKey('myapi:includes/myapi.payment_billing.inc', $form_state['build_info']['files']);
+  }
+
+  public function testTheDisabledBlockHasNoPrefillButton() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow(3, 500, 1, 'generated', self::VALUES)]]);
+
+    $form = $this->buildForm($this->node());
+
+    $this->assertArrayNotHasKey('prefill', $form['myapi_billing']);
+    $this->assertArrayNotHasKey('prefill_message', $form['myapi_billing']);
+  }
+
+  public function testThePrefillCallbackFillsTheSixInputs() {
+    $this->seedPrefill();
+    $form_state = ['values' => ['field_vivienda' => [LANGUAGE_NONE => [['target_id' => (string) self::UNIT]]]]];
+
+    $result = myapi_payment_billing_prefill_ajax([], $form_state);
+
+    $this->assertSame('ajax', $result['#type']);
+    $invokes = array_values(array_filter($result['#commands'], function ($command) {
+      return $command['command'] === 'invoke';
+    }));
+    $this->assertCount(6, $invokes);
+    $filled = [];
+    foreach ($invokes as $command) {
+      $this->assertSame('val', $command['method']);
+      $this->assertSame(1, preg_match('/^input\[name="myapi_billing\[(\w+)\]"\]$/', $command['selector'], $match));
+      $filled[$match[1]] = $command['arguments'][0];
+    }
+    $this->assertSame($this->value('Latest'), $filled);
+    $this->assertSame([], myapi_test_db_writes(), 'nothing is saved');
+  }
+
+  public function testWithoutUnitOrReceiptsTheBlockIsLeftAndAMessageShown() {
+    $this->seedPrefill();
+
+    foreach ([
+      'no unit'       => [[], 'Elija primero la vivienda'],
+      'no receipts'   => [['field_vivienda' => [LANGUAGE_NONE => [['target_id' => '9999']]]], 'no tiene comprobantes'],
+    ] as $case => [$values, $text]) {
+      $commands = myapi_payment_billing_prefill_ajax([], ['values' => $values])['#commands'];
+
+      $this->assertCount(1, $commands, $case);
+      $this->assertSame('html', $commands[0]['method'], $case);
+      $this->assertSame('#myapi-billing-prefill-message', $commands[0]['selector'], $case);
+      $this->assertStringContainsString($text, $commands[0]['data'], $case);
+    }
   }
 
   /* -------------------------------------------------------------------------

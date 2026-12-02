@@ -3222,6 +3222,34 @@ if (!function_exists('form_load_include')) {
 }
 
 /**
+ * Two ajax command builders, returning the arrays core's ajax.inc returns
+ * (SPEC 144). Pure functions in Drupal too: the prefill button's commands are
+ * asserted as data, never sent to a browser.
+ */
+if (!function_exists('ajax_command_invoke')) {
+  function ajax_command_invoke($selector, $method, array $arguments = []) {
+    return [
+      'command'   => 'invoke',
+      'selector'  => $selector,
+      'method'    => $method,
+      'arguments' => $arguments,
+    ];
+  }
+}
+
+if (!function_exists('ajax_command_html')) {
+  function ajax_command_html($selector, $html, $settings = NULL) {
+    return [
+      'command'  => 'insert',
+      'method'   => 'html',
+      'selector' => $selector,
+      'data'     => $html,
+      'settings' => $settings,
+    ];
+  }
+}
+
+/**
  * The Field API, as read by the code under test (SPEC 77).
  *
  * field_info_field() answers the same $GLOBALS['myapi_test_fields'] map

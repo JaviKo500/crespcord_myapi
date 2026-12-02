@@ -122,6 +122,20 @@ define('WATCHDOG_INFO', 6);
  *
  * @return mixed
  */
+function ajax_command_html(...$arguments) {}
+
+/**
+ * @param mixed ...$arguments
+ *
+ * @return mixed
+ */
+function ajax_command_invoke(...$arguments) {}
+
+/**
+ * @param mixed ...$arguments
+ *
+ * @return mixed
+ */
 function base_path(...$arguments) {}
 
 /**

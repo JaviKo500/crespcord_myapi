@@ -73,6 +73,196 @@ function myapi_payment_billing_form_alter(array &$form, array &$form_state) {
       '#disabled'      => $locked,
     ];
   }
+
+  if ($locked) {
+    return;
+  }
+
+  // The prefill button. A Form API #ajax callback, served by system/ajax with
+  // the form's own token. It validates nothing but the unit and submits
+  // nothing: it only copies values into the six inputs, and the operator
+  // reviews them and saves the payment.
+  $form['myapi_billing']['prefill'] = [
+    '#type'                    => 'submit',
+    '#value'                   => 'Usar los datos del último comprobante de esta vivienda',
+    '#name'                    => 'myapi_billing_prefill',
+    '#parents'                 => ['myapi_billing_prefill'],
+    '#limit_validation_errors' => [['field_vivienda']],
+    '#submit'                  => [],
+    '#ajax'                    => [
+      'callback' => 'myapi_payment_billing_prefill_ajax',
+      'progress' => ['type' => 'throbber', 'message' => NULL],
+    ],
+  ];
+  $form['myapi_billing']['prefill_message'] = [
+    '#markup' => '<div id="myapi-billing-prefill-message"></div>',
+  ];
+
+  // The callback lives in this include, and system/ajax retrieves the form
+  // from the cache without running this alter again.
+  form_load_include($form_state, 'inc', 'myapi', 'includes/myapi.payment_billing');
+}
+
+/**
+ * The #ajax callback of the prefill button.
+ *
+ * Reads the unit picked in field_vivienda and fills the six inputs with the
+ * snapshot of that unit's latest receipt. Without a unit, or without a
+ * receipt the current user may see, the block is left as it is and a message
+ * says why. Nothing is saved.
+ *
+ * @param array $form
+ *   The node form.
+ * @param array $form_state
+ *   The form state, whose values hold only field_vivienda.
+ *
+ * @return array
+ *   An 'ajax' render array of commands.
+ */
+function myapi_payment_billing_prefill_ajax($form, $form_state) {
+  global $user;
+
+  $unit_nid = myapi_payment_billing_prefill_unit($form_state);
+  $snapshot = $unit_nid ? myapi_payment_billing_last_snapshot($unit_nid, $user) : NULL;
+
+  return [
+    '#type'     => 'ajax',
+    '#commands' => myapi_payment_billing_prefill_commands($unit_nid, $snapshot),
+  ];
+}
+
+/**
+ * The unit picked in the form, from the values the prefill button validated.
+ *
+ * @param array $form_state
+ *   The form state.
+ *
+ * @return int
+ *   The unit nid, or 0 when none is picked.
+ */
+function myapi_payment_billing_prefill_unit(array $form_state) {
+  $field = $form_state['values']['field_vivienda'] ?? NULL;
+  if (!is_array($field)) {
+    return 0;
+  }
+  foreach ($field as $items) {
+    if (is_array($items) && isset($items[0]['target_id']) && is_numeric($items[0]['target_id'])) {
+      return (int) $items[0]['target_id'];
+    }
+  }
+  return 0;
+}
+
+/**
+ * The commands that fill the block, or explain why it was not filled.
+ *
+ * @param int $unit_nid
+ *   The picked unit, or 0.
+ * @param array|null $snapshot
+ *   The six values to copy, or NULL.
+ *
+ * @return array
+ *   Ajax commands.
+ */
+function myapi_payment_billing_prefill_commands($unit_nid, $snapshot) {
+  $message_selector = '#myapi-billing-prefill-message';
+
+  if (!$unit_nid) {
+    return [ajax_command_html($message_selector, '<div class="messages warning">Elija primero la vivienda del pago.</div>')];
+  }
+  if ($snapshot === NULL) {
+    return [ajax_command_html($message_selector, '<div class="messages warning">Esta vivienda no tiene comprobantes anteriores.</div>')];
+  }
+
+  $commands = [];
+  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
+    $commands[] = ajax_command_invoke('input[name="myapi_billing[' . $key . ']"]', 'val', [$snapshot[$key]]);
+  }
+  $commands[] = ajax_command_html($message_selector, '<div class="messages status">Datos copiados del último comprobante de la vivienda. Revíselos antes de guardar.</div>');
+  return $commands;
+}
+
+/**
+ * The billing values of a unit's latest receipt, for the prefill.
+ *
+ * The receipt with the highest 'created' (then id) among the unit's payments,
+ * in any status but 'voided'. A building admin only gets data of units of
+ * their condominiums (SPEC 49); for any other unit the answer is the same as
+ * "no receipts".
+ *
+ * Two queries instead of a join: the payments of the unit, then their latest
+ * receipt.
+ *
+ * @param int $unit_nid
+ *   The unit (vivienda) node id.
+ * @param object $account
+ *   The user asking.
+ *
+ * @return array|null
+ *   The six keys as strings, or NULL.
+ */
+function myapi_payment_billing_last_snapshot($unit_nid, $account) {
+  $unit_nid = (int) $unit_nid;
+  if ($unit_nid <= 0) {
+    return NULL;
+  }
+
+  module_load_include('inc', 'myapi', 'includes/myapi.building_admin');
+  if (myapi_building_admin_is($account)) {
+    module_load_include('inc', 'myapi', 'includes/myapi.unit_access');
+    $allowed = array_map('intval', myapi_building_admin_condominium_ids($account));
+    $unit_condominiums = array_map('intval', myapi_units_condominium_nids([$unit_nid]));
+    if (!array_intersect($unit_condominiums, $allowed)) {
+      return NULL;
+    }
+  }
+
+  $payment_nids = db_select('field_data_field_vivienda', 'v')
+    ->fields('v', ['entity_id'])
+    ->condition('v.entity_type', 'node')
+    ->condition('v.bundle', 'pagos')
+    ->condition('v.deleted', 0)
+    ->condition('v.field_vivienda_target_id', $unit_nid)
+    ->execute()
+    ->fetchCol();
+  if (!$payment_nids) {
+    return NULL;
+  }
+
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+  $json = db_select('myapi_payment_receipts', 'r')
+    ->fields('r', ['billing_snapshot'])
+    ->condition('r.payment_nid', array_map('intval', $payment_nids), 'IN')
+    ->condition('r.status', MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED, '<>')
+    ->orderBy('r.created', 'DESC')
+    ->orderBy('r.id', 'DESC')
+    ->range(0, 1)
+    ->execute()
+    ->fetchField();
+  if ($json === FALSE || $json === NULL) {
+    return NULL;
+  }
+
+  return myapi_payment_billing_decode_snapshot($json);
+}
+
+/**
+ * The six billing values of a stored receipt snapshot.
+ *
+ * @param string $json
+ *   The billing_snapshot column.
+ *
+ * @return array
+ *   The six keys as strings; a missing or non-scalar key is ''.
+ */
+function myapi_payment_billing_decode_snapshot($json) {
+  $snapshot = json_decode((string) $json, TRUE);
+  $values = [];
+  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
+    $value = is_array($snapshot) ? ($snapshot[$key] ?? '') : '';
+    $values[$key] = is_scalar($value) ? (string) $value : '';
+  }
+  return $values;
 }
 
 /**
@@ -203,13 +393,7 @@ function myapi_payment_billing_receipt_snapshot($payment_nid) {
     return NULL;
   }
 
-  $snapshot = json_decode((string) $receipt->billing_snapshot, TRUE);
-  $values = [];
-  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
-    $value = is_array($snapshot) ? ($snapshot[$key] ?? '') : '';
-    $values[$key] = is_scalar($value) ? (string) $value : '';
-  }
-  return $values;
+  return myapi_payment_billing_decode_snapshot($receipt->billing_snapshot);
 }
 
 /**
