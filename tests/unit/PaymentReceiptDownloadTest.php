@@ -39,6 +39,8 @@ class PaymentReceiptDownloadTest extends TestCase {
     $GLOBALS['myapi_test_file_transfers'] = [];
     $GLOBALS['myapi_test_users'] = [];
     $GLOBALS['myapi_test_watchdog'] = [];
+    $GLOBALS['myapi_test_flood_calls'] = [];
+    unset($GLOBALS['myapi_test_flood_counting'], $GLOBALS['myapi_test_flood_allowed']);
     $_GET = [];
     $_SERVER['REQUEST_METHOD'] = 'GET';
     unset($_SERVER['HTTP_AUTHORIZATION']);
@@ -49,6 +51,8 @@ class PaymentReceiptDownloadTest extends TestCase {
     myapi_test_node_seed();
     myapi_test_file_seed();
     $GLOBALS['myapi_test_users'] = [];
+    $GLOBALS['myapi_test_flood_calls'] = [];
+    unset($GLOBALS['myapi_test_flood_counting']);
     $_SERVER['REQUEST_METHOD'] = 'GET';
     unset($_SERVER['HTTP_AUTHORIZATION']);
   }
@@ -576,11 +580,29 @@ class PaymentReceiptDownloadTest extends TestCase {
     $this->assertIsArray($this->hook($this->account(20, [3 => 'administrator'])), 'voided');
   }
 
+  public function testARowWhoseFileNoLongerLoadsIsDenied() {
+    $this->seedBackoffice();
+    myapi_test_file_seed();
+
+    $this->assertSame(-1, $this->hook($this->account(1)));
+  }
+
   /**
-   * The chain in myapi_file_download(): a receipt URI reaches the fourth
-   * owner only after the first three said "not mine".
+   * 'backend' wins over the scoped role held at the same time: the account
+   * sees the receipts of every condominium, not only its assigned ones.
    */
-  public function testTheModuleHookAsksTheReceiptsOwnerLast() {
+  public function testBackendPlusBuildingAdminIsNotScoped() {
+    $this->seedBackoffice();
+    $account = $this->account(33, [4 => 'backend', 5 => 'administrador edificio'], [999]);
+
+    $this->assertIsArray($this->hook($account));
+  }
+
+  /**
+   * myapi_file_download() as a whole decides a receipt file: headers for the
+   * back office, -1 for the payer.
+   */
+  public function testTheModuleHookDecidesAReceiptFile() {
     $this->seedBackoffice();
     $previous = isset($GLOBALS['user']) ? $GLOBALS['user'] : NULL;
 
@@ -595,6 +617,93 @@ class PaymentReceiptDownloadTest extends TestCase {
     finally {
       $GLOBALS['user'] = $previous;
     }
+  }
+
+  /**
+   * THE ORDER OF THE CHAIN. fid 77 is, impossibly but usefully, also an image
+   * of claim 140, of condominium 30. A building admin of condominium 101 is
+   * denied the claim file (-1) and WOULD be granted the receipt. The -1 of
+   * the first owner must stand, and the receipts owner must not even be
+   * asked: no query reaches {myapi_payment_receipts}.
+   */
+  public function testADenialOfAnEarlierOwnerNeverReachesTheReceiptsOwner() {
+    $this->seedBackoffice();
+    $GLOBALS['myapi_test_db']['field_data_field_images'] = [[
+      'entity_id' => 140, 'entity_type' => 'node', 'deleted' => 0, 'field_images_fid' => 77,
+      'nid' => 140, 'type' => 'reclamo', 'claim_nid' => NULL,
+    ]];
+    myapi_test_node_seed([140 => [
+      'nid' => 140, 'type' => 'reclamo',
+      'field_condominium' => [LANGUAGE_NONE => [['target_id' => 30]]],
+    ]]);
+    $building_admin = $this->account(34, [5 => 'administrador edificio'], [101]);
+    $this->assertIsArray($this->hook($building_admin), 'precondition: the receipts owner alone would grant it');
+
+    $this->seedBackoffice();
+    $GLOBALS['myapi_test_db']['field_data_field_images'] = [[
+      'entity_id' => 140, 'entity_type' => 'node', 'deleted' => 0, 'field_images_fid' => 77,
+      'nid' => 140, 'type' => 'reclamo', 'claim_nid' => NULL,
+    ]];
+    $previous = isset($GLOBALS['user']) ? $GLOBALS['user'] : NULL;
+
+    try {
+      $GLOBALS['user'] = $building_admin;
+      $this->assertSame(-1, myapi_file_download(self::RECEIPT_URI));
+    }
+    finally {
+      $GLOBALS['user'] = $previous;
+    }
+    $this->assertSame([], myapi_test_db_queries('myapi_payment_receipts'), 'the receipts owner was not asked');
+  }
+
+  /* -------------------------------------------------------------------------
+   * Gaps of the download, and the watchdog throttle.
+   * ---------------------------------------------------------------------- */
+
+  public function testASupersededCurrentRowIs404OnTheDownload() {
+    $this->seedDownload([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_SUPERSEDED])]);
+    $this->seedPdf();
+
+    $this->assertError($this->download(), 404, 'receipt_not_found');
+    $this->assertSame([], myapi_test_file_transfers());
+  }
+
+  public function testAReceiptWithoutPayerIs404OnTheDownload() {
+    $this->seedDownload([$this->receiptRow(['payer_uid' => NULL])]);
+    $this->seedPdf();
+
+    $this->assertError($this->download(), 404, 'receipt_not_found');
+    $this->assertSame([], myapi_test_file_transfers());
+  }
+
+  /**
+   * Retrying a broken receipt answers 409 every time but logs it once per
+   * receipt per window; another broken receipt still gets its own entry.
+   */
+  public function testAnUnreadablePdfIsLoggedOncePerReceiptPerWindow() {
+    $GLOBALS['myapi_test_flood_counting'] = TRUE;
+    $this->seedDownload([
+      $this->receiptRow(['id' => 1, 'pdf_fid' => NULL]),
+      $this->receiptRow(['id' => 2, 'payment_nid' => 5124, 'pdf_fid' => NULL]),
+    ], [
+      self::PAYMENT => $this->paymentNode(),
+      5124          => $this->paymentNode(['nid' => 5124]),
+    ]);
+
+    $this->assertError($this->download(), 409, 'receipt_not_ready', 'first');
+    $this->assertError($this->download(), 409, 'receipt_not_ready', 'retry');
+    $this->assertError($this->download(), 409, 'receipt_not_ready', 'retry again');
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog'], 'one entry for receipt 1');
+
+    $this->assertError($this->download(5124), 409, 'receipt_not_ready', 'another receipt');
+    $this->assertCount(2, $GLOBALS['myapi_test_watchdog'], 'receipt 2 gets its own entry');
+
+    $registered = array_values(array_filter($GLOBALS['myapi_test_flood_calls'], function ($call) {
+      return $call['call'] === 'register';
+    }));
+    $this->assertSame(['myapi_receipt_unreadable'], array_values(array_unique(array_column($registered, 'event'))));
+    $this->assertSame(['1', '2'], array_column($registered, 'identifier'));
+    $this->assertSame([3600, 3600], array_column($registered, 'window'));
   }
 
 }
