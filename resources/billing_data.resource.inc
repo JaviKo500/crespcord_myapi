@@ -141,9 +141,11 @@ function myapi_billing_data_create($uid, $unit_nid, $body) {
 /**
  * Handles PUT /api/v1/units/%/billing-data/%.
  *
- * A partial update in place: only the keys sent change, plus 'changed'. The
- * status is not touched, so editing an inactive record leaves it inactive
- * (SPEC 142, decision 7).
+ * A partial update in place: only the keys sent change, plus 'changed'.
+ * Without 'active' the status is not touched, so editing an inactive record
+ * leaves it inactive (SPEC 142, decision 7). With "active": true the record
+ * becomes the only active one, in the same transaction that deactivates the
+ * others (decision 5).
  *
  * @param int $uid
  *   The authenticated user.
@@ -162,17 +164,30 @@ function myapi_billing_data_update($uid, $unit_nid, $id, $body) {
     myapi_error($result['error_code'], 422, ['@field' => $result['field']]);
   }
 
-  $transaction = db_transaction();
-  try {
-    db_update('myapi_receipt_billing_data')
-      ->fields($result['values'] + ['changed' => REQUEST_TIME])
-      ->condition('id', (int) $record->id)
-      ->execute();
+  // 'changed' moves only when a column was edited: selecting a record is not
+  // editing it. Activating the record that is already active changes nothing.
+  $fields = $result['values'] ? $result['values'] + ['changed' => REQUEST_TIME] : [];
+  $activate = $result['activate'] && $record->status !== MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE;
+  if ($activate) {
+    $fields['status'] = MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE;
   }
-  catch (Exception $e) {
-    myapi_billing_data_write_failed($transaction, $e);
+
+  if ($fields) {
+    $transaction = db_transaction();
+    try {
+      if ($activate) {
+        myapi_billing_data_deactivate_all($uid, $unit_nid);
+      }
+      db_update('myapi_receipt_billing_data')
+        ->fields($fields)
+        ->condition('id', (int) $record->id)
+        ->execute();
+    }
+    catch (Exception $e) {
+      myapi_billing_data_write_failed($transaction, $e);
+    }
+    unset($transaction);
   }
-  unset($transaction);
 
   myapi_billing_data_respond_list($uid, $unit_nid, 200, 'billing_data_updated');
 }
@@ -262,7 +277,7 @@ function myapi_billing_data_write_failed($transaction, Exception $e) {
  *
  * On POST ($partial FALSE) every key is required. On PUT ($partial TRUE) every
  * key is optional, but at least one must arrive: a body with none is
- * invalid_field 'body'.
+ * invalid_field 'body'. PUT also takes 'active', which must be exactly TRUE.
  *
  * @param mixed $body
  *   The decoded JSON body.
@@ -270,8 +285,8 @@ function myapi_billing_data_write_failed($transaction, Exception $e) {
  *   TRUE for PUT.
  *
  * @return array
- *   ['ok' => TRUE, 'values' => [column => trimmed value]] or
- *   ['ok' => FALSE, 'error_code' => string, 'field' => string].
+ *   ['ok' => TRUE, 'values' => [column => trimmed value], 'activate' => bool]
+ *   or ['ok' => FALSE, 'error_code' => string, 'field' => string].
  */
 function myapi_billing_data_validate($body, $partial = FALSE) {
   if (!is_array($body) || ($partial && $body === [])) {
@@ -281,7 +296,7 @@ function myapi_billing_data_validate($body, $partial = FALSE) {
   $validators = myapi_billing_data_validators();
 
   foreach (array_keys($body) as $key) {
-    if (!isset($validators[$key])) {
+    if (!isset($validators[$key]) && !($partial && $key === 'active')) {
       return ['ok' => FALSE, 'error_code' => 'invalid_field', 'field' => (string) $key];
     }
   }
@@ -301,7 +316,18 @@ function myapi_billing_data_validate($body, $partial = FALSE) {
     $values[$key] = $result['value'];
   }
 
-  return ['ok' => TRUE, 'values' => $values];
+  // Last in the rules table. Only the boolean true: false would leave the user
+  // with records and none selected (SPEC 142, decision 6), and "true" or 1 are
+  // not a boolean.
+  $activate = FALSE;
+  if ($partial && array_key_exists('active', $body)) {
+    if ($body['active'] !== TRUE) {
+      return ['ok' => FALSE, 'error_code' => 'invalid_field', 'field' => 'active'];
+    }
+    $activate = TRUE;
+  }
+
+  return ['ok' => TRUE, 'values' => $values, 'activate' => $activate];
 }
 
 /**

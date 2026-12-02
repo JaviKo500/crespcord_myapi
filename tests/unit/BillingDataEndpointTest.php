@@ -962,6 +962,162 @@ class BillingDataEndpointTest extends TestCase {
     $this->assertNotEmpty($GLOBALS['myapi_test_watchdog']);
   }
 
+  /* -------------------------------------------------------------------------
+   * PUT: activation.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * "active": true on an inactive record makes it the only active one, and
+   * selecting it is not an edit: its 'changed' stays.
+   */
+  public function testPutActiveTrueOnAnInactiveRecordMakesItTheOnlyActive() {
+    $inactive = $this->billingRow(1);
+    $this->seed([
+      $inactive,
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(3),
+    ]);
+
+    $result = $this->put(1, ['active' => TRUE]);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame(myapi_t('billing_data_updated'), $result['json']['message']);
+    $this->assertSame([3, 2, 1], $this->ids($result));
+    $this->assertSame([FALSE, FALSE, TRUE], array_column($result['json']['data']['items'], 'active'));
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+      3 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+    ], $this->statuses());
+    $this->assertSame($inactive['changed'], $this->row(1)['changed']);
+  }
+
+  /**
+   * "active": true on the record that is already active changes nothing and
+   * writes nothing.
+   */
+  public function testPutActiveTrueOnTheActiveRecordWritesNothing() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    $result = $this->put(2, ['active' => TRUE]);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame([2, 1], $this->ids($result));
+    $this->assertSame([TRUE, FALSE], array_column($result['json']['data']['items'], 'active'));
+    $this->assertSame([], myapi_test_db_writes('myapi_receipt_billing_data'));
+  }
+
+  /**
+   * Any 'active' other than the boolean true: 422 invalid_field 'active',
+   * nothing saved.
+   */
+  public function testPutActiveOtherThanTrueIs422() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    foreach ([FALSE, 'true', 1, NULL, [TRUE]] as $value) {
+      $this->assert422($this->put(1, ['active' => $value]), 'invalid_field', 'active', var_export($value, TRUE));
+      $this->assert422($this->put(2, ['active' => $value]), 'invalid_field', 'active', 'on the active one: ' . var_export($value, TRUE));
+    }
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+    ], $this->statuses());
+  }
+
+  /**
+   * 'active' together with other keys: the keys and 'changed' are saved and
+   * the record becomes the only active one, in one transaction.
+   */
+  public function testPutActiveTogetherWithOtherKeysSavesBoth() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    $result = $this->put(1, ['address' => 'Calle Larga 7-89', 'active' => TRUE]);
+
+    $this->assertSame(200, $result['status']);
+    $row = $this->row(1);
+    $this->assertSame('Calle Larga 7-89', $row['address']);
+    $this->assertSame(REQUEST_TIME, $row['changed']);
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+    ], $this->statuses());
+  }
+
+  /**
+   * 'active' next to an invalid key: the key's error, and nothing saved —
+   * not even the activation.
+   */
+  public function testPutActiveWithAnInvalidKeySavesNothing() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    $this->assert422($this->put(1, ['active' => TRUE, 'phone' => 'abc']), 'field_too_short', 'phone');
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+    ], $this->statuses());
+  }
+
+  /**
+   * Activation touches only the user's records of this unit, and also heals
+   * two active rows left by a race.
+   */
+  public function testPutActivationTouchesOnlyTheUsersRecordsOfThisUnit() {
+    $this->seed([
+      $this->billingRow(1, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(3),
+      $this->billingRow(4, ['uid' => (string) self::OTHER_UID, 'status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(5, ['unit_nid' => (string) self::OTHER_UNIT, 'status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    $this->put(3, ['active' => TRUE]);
+
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+      3 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+    ], $this->statuses());
+    $this->assertSame([4 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE], $this->statuses(self::OTHER_UID));
+    $this->assertSame([5 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE], $this->statuses(self::UID, self::OTHER_UNIT));
+  }
+
+  /**
+   * A failed activation rolls back, is logged, and answers 500 server_error.
+   */
+  public function testAFailedActivationIs500() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+    $GLOBALS['myapi_test_transaction_rollbacks'] = 0;
+    $GLOBALS['myapi_test_watchdog'] = [];
+    myapi_test_db_fail_writes('myapi_receipt_billing_data');
+
+    try {
+      $result = $this->put(1, ['active' => TRUE]);
+    }
+    finally {
+      myapi_test_db_fail_writes([]);
+    }
+
+    $this->assertSame(500, $result['status']);
+    $this->assertSame('server_error', $result['json']['error_code']);
+    $this->assertSame(1, $GLOBALS['myapi_test_transaction_rollbacks']);
+    $this->assertNotEmpty($GLOBALS['myapi_test_watchdog']);
+  }
+
   /**
    * The messages in English.
    */
