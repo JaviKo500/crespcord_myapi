@@ -136,6 +136,13 @@ function ajax_command_invoke(...$arguments) {}
  *
  * @return mixed
  */
+function element_info_property(...$arguments) {}
+
+/**
+ * @param mixed ...$arguments
+ *
+ * @return mixed
+ */
 function base_path(...$arguments) {}
 
 /**

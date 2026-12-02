@@ -195,6 +195,16 @@ its own.
 - An `administrador edificio` only gets data of units of their condominiums
   (SPEC 49). For any other unit the answer is the same as "no receipts".
 - Not shown when the block is disabled.
+- **Only AJAX can press it.** The `hide_submit` module appends a hidden input
+  with the name and value of every submit button clicked. A slow click on the
+  prefill (the AJAX answer re-enables the button before the mouse is
+  released) leaves `myapi_billing_prefill` in the form, and the next
+  "Guardar" posted it next to `op`: Drupal took the prefill as the
+  triggering element, saved nothing and showed an empty form.
+  `myapi_payment_billing_process_block()`, a `#process` of the fieldset added
+  after the fieldset's defaults, drops that value from every request whose
+  `_triggering_element_name` is not the prefill button, so "Guardar" always
+  saves.
 
 ---
 
@@ -245,7 +255,8 @@ its own.
     receipt, deleting the payment, read, write and delete failures;
   - a corrupt receipt snapshot shows an empty, still disabled block;
   - prefill: latest non-voided receipt, none, building admin inside and
-    outside their condominium, the ajax commands;
+    outside their condominium, the ajax commands, and the `#process` guard
+    that drops the prefill value from a regular POST;
   - the glue in `myapi.module`.
 - `tests/unit/PaymentReceiptIssueTest.php`:
   - the snapshot priority;

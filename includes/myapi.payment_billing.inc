@@ -98,9 +98,47 @@ function myapi_payment_billing_form_alter(array &$form, array &$form_state) {
     '#markup' => '<div id="myapi-billing-prefill-message"></div>',
   ];
 
+  // Setting #process replaces the fieldset's defaults, so they are kept and
+  // the guard runs after them, before the button's own input is read.
+  $form['myapi_billing']['#process'] = array_merge(
+    (array) element_info_property('fieldset', '#process', []),
+    ['myapi_payment_billing_process_block']
+  );
+
   // The callback lives in this include, and system/ajax retrieves the form
   // from the cache without running this alter again.
   form_load_include($form_state, 'inc', 'myapi', 'includes/myapi.payment_billing');
+}
+
+/**
+ * #process of the billing block: only an AJAX request may press the prefill.
+ *
+ * The hide_submit module binds a click handler to every submit button that
+ * appends a hidden input with the button's name and value. A slow click on the
+ * prefill button (the AJAX answer arrives and re-enables it before the mouse
+ * is released) leaves `myapi_billing_prefill` in the form, and the next
+ * "Guardar" posts it next to `op`. Drupal then takes the prefill button as
+ * the triggering element: no submit handler runs, and the operator is
+ * redirected to an empty form with nothing saved.
+ *
+ * Runs before the button's input is read (children are built after their
+ * parent's #process), and drops the button's value from any request that was
+ * not triggered by that button through Drupal's AJAX (`_triggering_element_name`).
+ *
+ * @param array $element
+ *   The billing fieldset.
+ * @param array $form_state
+ *   The form state.
+ *
+ * @return array
+ *   The element, unchanged.
+ */
+function myapi_payment_billing_process_block(array $element, array &$form_state) {
+  $triggered_by = $form_state['input']['_triggering_element_name'] ?? NULL;
+  if ($triggered_by !== 'myapi_billing_prefill') {
+    unset($form_state['input']['myapi_billing_prefill']);
+  }
+  return $element;
 }
 
 /**

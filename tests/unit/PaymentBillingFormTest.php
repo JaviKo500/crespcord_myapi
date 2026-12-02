@@ -520,6 +520,48 @@ class PaymentBillingFormTest extends TestCase {
     $this->assertArrayHasKey('myapi:includes/myapi.payment_billing.inc', $form_state['build_info']['files']);
   }
 
+  public function testTheBlockKeepsTheFieldsetProcessAndAddsTheGuardLast() {
+    $form_state = [];
+    $form = ['#node' => (object) ['type' => 'pagos']];
+    myapi_payment_billing_form_alter($form, $form_state);
+
+    $this->assertSame(
+      ['form_process_fieldset', 'ajax_process_form', 'myapi_payment_billing_process_block'],
+      $form['myapi_billing']['#process']
+    );
+  }
+
+  /**
+   * The hide_submit case: a regular "Guardar" POST that also carries the
+   * prefill button's value must not be taken as a prefill.
+   */
+  public function testARegularPostDropsThePrefillValue() {
+    $value = 'Usar los datos del último comprobante de esta vivienda';
+    foreach ([
+      'Guardar with the leftover hidden input' => ['op' => 'Guardar', 'myapi_billing_prefill' => $value],
+      'prefill alone, not through AJAX'       => ['myapi_billing_prefill' => $value],
+      'another AJAX button (file upload)'     => ['_triggering_element_name' => 'field_archivo_und_0_upload_button', 'myapi_billing_prefill' => $value],
+    ] as $case => $input) {
+      $form_state = ['input' => $input];
+      $element = ['#type' => 'fieldset'];
+
+      $this->assertSame($element, myapi_payment_billing_process_block($element, $form_state), $case);
+      $this->assertArrayNotHasKey('myapi_billing_prefill', $form_state['input'], $case);
+      if (isset($input['op'])) {
+        $this->assertSame('Guardar', $form_state['input']['op'], "$case: Guardar is left alone");
+      }
+    }
+  }
+
+  public function testTheAjaxPrefillKeepsItsValue() {
+    $value = 'Usar los datos del último comprobante de esta vivienda';
+    $form_state = ['input' => ['_triggering_element_name' => 'myapi_billing_prefill', 'myapi_billing_prefill' => $value]];
+
+    myapi_payment_billing_process_block(['#type' => 'fieldset'], $form_state);
+
+    $this->assertSame($value, $form_state['input']['myapi_billing_prefill']);
+  }
+
   public function testTheDisabledBlockHasNoPrefillButton() {
     myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow(3, 500, 1, 'generated', self::VALUES)]]);
 

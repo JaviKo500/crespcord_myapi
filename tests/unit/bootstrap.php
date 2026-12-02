@@ -3245,6 +3245,19 @@ if (!function_exists('form_load_include')) {
  * (SPEC 144). Pure functions in Drupal too: the prefill button's commands are
  * asserted as data, never sent to a browser.
  */
+/**
+ * element_info_property() with core's defaults for the one property this
+ * module reads (SPEC 144): the #process callbacks of a fieldset.
+ */
+if (!function_exists('element_info_property')) {
+  function element_info_property($type, $property_name, $default = NULL) {
+    $info = [
+      'fieldset' => ['#process' => ['form_process_fieldset', 'ajax_process_form']],
+    ];
+    return $info[$type][$property_name] ?? $default;
+  }
+}
+
 if (!function_exists('ajax_command_invoke')) {
   function ajax_command_invoke($selector, $method, array $arguments = []) {
     return [
