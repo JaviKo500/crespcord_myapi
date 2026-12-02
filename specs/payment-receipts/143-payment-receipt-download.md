@@ -28,6 +28,7 @@
 - **`includes/myapi.payment_write.inc`** (modificar): `myapi_payment_build_created_item()` gana la clave `receipt`.
   - En `GET /api/v1/payments/%` lleva el objeto `receipt` o `null`.
   - En `POST /api/v1/payments` y `PUT /api/v1/payments/%/cancel` es siempre `null`.
+  - `POST /api/v1/bot/payments` comparte ese constructor y su respuesta también lleva `receipt: null` (`docs/bot.md`). El adaptador de n8n (`workflows/04-drupal.json`, nodo "Drupal · Respuesta") lee las claves de `data.payment` por nombre e ignora la nueva.
 - **`resources/payment.resource.inc`** (modificar): `myapi_payment_detail()` resuelve el `receipt` del usuario autenticado y lo pasa al constructor.
 - **`myapi.module`** (modificar):
   - Ruta `api/v1/payments/%/receipt`.
