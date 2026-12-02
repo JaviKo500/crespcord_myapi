@@ -121,3 +121,127 @@ function myapi_payment_receipt_build_item($payment_nid, $uid) {
       : NULL,
   ];
 }
+
+/**
+ * The directory every receipt PDF lives under (SPEC 140).
+ *
+ * The file download hook recognises the receipts by this prefix, before any
+ * query, because it fires for every private file of the site.
+ */
+define('MYAPI_PAYMENT_RECEIPT_URI_PREFIX', 'private://payment_receipts/');
+
+/**
+ * Whether a back-office account may read the PDF of a receipt (SPEC 143).
+ *
+ * The roles are the ones that read claim files (SPEC 49 and 65), taken from
+ * the same list, myapi_claims_admin_roles():
+ *
+ *  - uid 1, 'administrator' and 'backend': every receipt.
+ *  - 'administrador edificio': the receipts whose condominium_nid is one of
+ *    their assigned condominiums. The condominium comes from the row, which
+ *    froze it at emission, not from the payment node.
+ *  - Anybody else, the payer and the anonymous user included: no. The payer's
+ *    way to the PDF is GET /api/v1/payments/%/receipt, with a token.
+ *
+ * Any version and any status qualify: the back office needs to see what was
+ * issued, superseded and voided versions included. Whether the row has a PDF
+ * at all is the caller's question.
+ *
+ * @param object $receipt
+ *   A {myapi_payment_receipts} row.
+ * @param object $account
+ *   The account to decide for.
+ *
+ * @return bool
+ */
+function myapi_payment_receipt_backoffice_access($receipt, $account) {
+  if (!is_object($receipt) || !is_object($account)) {
+    return FALSE;
+  }
+
+  if ((int) $account->uid === 1) {
+    return TRUE;
+  }
+
+  // $account->roles is rid => name in Drupal 7; names are compared, never rids.
+  $roles = (!empty($account->roles) && is_array($account->roles))
+    ? array_values($account->roles)
+    : [];
+
+  $admin_roles = myapi_claims_admin_roles();
+
+  if (!array_intersect($roles, $admin_roles)) {
+    return FALSE;
+  }
+
+  // 'administrator' and 'backend': the admin roles minus the scoped one.
+  if (array_intersect($roles, array_diff($admin_roles, [MYAPI_BUILDING_ADMIN_ROLE]))) {
+    return TRUE;
+  }
+
+  // Only 'administrador edificio' is left.
+  $decision = myapi_building_admin_access_decision(
+    (int) $receipt->condominium_nid,
+    myapi_building_admin_condominium_ids($account)
+  );
+
+  return $decision !== 'deny';
+}
+
+/**
+ * The receipts' part of hook_file_download() (SPEC 143).
+ *
+ * The fourth owner myapi_file_download() asks, after claims, provider
+ * galleries and service requests. Returns the three values the hook expects:
+ *
+ *  - NULL: the URI is not under private://payment_receipts/. Not ours, and
+ *    decided without a single query.
+ *  - -1: the URI is under that directory but no receipt row points at its
+ *    file (for everyone, uid 1 included: without a row there is no
+ *    condominium to decide with, and an orphan file is checked on the server,
+ *    not over HTTP), or the account is not an authorised back-office one.
+ *  - Headers: an authorised back-office account, from the same
+ *    myapi_file_download_headers() the other owners use.
+ *
+ * @param mixed $uri
+ *   The URI Drupal passed to the hook.
+ * @param object $account
+ *   The account to decide for; the current user in production.
+ *
+ * @return array|int|null
+ *   Headers, -1 or NULL.
+ */
+function myapi_payment_receipt_file_download_headers($uri, $account) {
+  if (!is_string($uri) || strpos($uri, MYAPI_PAYMENT_RECEIPT_URI_PREFIX) !== 0) {
+    return NULL;
+  }
+
+  module_load_include('inc', 'myapi', 'includes/myapi.claims_files');
+  module_load_include('inc', 'myapi', 'includes/myapi.building_admin');
+
+  $fid = myapi_claims_file_fid_by_uri($uri);
+  if ($fid === NULL) {
+    return -1;
+  }
+
+  $receipt = db_select('myapi_payment_receipts', 'r')
+    ->fields('r')
+    ->condition('r.pdf_fid', $fid)
+    ->orderBy('r.version', 'DESC')
+    ->range(0, 1)
+    ->execute()
+    ->fetchObject();
+
+  if (!$receipt || !myapi_payment_receipt_backoffice_access($receipt, $account)) {
+    return -1;
+  }
+
+  $file = file_load($fid);
+  if (!is_object($file)) {
+    return -1;
+  }
+
+  module_load_include('inc', 'myapi', 'includes/myapi.file_download');
+
+  return myapi_file_download_headers($file);
+}

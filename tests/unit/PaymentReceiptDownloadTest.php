@@ -5,6 +5,10 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_access.inc';
 require_once __DIR__ . '/../../resources/payment_receipt.resource.inc';
+require_once __DIR__ . '/../../includes/myapi.building_admin.inc';
+require_once __DIR__ . '/../../includes/myapi.claims_files.inc';
+require_once __DIR__ . '/../../includes/myapi.file_download.inc';
+require_once __DIR__ . '/../../myapi.module';
 
 /**
  * Unit tests for reading and downloading payment receipts (SPEC 143).
@@ -456,6 +460,141 @@ class PaymentReceiptDownloadTest extends TestCase {
     $this->assertSame('This payment has no receipt available.', myapi_t('receipt_not_found', [], 'en'));
     $this->assertSame('El comprobante del pago aún no está listo. Inténtalo de nuevo en unos minutos.', myapi_t('receipt_not_ready', [], 'es'));
     $this->assertSame('The payment receipt is not ready yet. Try again in a few minutes.', myapi_t('receipt_not_ready', [], 'en'));
+  }
+
+  /* -------------------------------------------------------------------------
+   * system/files/payment_receipts/... — the back office.
+   * ---------------------------------------------------------------------- */
+
+  const RECEIPT_URI = 'private://payment_receipts/101/2026/12/receipt-000008-v1.pdf';
+
+  /**
+   * An account as the hook receives it: rid => name roles, and the building
+   * admin's condominiums on the loaded field when given.
+   */
+  private function account($uid, array $roles = [], ?array $condominiums = NULL) {
+    $account = (object) ['uid' => $uid, 'roles' => $roles];
+
+    if ($condominiums !== NULL) {
+      $account->{MYAPI_BUILDING_ADMIN_CONDO_FIELD}[LANGUAGE_NONE] = array_map(function ($nid) {
+        return ['target_id' => $nid];
+      }, $condominiums);
+    }
+
+    return $account;
+  }
+
+  /**
+   * One receipt of condominium 101 whose PDF is fid 77 at RECEIPT_URI.
+   */
+  private function seedBackoffice(array $receipts = NULL) {
+    myapi_test_db_seed([
+      'file_managed' => [['fid' => '77', 'uri' => self::RECEIPT_URI]],
+      'myapi_payment_receipts' => $receipts !== NULL ? $receipts : [$this->receiptRow()],
+    ]);
+    myapi_test_file_seed([77 => [
+      'fid'      => 77,
+      'uri'      => self::RECEIPT_URI,
+      'filename' => 'receipt-000008-v1.pdf',
+      'filemime' => 'application/pdf',
+      'filesize' => '48213',
+    ]]);
+    myapi_test_static_reset();
+  }
+
+  private function hook($account, $uri = self::RECEIPT_URI) {
+    return myapi_payment_receipt_file_download_headers($uri, $account);
+  }
+
+  public function testAForeignUriIsNotOursAndCostsNoQuery() {
+    $this->seedBackoffice();
+    $GLOBALS['myapi_test_db_queries'] = [];
+
+    foreach (['private://claims/2026-08/fuga.jpg', 'private://comprobantes_pago/x.pdf', 'private://payment_receiptsX/a.pdf', 'public://payment_receipts/a.pdf', NULL] as $uri) {
+      $this->assertNull($this->hook($this->account(1), $uri), (string) $uri);
+    }
+    $this->assertSame([], $GLOBALS['myapi_test_db_queries']);
+  }
+
+  public function testAFileOfTheDirectoryWithoutARowIsDeniedToEveryoneEvenUidOne() {
+    $this->seedBackoffice([]);
+    $this->assertSame(-1, $this->hook($this->account(1)), 'file_managed row, no receipt row');
+
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow()]]);
+    $this->assertSame(-1, $this->hook($this->account(1), 'private://payment_receipts/101/orphan.pdf'), 'no file_managed row');
+  }
+
+  public function testTheSuperuserAdministratorAndBackendGetTheHeaders() {
+    $expected = [
+      'Content-Type'           => 'application/pdf',
+      'Content-Length'         => '48213',
+      'Content-Disposition'    => 'inline; filename="receipt-000008-v1.pdf"',
+      'X-Content-Type-Options' => 'nosniff',
+    ];
+    $accounts = [
+      'uid 1'         => $this->account(1),
+      'administrator' => $this->account(20, [3 => 'administrator']),
+      'backend'       => $this->account(21, [4 => 'backend']),
+    ];
+
+    foreach ($accounts as $label => $account) {
+      $this->seedBackoffice();
+      $this->assertSame($expected, $this->hook($account), $label);
+    }
+  }
+
+  public function testABuildingAdminGetsTheReceiptsOfTheirCondominiumOnly() {
+    $this->seedBackoffice();
+    $own = $this->account(30, [5 => 'administrador edificio'], [101, 102]);
+    $this->assertIsArray($this->hook($own));
+
+    $this->seedBackoffice();
+    $other = $this->account(31, [5 => 'administrador edificio'], [102]);
+    $this->assertSame(-1, $this->hook($other));
+
+    $this->seedBackoffice();
+    $none = $this->account(32, [5 => 'administrador edificio'], []);
+    $this->assertSame(-1, $this->hook($none));
+  }
+
+  public function testThePayerAndTheAnonymousUserAreDenied() {
+    $this->seedBackoffice();
+    $this->assertSame(-1, $this->hook($this->account(self::PAYER, [2 => 'authenticated user'])), 'payer');
+
+    $this->seedBackoffice();
+    $this->assertSame(-1, $this->hook($this->account(0, [1 => 'anonymous user'])), 'anonymous');
+  }
+
+  public function testTheBackOfficeReadsAnyVersionAndStatus() {
+    $this->seedBackoffice([
+      $this->receiptRow(['id' => 1, 'version' => 1, 'pdf_fid' => 77, 'status' => MYAPI_PAYMENT_RECEIPT_STATUS_SUPERSEDED]),
+      $this->receiptRow(['id' => 2, 'version' => 2, 'pdf_fid' => 78]),
+    ]);
+    $this->assertIsArray($this->hook($this->account(20, [3 => 'administrator'])), 'superseded');
+
+    $this->seedBackoffice([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED])]);
+    $this->assertIsArray($this->hook($this->account(20, [3 => 'administrator'])), 'voided');
+  }
+
+  /**
+   * The chain in myapi_file_download(): a receipt URI reaches the fourth
+   * owner only after the first three said "not mine".
+   */
+  public function testTheModuleHookAsksTheReceiptsOwnerLast() {
+    $this->seedBackoffice();
+    $previous = isset($GLOBALS['user']) ? $GLOBALS['user'] : NULL;
+
+    try {
+      $GLOBALS['user'] = $this->account(20, [3 => 'administrator']);
+      $this->assertIsArray(myapi_file_download(self::RECEIPT_URI));
+
+      $this->seedBackoffice();
+      $GLOBALS['user'] = $this->account(self::PAYER, [2 => 'authenticated user']);
+      $this->assertSame(-1, myapi_file_download(self::RECEIPT_URI));
+    }
+    finally {
+      $GLOBALS['user'] = $previous;
+    }
   }
 
 }

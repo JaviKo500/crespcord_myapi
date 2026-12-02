@@ -2290,10 +2290,16 @@ function myapi_query_user_access_alter(QueryAlterableInterface $query) {
  * decided in includes/myapi.service_request_files.inc. Each one is asked only
  * when the previous did not recognise the URI.
  *
+ * SPEC 143 added a FOURTH owner, asked last: the payment receipt PDFs under
+ * private://payment_receipts/, decided in
+ * includes/myapi.payment_receipt_access.inc. It recognises its files by that
+ * prefix before any query, and only the back office reads them this way: the
+ * payer's way is GET /api/v1/payments/%/receipt.
+ *
  * The order is most frequent first, and it is what keeps the hook cheap: it
- * fires for EVERY private file of the site, and an URI none of the three owns —
- * a payment receipt, an image-style derivative — costs one query per owner
- * before falling through to Drupal.
+ * fires for EVERY private file of the site, and an URI none of the owners
+ * recognises — a payment attachment, an image-style derivative — costs one
+ * query for each of the first three before falling through to Drupal.
  *
  * The cut is `$headers !== NULL` and NOT a loose `if (!$headers)`, and that is
  * the whole delicacy of the chain: NULL means "not mine", but -1 means "mine,
@@ -2304,14 +2310,14 @@ function myapi_query_user_access_alter(QueryAlterableInterface $query) {
  * day anyone changes that value.
  *
  * Glue only, like the two hooks above: the three return values Drupal expects
- * — headers, -1, NULL — are decided in the three includes, next to the
+ * — headers, -1, NULL — are decided in the four includes, next to the
  * ownership resolution the endpoints also call.
  *
  * NULL for anything this module does not recognise is deliberate: -1 is a hard
  * deny that cuts other modules off, so answering NULL keeps this module
  * opining about its own files only, and every other private file of the site —
- * payment receipts in private://comprobantes_pago included — behaves exactly as
- * it did before.
+ * the payment attachments in private://comprobantes_pago included — behaves
+ * exactly as it did before.
  *
  * @param string $uri
  *   The URI of the file being requested.
@@ -2345,7 +2351,18 @@ function myapi_file_download($uri) {
 
   module_load_include('inc', 'myapi', 'includes/myapi.service_request_files');
 
-  return myapi_service_request_file_download_headers($uri, $user);
+  $headers = myapi_service_request_file_download_headers($uri, $user);
+
+  // Same cut again: the fourth owner is only asked about a URI the first three
+  // left undecided.
+  if ($headers !== NULL) {
+    return $headers;
+  }
+
+  // SPEC 143. The payment receipt PDFs, for the back office only.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
+
+  return myapi_payment_receipt_file_download_headers($uri, $user);
 }
 
 /**
