@@ -1,0 +1,82 @@
+## GET /api/v1/payments/{id}/receipt
+
+Downloads the PDF of the payment's current receipt (SPEC 143): the internal
+proof of a verified payment that the server issues and emails to the payer
+(SPEC 140). Only the **payer** can download it from the app.
+
+The app learns whether there is something to download from the `receipt` key of
+[`GET /api/v1/payments/{id}`](payment.md#get-apiv1paymentsid): `download_url`
+is this endpoint's absolute URL when `receipt.status` is `"available"`, and
+`null` otherwise.
+
+**Authentication:** required (Bearer access token). The user must be the
+**owner or occupant** of the payment's unit (same rule as the payment detail)
+**and** the payer of the receipt.
+
+**Headers**
+| Header | Value |
+|--------|-------|
+| Authorization | Bearer `<access_token>` |
+
+No request body or query parameters.
+
+**Success response (200)**
+
+The PDF bytes, **without** the JSON envelope:
+
+| Header | Value |
+|--------|-------|
+| `Content-Type` | `application/pdf` |
+| `Content-Length` | File size in bytes |
+| `Content-Disposition` | `inline; filename="receipt-000008-v1.pdf"` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Cache-Control` | `private, no-store` |
+
+The file name is `receipt-{number}-v{version}.pdf`, the same as the email
+attachment. It carries no personal data.
+
+**Download it with the app's authenticated HTTP client** and open the local
+file. Opening `download_url` in a browser or an external viewer does not send
+the `Authorization` header and answers `401`.
+
+**Possible errors**
+
+In the JSON envelope, evaluated in this order:
+
+| Code | `error_code` | When |
+|------|--------------|------|
+| 405  | `method_not_allowed` | Any method other than `GET`. |
+| 401  | `missing_authorization` | `Authorization` header absent or not a `Bearer <token>`. |
+| 401  | `invalid_token` | Access token invalid, revoked, expired, or its user is missing/blocked. |
+| 404  | `payment_not_found` | `id` is not a positive integer, does not exist, is not a `pagos` node, or the payment is in state `"Nuevo"`. All the same error. |
+| 403  | `unit_access_denied` | The user does not own or occupy the payment's unit. |
+| 404  | `receipt_not_found` | The payment has no receipt, the user is not its payer, or the receipt was voided. All the same error. |
+| 409  | `receipt_not_ready` | The receipt exists but its PDF is not ready yet (being produced, or its production failed and is being retried). Try again later. |
+
+Notes:
+
+- **Only the payer downloads.** Another owner or occupant of the same unit sees
+  the payment, with `receipt: null`, and gets `404 receipt_not_found` here: the
+  answer is the same as for a payment without a receipt, so it never reveals
+  that a receipt exists in somebody else's name. This is a deliberate decision
+  (the PDF shows the payer's ID number, phone and address); downloading by the
+  other residents is deferred.
+- **Always the current version.** If a receipt is ever regenerated, this
+  endpoint serves the highest version. Earlier versions are not reachable from
+  the app.
+- **Payments completed before SPEC 140** have no receipt: `receipt: null` and
+  `404 receipt_not_found`.
+- A receipt marked as generated whose file cannot be read also answers
+  `409 receipt_not_ready`, and the server logs it for the operator.
+- If the payer stops being an owner or occupant of the unit, they get `403`
+  here, like in the payment detail. They keep the copy they received by email.
+
+See [i18n.md](i18n.md) for the translated `error` text, and
+[payment-receipt-model.md](payment-receipt-model.md#who-can-read-the-pdf) for
+the back office's access to the same files.
+
+**Example:**
+```bash
+curl -f -o receipt.pdf https://host/api/v1/payments/87/receipt \
+  -H 'Authorization: Bearer <access_token>'
+```

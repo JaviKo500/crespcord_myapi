@@ -10,9 +10,7 @@ Temas que salieron al definir el punto 4 de la hoja de tareas y que no entran, p
 |---|---|---|
 | 141 | Perfil del usuario: `GET` y `PUT /api/v1/users/me`, idioma | Draft (`specs/users/141-user-profile-and-language.md`) |
 | 142 | Datos de facturación por vivienda: `GET`, `POST`, `PUT` y `DELETE` bajo `/api/v1/units/%/billing-data` | Implemented (`specs/payment-receipts/142-unit-billing-data.md`) |
-| 143 | Descarga del comprobante: campo `receipt` en `GET /api/v1/payments/%`, `GET /api/v1/payments/%/receipt` y acceso al archivo privado | Sin escribir |
-
-Las rutas de la 143 son una propuesta; se cierran al definir la spec.
+| 143 | Descarga del comprobante: campo `receipt` en `GET /api/v1/payments/%`, `GET /api/v1/payments/%/receipt` y acceso al archivo privado | Approved, implementada en la rama `spec-143-payment-receipt-download` (`specs/payment-receipts/143-payment-receipt-download.md`) |
 
 ## Perfil del usuario
 
@@ -37,9 +35,14 @@ Las rutas de la 143 son una propuesta; se cierran al definir la spec.
 
 ## Comprobante
 
-- Qué ve la app mientras el comprobante está `pending` o `failed`.
+- Que la app distinga `failed` de `pending`. Desde la SPEC 143 los dos se ven como `pending` y la descarga responde 409.
 - Reenviar el comprobante por correo desde la app.
-- Listado de comprobantes por vivienda.
+- Listado de comprobantes por vivienda y ruta por id de comprobante.
+- Clave `receipt` en el listado `GET /api/v1/units/%/payments` (aplazado en la SPEC 143, decisión 4).
+- Descarga por el propietario u ocupante que no es el pagador (aplazado en la SPEC 143, decisión 1).
+- Descarga de versiones anteriores (`superseded`) desde la app.
+- Pantallas o enlaces del back office hacia el PDF. La SPEC 143 solo abre el acceso por `system/files/…`.
+- Límite de descargas por usuario.
 - URL pública de verificación del código de seguridad del QR (aplazado en la SPEC 138).
 - Anulación (`voided`) al anular el pago y regeneración (versión 2 o posterior) (aplazado en la SPEC 140).
 - Backfill de los pagos que ya estaban "Completado" antes del despliegue de la SPEC 140.

@@ -266,6 +266,40 @@ is an exact multiple of 32, so the code carries about **100 bits** of entropy.
 
 ---
 
+## Who can read the PDF
+
+Added by SPEC 143. The PDF lives in
+`private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v{version}.pdf`
+(SPEC 140), and there are exactly **two ways** to read it:
+
+| Way | Who | Which version | Decided in |
+|-----|-----|---------------|------------|
+| `GET /api/v1/payments/{id}/receipt` with a Bearer token ([doc](payment-receipt-download.md)) | The **payer** (`payer_uid` of the row), while they own or occupy the payment's unit | The current one (highest `version`), when it is `generated` | `resources/payment_receipt.resource.inc` |
+| `system/files/payment_receipts/…` with a back-office session | uid 1, `administrator` and `backend`: every receipt. `administrador edificio`: the receipts whose `condominium_nid` is one of their assigned condominiums | Any version and any status, as long as the row has a `pdf_fid` | `myapi_file_download()` → `includes/myapi.payment_receipt_access.inc` |
+
+Why two:
+
+- **The app authenticates with a token, the back office with a session.** The
+  payer's Drupal session (if any) never opens the file: `system/files/…`
+  answers `403` to every account outside the back-office roles, the payer
+  included.
+- **Only the payer, in the app.** The PDF carries the payer's ID number, phone
+  and address, and SPEC 140 already emails it to the payer only. Another
+  resident of the unit sees `receipt: null` and gets a `404`.
+- **The back office sees everything that was issued**, superseded and voided
+  versions included, because that is what it has to answer questions about.
+  The roles are the ones that read claim files (SPEC 49 and 65), from the same
+  list.
+
+The file hook recognises a receipt by the `private://payment_receipts/` prefix
+**before any query**, and is asked after the claim, provider and service
+request owners. A file under that directory that no row of
+`myapi_payment_receipts` points at is denied to everyone, uid 1 included:
+without a row there is no condominium to decide with, and an orphan file is
+checked on the server, not over HTTP.
+
+---
+
 ## Out of scope
 
 This spec does not include: PDF generation, template, QR or barcode drawing;

@@ -163,8 +163,10 @@ private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v{version}
   same URI. It becomes a permanent `file_managed` row (`status = 1`), and
   `file_usage_add($file, 'myapi', 'node', $payment_nid)` keeps cron from
   deleting it.
-- **Not served by URL** until point 4: no `hook_file_download` grants access,
-  so `system/files/payment_receipts/…` answers 403/404.
+- **Served since SPEC 143** to the payer through
+  `GET /api/v1/payments/{id}/receipt`, and to the back office through
+  `system/files/payment_receipts/…`. See
+  [payment-receipt-model.md](payment-receipt-model.md#who-can-read-the-pdf).
 - Not `private://comprobantes_pago`: that folder holds the images residents
   upload.
 
