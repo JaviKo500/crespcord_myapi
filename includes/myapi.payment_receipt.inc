@@ -64,6 +64,19 @@ define('MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED', 'voided');
 define('MYAPI_PAYMENT_RECEIPT_STATUS_SUPERSEDED', 'superseded');
 
 /**
+ * Directory of the receipt PDFs, under the private stream wrapper.
+ *
+ * Not private://comprobantes_pago: that folder holds the images residents
+ * upload with their payments.
+ *
+ * Declared here, with the model, and not in the emission include (SPEC 143):
+ * the emission writes under it and the file download hook recognises the
+ * receipts by it, and a second literal would let the two drift apart without
+ * anything failing.
+ */
+define('MYAPI_PAYMENT_RECEIPT_DIRECTORY', 'private://payment_receipts');
+
+/**
  * Length of the security code, in characters.
  *
  * 20 Base32 symbols are 100 bits: enough that a collision is not a practical

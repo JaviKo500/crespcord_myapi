@@ -123,14 +123,6 @@ function myapi_payment_receipt_build_item($payment_nid, $uid) {
 }
 
 /**
- * The directory every receipt PDF lives under (SPEC 140).
- *
- * The file download hook recognises the receipts by this prefix, before any
- * query, because it fires for every private file of the site.
- */
-define('MYAPI_PAYMENT_RECEIPT_URI_PREFIX', 'private://payment_receipts/');
-
-/**
  * Whether a back-office account may read the PDF of a receipt (SPEC 143).
  *
  * The roles are the ones that read claim files (SPEC 49 and 65), taken from
@@ -193,7 +185,12 @@ function myapi_payment_receipt_backoffice_access($receipt, $account) {
  *   Headers, -1 or NULL.
  */
 function myapi_payment_receipt_file_download_headers($uri, $account) {
-  if (!is_string($uri) || strpos($uri, MYAPI_PAYMENT_RECEIPT_URI_PREFIX) !== 0) {
+  // MYAPI_PAYMENT_RECEIPT_DIRECTORY is the one the emission writes under. The
+  // model include is small and runs no query; the trailing slash keeps a
+  // sibling such as private://payment_receiptsX/ out.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
+  if (!is_string($uri) || strpos($uri, MYAPI_PAYMENT_RECEIPT_DIRECTORY . '/') !== 0) {
     return NULL;
   }
 

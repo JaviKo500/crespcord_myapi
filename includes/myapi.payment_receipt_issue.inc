@@ -53,14 +53,6 @@ define('MYAPI_PAYMENT_RECEIPT_SECURITY_CODE_ATTEMPTS', 3);
 define('MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS', 3);
 
 /**
- * Directory of the receipt PDFs, under the private stream wrapper.
- *
- * Not private://comprobantes_pago: that folder holds the images residents
- * upload with their payments.
- */
-define('MYAPI_PAYMENT_RECEIPT_DIRECTORY', 'private://payment_receipts');
-
-/**
  * Mail key of the payment receipt, handled by myapi_mail() in myapi.module.
  */
 define('MYAPI_PAYMENT_RECEIPT_MAIL_KEY', 'payment_receipt');
@@ -478,6 +470,9 @@ function myapi_payment_receipt_issue_release_retries() {
  * @return string
  */
 function myapi_payment_receipt_issue_pdf_uri($receipt) {
+  // The directory and the number label.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
   return MYAPI_PAYMENT_RECEIPT_DIRECTORY
     . '/' . (int) $receipt->condominium_nid
     . '/' . format_date((int) $receipt->created, 'custom', 'Y/m')
