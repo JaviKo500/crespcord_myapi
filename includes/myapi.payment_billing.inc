@@ -17,6 +17,202 @@
 const MYAPI_PAYMENT_BILLING_KEYS = ['first_name', 'last_name', 'document_number', 'email', 'address', 'phone'];
 
 /**
+ * Builds the "Datos de facturación" block of the 'pagos' node form.
+ *
+ * A #tree fieldset under 'myapi_billing' with six text fields, not Field API
+ * fields. Three states:
+ *
+ * - new payment: empty and editable;
+ * - existing payment without a receipt: its row's values, or empty; editable;
+ * - existing payment with a receipt, in any status: the snapshot of the
+ *   current receipt, disabled, with a note. An issued receipt does not change
+ *   (SPEC 142).
+ *
+ * The labels and messages are back office strings, in Spanish, and do not go
+ * through myapi_t(), which is the API's catalogue.
+ *
+ * @param array $form
+ *   The node form.
+ * @param array $form_state
+ *   The form state.
+ */
+function myapi_payment_billing_form_alter(array &$form, array &$form_state) {
+  $node = $form['#node'] ?? NULL;
+  $payment_nid = ($node && !empty($node->nid)) ? (int) $node->nid : 0;
+
+  $values = NULL;
+  $locked = FALSE;
+  if ($payment_nid) {
+    $receipt_snapshot = myapi_payment_billing_receipt_snapshot($payment_nid);
+    if ($receipt_snapshot !== NULL) {
+      $values = $receipt_snapshot;
+      $locked = TRUE;
+    }
+    else {
+      $values = myapi_payment_billing_load($payment_nid);
+    }
+  }
+
+  $form['myapi_billing'] = [
+    '#type'        => 'fieldset',
+    '#title'       => 'Datos de facturación',
+    '#tree'        => TRUE,
+    '#weight'      => 50,
+    '#collapsible' => FALSE,
+    '#description' => $locked
+      ? 'Este pago ya tiene comprobante: se muestran los datos con los que se emitió y no se pueden cambiar.'
+      : 'Opcional. Si rellena un campo, los seis son obligatorios. Estos datos se imprimen en el comprobante de este pago y el PDF se envía al correo indicado.',
+  ];
+
+  foreach (myapi_payment_billing_fields() as $key => $field) {
+    $form['myapi_billing'][$key] = [
+      '#type'          => 'textfield',
+      '#title'         => $field['label'],
+      '#maxlength'     => $field['maxlength'],
+      '#default_value' => $values[$key] ?? '',
+      '#disabled'      => $locked,
+    ];
+  }
+}
+
+/**
+ * Validates the billing block: all or nothing, then the SPEC 142 rules.
+ *
+ * Nothing to check when the form had no block, or when the payment already
+ * has a receipt: the block is disabled then and its values are ignored on
+ * save. Each error is set on its own field.
+ *
+ * @param object $node
+ *   The node built from the submitted form.
+ * @param array $form
+ *   The node form.
+ * @param array $form_state
+ *   The form state.
+ */
+function myapi_payment_billing_validate($node, $form, &$form_state) {
+  if (!isset($node->myapi_billing) || !is_array($node->myapi_billing)) {
+    return;
+  }
+  if (!empty($node->nid) && myapi_payment_billing_has_receipt((int) $node->nid)) {
+    return;
+  }
+
+  foreach (myapi_payment_billing_errors($node->myapi_billing) as $key => $message) {
+    form_set_error('myapi_billing][' . $key, $message);
+  }
+}
+
+/**
+ * The errors of a submitted billing block, per field.
+ *
+ * Empty block: no errors. Any value: the six are required and each one is
+ * checked with myapi_billing_validators(), the rules of the billing data
+ * endpoint.
+ *
+ * @param array $submitted
+ *   The 'myapi_billing' values.
+ *
+ * @return array
+ *   Key => message. Empty when the block may be saved.
+ */
+function myapi_payment_billing_errors(array $submitted) {
+  $values = [];
+  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
+    $value = $submitted[$key] ?? '';
+    $values[$key] = is_string($value) ? trim($value) : '';
+  }
+  if (!array_filter($values, 'strlen')) {
+    return [];
+  }
+
+  module_load_include('inc', 'myapi', 'includes/myapi.request');
+  $fields = myapi_payment_billing_fields();
+  $validators = myapi_billing_validators();
+  $errors = [];
+  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
+    $label = $fields[$key]['label'];
+    if ($values[$key] === '') {
+      $errors[$key] = $label . ' es obligatorio si rellena los datos de facturación.';
+      continue;
+    }
+    $result = $validators[$key]($values[$key]);
+    if (!$result['ok']) {
+      $errors[$key] = $result['error_code'] === 'field_too_long'
+        ? $label . ': máximo ' . $fields[$key]['maxlength'] . ' caracteres.'
+        : $fields[$key]['invalid'];
+    }
+  }
+  return $errors;
+}
+
+/**
+ * The six fields of the block: label, maximum length and invalid message.
+ *
+ * @return array
+ *   Key => ['label', 'maxlength', 'invalid'], in MYAPI_PAYMENT_BILLING_KEYS
+ *   order.
+ */
+function myapi_payment_billing_fields() {
+  return [
+    'first_name' => [
+      'label'     => 'Nombres',
+      'maxlength' => 128,
+      'invalid'   => 'Nombres: contiene caracteres no permitidos.',
+    ],
+    'last_name' => [
+      'label'     => 'Apellidos',
+      'maxlength' => 128,
+      'invalid'   => 'Apellidos: contiene caracteres no permitidos.',
+    ],
+    'document_number' => [
+      'label'     => 'Cédula o RUC',
+      'maxlength' => 13,
+      'invalid'   => 'Cédula o RUC: debe tener 10 dígitos (cédula) o 13 (RUC), sin espacios ni guiones.',
+    ],
+    'email' => [
+      'label'     => 'Correo electrónico',
+      'maxlength' => 254,
+      'invalid'   => 'Correo electrónico: no es una dirección válida.',
+    ],
+    'address' => [
+      'label'     => 'Dirección',
+      'maxlength' => 255,
+      'invalid'   => 'Dirección: contiene caracteres no permitidos.',
+    ],
+    'phone' => [
+      'label'     => 'Teléfono',
+      'maxlength' => 20,
+      'invalid'   => 'Teléfono: entre 7 y 20 caracteres, solo dígitos, espacios, + o -.',
+    ],
+  ];
+}
+
+/**
+ * The six billing values of a payment's current receipt.
+ *
+ * @param int $payment_nid
+ *   The payment (pagos) node id.
+ *
+ * @return array|null
+ *   The snapshot keys as strings, or NULL when the payment has no receipt.
+ */
+function myapi_payment_billing_receipt_snapshot($payment_nid) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
+  $receipt = myapi_payment_receipt_current($payment_nid);
+  if (!$receipt) {
+    return NULL;
+  }
+
+  $snapshot = json_decode((string) $receipt->billing_snapshot, TRUE);
+  $values = [];
+  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
+    $value = is_array($snapshot) ? ($snapshot[$key] ?? '') : '';
+    $values[$key] = is_scalar($value) ? (string) $value : '';
+  }
+  return $values;
+}
+
+/**
  * The billing row of a payment.
  *
  * @param int $payment_nid

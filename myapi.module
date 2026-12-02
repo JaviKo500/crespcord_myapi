@@ -2532,12 +2532,16 @@ function myapi_form_provider_node_form_alter(&$form, &$form_state, $form_id) {
  * the actual work — showing the three bot-only fields only while field_canal
  * is 'bot', and removing the status options a stored "Pendiente de verificar"
  * or "Completado" payment must not jump to — is delegated entirely to
- * includes/myapi.payment_workflow.inc.
+ * includes/myapi.payment_workflow.inc. The "Datos de facturación" block
+ * (SPEC 144) is delegated to includes/myapi.payment_billing.inc.
  */
 function myapi_form_pagos_node_form_alter(&$form, &$form_state, $form_id) {
   module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
   myapi_payment_bot_fields_form_alter($form);
   myapi_payment_status_form_alter($form);
+
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_billing');
+  myapi_payment_billing_form_alter($form, $form_state);
 }
 
 /**
@@ -2565,6 +2569,9 @@ function myapi_reservation_form_saved() {
  * - 'boletin' — a building admin may only publish 'Condominio' bulletins of
  *   their assigned condominiums (SPEC 49), in
  *   includes/myapi.building_admin.inc. Every other user passes through.
+ * - 'pagos' — the "Datos de facturación" block (SPEC 144): all six or none,
+ *   and the billing data rules of SPEC 142, in
+ *   includes/myapi.payment_billing.inc. Applies to EVERY user.
  * - 'reservation' — five validations, in this order:
  *   1. HH:MM format of field_start_time / field_end_time (SPEC 52), in
  *      includes/myapi.reservation_admin.inc. Applies to EVERY user.
@@ -2619,6 +2626,11 @@ function myapi_node_validate($node, $form, &$form_state) {
       myapi_building_admin_validate_reservation($node, $form, $form_state);
 
       myapi_reservation_validate_rules($node, $form, $form_state);
+      return;
+
+    case 'pagos':
+      module_load_include('inc', 'myapi', 'includes/myapi.payment_billing');
+      myapi_payment_billing_validate($node, $form, $form_state);
       return;
   }
 }
