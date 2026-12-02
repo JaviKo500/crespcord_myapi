@@ -1113,7 +1113,8 @@ class ServicesInstallTest extends TestCase {
     $this->assertStringContainsString('function myapi_update_7052()', $source);
     $this->assertStringContainsString('function myapi_update_7053()', $source);
     $this->assertStringContainsString('function myapi_update_7054()', $source);
-    $this->assertStringNotContainsString('function myapi_update_7055', $source);
+    $this->assertStringContainsString('function myapi_update_7055()', $source);
+    $this->assertStringNotContainsString('function myapi_update_7056', $source);
     // 7028 is still SPEC 81's, not this spec's.
     $this->assertStringContainsString(
       '_myapi_services_install();',

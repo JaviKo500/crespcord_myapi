@@ -471,7 +471,7 @@ function myapi_billing_data_validate($body, $partial = FALSE) {
     return ['ok' => FALSE, 'error_code' => 'invalid_field', 'field' => 'body'];
   }
 
-  $validators = myapi_billing_data_validators();
+  $validators = myapi_billing_validators();
 
   foreach (array_keys($body) as $key) {
     if (!isset($validators[$key]) && !($partial && $key === 'active')) {
@@ -506,52 +506,6 @@ function myapi_billing_data_validate($body, $partial = FALSE) {
   }
 
   return ['ok' => TRUE, 'values' => $values, 'activate' => $activate];
-}
-
-/**
- * The editable keys, in the order they are validated, and their rule.
- *
- * @return callable[]
- *   Key => validator returning ['ok', 'value'] or ['ok', 'error_code'].
- */
-function myapi_billing_data_validators() {
-  return [
-    'first_name'      => 'myapi_validate_person_name',
-    'last_name'       => 'myapi_validate_person_name',
-    'document_number' => 'myapi_validate_document_number',
-    'email'           => 'myapi_billing_data_validate_email',
-    'address'         => function ($value) {
-      return myapi_validate_plain_text($value, 255);
-    },
-    'phone'           => 'myapi_validate_phone',
-  ];
-}
-
-/**
- * Validates the billing email: 1 to 254 characters and valid_email_address().
- *
- * @param mixed $value
- *   Raw value from the decoded body.
- *
- * @return array
- *   ['ok' => TRUE, 'value' => string] with the trimmed value, or
- *   ['ok' => FALSE, 'error_code' => string].
- */
-function myapi_billing_data_validate_email($value) {
-  if (!is_string($value)) {
-    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
-  }
-  $value = trim($value);
-  if (drupal_strlen($value) < 1) {
-    return ['ok' => FALSE, 'error_code' => 'field_too_short'];
-  }
-  if (drupal_strlen($value) > 254) {
-    return ['ok' => FALSE, 'error_code' => 'field_too_long'];
-  }
-  if (!valid_email_address($value)) {
-    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
-  }
-  return ['ok' => TRUE, 'value' => $value];
 }
 
 /**

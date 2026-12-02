@@ -431,3 +431,50 @@ function myapi_validate_document_number($value) {
   }
   return ['ok' => TRUE, 'value' => $value];
 }
+
+/**
+ * The six billing data keys, in the order they are validated, and their rule.
+ *
+ * Shared by the billing data resource (SPEC 142) and the billing block of the
+ * back office payment form (SPEC 144), so both enforce the same rules.
+ *
+ * @return callable[]
+ *   Key => validator returning ['ok', 'value'] or ['ok', 'error_code'].
+ */
+function myapi_billing_validators() {
+  return [
+    'first_name'      => 'myapi_validate_person_name',
+    'last_name'       => 'myapi_validate_person_name',
+    'document_number' => 'myapi_validate_document_number',
+    'email'           => 'myapi_validate_billing_email',
+    'address'         => function ($value) {
+      return myapi_validate_plain_text($value, 255);
+    },
+    'phone'           => 'myapi_validate_phone',
+  ];
+}
+
+/**
+ * Validates the billing email: 1 to 254 characters and valid_email_address().
+ *
+ * @param mixed $value  Raw value from the decoded body.
+ *
+ * @return array  ['ok' => TRUE, 'value' => string] with the trimmed value, or
+ *                ['ok' => FALSE, 'error_code' => string].
+ */
+function myapi_validate_billing_email($value) {
+  if (!is_string($value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  $value = trim($value);
+  if (drupal_strlen($value) < 1) {
+    return ['ok' => FALSE, 'error_code' => 'field_too_short'];
+  }
+  if (drupal_strlen($value) > 254) {
+    return ['ok' => FALSE, 'error_code' => 'field_too_long'];
+  }
+  if (!valid_email_address($value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  return ['ok' => TRUE, 'value' => $value];
+}

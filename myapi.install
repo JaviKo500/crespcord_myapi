@@ -572,6 +572,75 @@ function myapi_schema() {
     'primary key' => ['condominium_nid'],
   ];
 
+  // SPEC 144. Billing data an operator typed for one payment in the back
+  // office form. The row belongs to the payment, not to a user or a unit, so
+  // it works for residents without an account. It wins over the payer's
+  // 'active' row when the receipt is issued, and is deleted with the payment.
+  $schema['myapi_payment_billing_data'] = [
+    'description' => 'Billing data typed by an operator for one payment.',
+    'fields' => [
+      'payment_nid' => [
+        'description' => 'Primary key. Logical FK to the payment (pagos) node (nid).',
+        'type'        => 'int',
+        'unsigned'    => TRUE,
+        'not null'    => TRUE,
+      ],
+      'first_name' => [
+        'description' => 'Payer first names.',
+        'type'        => 'varchar',
+        'length'      => 128,
+        'not null'    => TRUE,
+      ],
+      'last_name' => [
+        'description' => 'Payer last names.',
+        'type'        => 'varchar',
+        'length'      => 128,
+        'not null'    => TRUE,
+      ],
+      'document_number' => [
+        'description' => 'Cédula (10 digits) or RUC (13 digits).',
+        'type'        => 'varchar',
+        'length'      => 13,
+        'not null'    => TRUE,
+      ],
+      'email' => [
+        'description' => 'Where the receipt PDF is mailed.',
+        'type'        => 'varchar',
+        'length'      => 254,
+        'not null'    => TRUE,
+      ],
+      'address' => [
+        'description' => 'Payer address.',
+        'type'        => 'varchar',
+        'length'      => 255,
+        'not null'    => TRUE,
+      ],
+      'phone' => [
+        'description' => 'Payer phone.',
+        'type'        => 'varchar',
+        'length'      => 20,
+        'not null'    => TRUE,
+      ],
+      'uid' => [
+        'description' => 'Logical FK to dr_users.uid. Operator who last saved the row.',
+        'type'        => 'int',
+        'unsigned'    => TRUE,
+        'not null'    => TRUE,
+      ],
+      'created' => [
+        'description' => 'Unix timestamp when the row was created.',
+        'type'        => 'int',
+        'not null'    => TRUE,
+      ],
+      'changed' => [
+        'description' => 'Unix timestamp of the last change.',
+        'type'        => 'int',
+        'not null'    => TRUE,
+      ],
+    ],
+    'primary key' => ['payment_nid'],
+  ];
+
   return $schema;
 }
 
@@ -5794,4 +5863,21 @@ function myapi_update_7054() {
   db_add_field('myapi_payment_receipts', 'payer_uid', $schema['fields']['payer_uid']);
 
   return t('SPEC 140: columna myapi_payment_receipts.payer_uid creada.');
+}
+
+/**
+ * SPEC 144: creates myapi_payment_billing_data.
+ *
+ * Same shape as myapi_update_7051(): the table is read from hook_schema() and
+ * created only when it does not exist.
+ */
+function myapi_update_7055() {
+  if (db_table_exists('myapi_payment_billing_data')) {
+    return t('SPEC 144: myapi_payment_billing_data ya existía; nada que hacer.');
+  }
+
+  $schema = drupal_get_schema_unprocessed('myapi', 'myapi_payment_billing_data');
+  db_create_table('myapi_payment_billing_data', $schema);
+
+  return t('SPEC 144: tabla myapi_payment_billing_data creada.');
 }
