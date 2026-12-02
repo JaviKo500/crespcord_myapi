@@ -17,15 +17,22 @@
  */
 
 /**
- * Billing data state: usable by the emission flow.
+ * Billing data state: the row the receipt uses. At most one per user and unit.
  */
 define('MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE', 'active');
 
 /**
- * Billing data state: kept for the receipts that already point at it, never
- * offered again for new emissions.
+ * Billing data state: saved but not selected. Can be edited and activated
+ * (SPEC 142).
  */
 define('MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE', 'inactive');
+
+/**
+ * Billing data state: deleted by the user (SPEC 142). Never listed, edited or
+ * activated, but the row stays so the receipts that point at it keep
+ * resolving.
+ */
+define('MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED', 'deleted');
 
 /**
  * Receipt state: the row exists but the PDF has not been produced yet.

@@ -143,6 +143,33 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSixStringKeys($result['snapshot']);
   }
 
+  public function testADeletedBillingRowIsIgnoredAndTheSnapshotComesFromTheProfile() {
+    myapi_test_db_seed([
+      'myapi_receipt_billing_data' => [
+        ['id' => 4, 'uid' => 15, 'unit_nid' => 700, 'status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED, 'first_name' => 'Deleted', 'last_name' => 'Row', 'document_number' => '1712345678', 'email' => 'deleted@example.com', 'address' => 'Gone', 'phone' => '0999999999'],
+      ],
+    ]);
+    $GLOBALS['myapi_test_profile_fields'] = [
+      'first_name' => 'Ana',
+      'last_name'  => 'Muñoz Peñafiel',
+      'dni'        => '0102030405',
+      'phone'      => '0999999999',
+    ];
+
+    $result = myapi_payment_receipt_billing_snapshot(15, 700);
+
+    $this->assertNull($result['billing_data_id']);
+    $this->assertSame([
+      'first_name'      => 'Ana',
+      'last_name'       => 'Muñoz Peñafiel',
+      'document_number' => '0102030405',
+      'email'           => 'ana@example.com',
+      'address'         => '',
+      'phone'           => '0999999999',
+    ], $result['snapshot']);
+    $this->assertSixStringKeys($result['snapshot']);
+  }
+
   public function testSnapshotFromAnEmptyProfileIsStillSixStrings() {
     $GLOBALS['myapi_test_users'] = [];
 

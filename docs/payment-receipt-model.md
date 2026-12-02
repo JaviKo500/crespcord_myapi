@@ -63,7 +63,7 @@ Billing data of a payer, per user and unit.
 | `email` | varchar 254 | no | — | |
 | `address` | varchar 255 | no | `''` | |
 | `phone` | varchar 20 | no | `''` | |
-| `status` | varchar 16 | no | `active` | `active` / `inactive` |
+| `status` | varchar 16 | no | `active` | `active` / `inactive` / `deleted` |
 | `created` | int | no | — | Unix timestamp |
 | `changed` | int | no | — | Unix timestamp |
 
@@ -72,8 +72,9 @@ Index: `uid_unit_status (uid, unit_nid, status)`.
 A user may keep **several rows per unit** — one per billing identity, so the
 same user can invoice each unit under a different name. The rule "one `active`
 per user and unit" is enforced by the endpoint code, not by the database:
-MySQL has no partial unique indexes. Rows are never deleted; they move to
-`inactive` so the receipts that point at them keep resolving.
+MySQL has no partial unique indexes. Rows are never physically deleted: a
+`DELETE` from the user moves them to `deleted` (SPEC 142) so the receipts that
+point at them keep resolving.
 
 ### `myapi_payment_receipts`
 
@@ -132,11 +133,18 @@ The counter lives in its own table so the next number is reserved with
 
 | Status | Meaning |
 |---|---|
-| `active` | Usable by the emission flow. |
-| `inactive` | Kept for the receipts that already point at it; never offered again. |
+| `active` | The row the receipt uses. At most one per user and unit. |
+| `inactive` | Saved but not selected. Can be edited and activated. |
+| `deleted` | Deleted by the user. Not listed, edited or activated; kept for the receipts that already point at it. |
 
-Constants: `MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE` and
-`MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE`.
+Constants: `MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE`,
+`MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE` and
+`MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED`.
+
+SPEC 138 described `inactive` as "deactivated instead of deleted". Since
+SPEC 142 that role belongs to `deleted`, and `inactive` only means "not
+selected". The emission flow reads only the `active` row, so neither
+`inactive` nor `deleted` rows ever reach a new receipt.
 
 ### Receipt
 
