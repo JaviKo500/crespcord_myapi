@@ -28,6 +28,7 @@ class PaymentBillingFormTest extends TestCase {
   protected function setUp(): void {
     myapi_test_db_seed();
     myapi_test_db_fail_writes();
+    myapi_test_db_fail_reads();
     $GLOBALS['myapi_test_db_writes'] = [];
     $GLOBALS['myapi_test_watchdog'] = [];
     $this->user = $GLOBALS['user'] ?? NULL;
@@ -37,6 +38,7 @@ class PaymentBillingFormTest extends TestCase {
   protected function tearDown(): void {
     myapi_test_db_seed();
     myapi_test_db_fail_writes();
+    myapi_test_db_fail_reads();
     $GLOBALS['myapi_test_db_writes'] = [];
     $GLOBALS['myapi_test_watchdog'] = [];
     $GLOBALS['myapi_test_form_errors'] = [];
@@ -73,6 +75,25 @@ class PaymentBillingFormTest extends TestCase {
     myapi_test_db_seed(['myapi_payment_billing_data' => [$this->storedRow(self::VALUES)]]);
 
     $this->assertSame(self::VALUES, myapi_payment_billing_load(500));
+  }
+
+  public function testAnUnreadableTableIsNoRowAndTheFormStillBuilds() {
+    myapi_test_db_seed(['myapi_payment_billing_data' => [$this->storedRow(self::VALUES)]]);
+    myapi_test_db_fail_reads('myapi_payment_billing_data');
+
+    $this->assertNull(myapi_payment_billing_load(500));
+    $this->assertStringContainsString('read failed for payment 500', $GLOBALS['myapi_test_watchdog'][0]['text']);
+
+    $form = $this->buildForm($this->node());
+    $this->assertSame($this->emptyBlock(), $this->blockValues($form));
+  }
+
+  public function testABlankOnlyBlockDeletesTheRowLikeAnEmptyOne() {
+    myapi_test_db_seed(['myapi_payment_billing_data' => [$this->storedRow(self::VALUES)]]);
+
+    myapi_payment_billing_save_from_node($this->node(array_fill_keys(array_keys(self::VALUES), " \t ")));
+
+    $this->assertNull(myapi_payment_billing_load(500));
   }
 
   public function testSavingTheSixValuesCreatesTheTrimmedRowWithTheOperator() {
@@ -269,6 +290,20 @@ class PaymentBillingFormTest extends TestCase {
 
     $this->assertSame($this->emptyBlock(), $this->blockValues($form));
     $this->assertEditable($form);
+  }
+
+  public function testACorruptSnapshotShowsAnEmptyDisabledBlock() {
+    myapi_test_db_seed([
+      'myapi_payment_receipts' => [
+        ['id' => 3, 'payment_nid' => 500, 'version' => 1, 'status' => 'generated', 'billing_snapshot' => '{not json'],
+      ],
+    ]);
+
+    $form = $this->buildForm($this->node());
+
+    $this->assertSame($this->emptyBlock(), $this->blockValues($form));
+    $this->assertTrue($form['myapi_billing']['first_name']['#disabled'], 'still locked: the payment has a receipt');
+    $this->assertArrayNotHasKey('prefill', $form['myapi_billing']);
   }
 
   public function testAPaymentWithReceiptShowsTheSnapshotDisabled() {

@@ -27,7 +27,7 @@
   - `myapi_node_validate()` gana el caso `pagos`.
   - `myapi_node_presave()` y `myapi_node_insert()` guardan la fila **antes** de cualquier emisión del comprobante.
   - `myapi_node_delete()` gana la rama `pagos`, que borra la fila.
-  - Ruta de back office para la precarga AJAX.
+  - Ninguna ruta nueva: la precarga es un botón `#ajax` de Form API, servido por `system/ajax` (decisión 18).
 - **`myapi.info`**: `files[]` del include nuevo.
 - **`scripts/local/sanitize.sql`** (modificar): vacía `myapi_payment_billing_data` al traer la base de producción.
 - **Tests**: `tests/unit/PaymentBillingFormTest.php` (nuevo) y ajustes de `PaymentReceiptIssueTest`, `BillingDataEndpointTest` y `ModuleContractTest`.
@@ -91,7 +91,7 @@ Cuando el pago tiene fila en `myapi_payment_billing_data`, se busca al usuario d
 - La cuenta cuyo `users.mail` coincide con el correo, sin distinguir mayúsculas.
 - Tiene que estar activa (`status = 1`).
 - Tiene que ser propietario u ocupante de la vivienda del pago.
-- Si no hay ninguna, o hay más de una, no hay usuario dueño.
+- Si no hay ninguna, o hay más de una que cumpla las tres condiciones, no hay usuario dueño. Una cuenta de fuera de la vivienda con el mismo correo no cuenta (decisión 19).
 
 Con usuario dueño, `myapi_payment_notify_recipients()` devuelve **solo** ese uid, sea cual sea el rol del autor. Como esa función es la única que decide destinatarios, el efecto es:
 
@@ -266,6 +266,9 @@ Manuales en local (`make up`):
 15. **Sí: el usuario dueño sustituye a los demás destinatarios; no: se suma a ellos.** El comprobante tiene un solo pagador, y los ocupantes no deben recibir el aviso de un comprobante que no pueden abrir.
 16. **Sí: la regla va dentro de `myapi_payment_notify_recipients()`.** Los tres avisos y `payer_uid` salen de esa función; un solo cambio los mantiene de acuerdo.
 17. **Sí: no se arregla aquí el destinatario cuando no hay usuario dueño.** Es un cambio de las SPEC 27 y 140 con efectos propios, y merece su spec.
+18. **Sí: la precarga es un botón `#ajax` de Form API; no: una ruta propia en `hook_menu()`.** Decisión del usuario durante la implementación. `system/ajax` ya aplica el acceso y el token del formulario, y el callback conserva la firma `($form, $form_state)` de esta spec. Una ruta propia añadía un access callback y más superficie que proteger.
+19. **Sí: "más de una cuenta con el mismo correo" se cuenta entre las cuentas activas de la vivienda; no: en todo el sitio.** Decisión del usuario tras la revisión. Las tres condiciones se aplican en orden y la cuenta se hace al final. Drupal ya impide normalmente los correos repetidos.
+20. **Sí: si el correo es de otro miembro de la vivienda, ese miembro sustituye al autor aunque el autor sea un residente que pagó desde la app.** Decisión del usuario tras la revisión, consecuencia de las decisiones 13 y 15: el autor deja de recibir "Pago aprobado".
 
 ---
 

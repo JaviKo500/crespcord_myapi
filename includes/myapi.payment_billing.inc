@@ -306,11 +306,7 @@ function myapi_payment_billing_validate($node, $form, &$form_state) {
  *   Key => message. Empty when the block may be saved.
  */
 function myapi_payment_billing_errors(array $submitted) {
-  $values = [];
-  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
-    $value = $submitted[$key] ?? '';
-    $values[$key] = is_string($value) ? trim($value) : '';
-  }
+  $values = myapi_payment_billing_trim($submitted);
   if (!array_filter($values, 'strlen')) {
     return [];
   }
@@ -333,6 +329,24 @@ function myapi_payment_billing_errors(array $submitted) {
     }
   }
   return $errors;
+}
+
+/**
+ * The six submitted values, trimmed, in MYAPI_PAYMENT_BILLING_KEYS order.
+ *
+ * @param array $submitted
+ *   The 'myapi_billing' values.
+ *
+ * @return array
+ *   Key => trimmed string; a missing or non-string value is ''.
+ */
+function myapi_payment_billing_trim(array $submitted) {
+  $values = [];
+  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
+    $value = $submitted[$key] ?? '';
+    $values[$key] = is_string($value) ? trim($value) : '';
+  }
+  return $values;
 }
 
 /**
@@ -399,19 +413,34 @@ function myapi_payment_billing_receipt_snapshot($payment_nid) {
 /**
  * The billing row of a payment.
  *
+ * A failed read (the table does not exist until `drush updb` runs
+ * myapi_update_7055()) is logged and answered as "no row". This function is
+ * reached from myapi_payment_notify_recipients() inside node_save(), so an
+ * exception here would roll back every payment completed in that window.
+ *
  * @param int $payment_nid
  *   The payment (pagos) node id.
  *
  * @return array|null
- *   The six keys as strings, or NULL when the payment has no row.
+ *   The six keys as strings, or NULL when the payment has no row or it could
+ *   not be read.
  */
 function myapi_payment_billing_load($payment_nid) {
-  $row = db_select('myapi_payment_billing_data', 'b')
-    ->fields('b', MYAPI_PAYMENT_BILLING_KEYS)
-    ->condition('b.payment_nid', (int) $payment_nid)
-    ->range(0, 1)
-    ->execute()
-    ->fetchAssoc();
+  try {
+    $row = db_select('myapi_payment_billing_data', 'b')
+      ->fields('b', MYAPI_PAYMENT_BILLING_KEYS)
+      ->condition('b.payment_nid', (int) $payment_nid)
+      ->range(0, 1)
+      ->execute()
+      ->fetchAssoc();
+  }
+  catch (Exception $e) {
+    watchdog_exception('myapi', $e, 'Payment billing data read failed for payment @nid: %message', [
+      '@nid'     => (int) $payment_nid,
+      '%message' => $e->getMessage(),
+    ]);
+    return NULL;
+  }
 
   if (!$row) {
     return NULL;
@@ -451,11 +480,7 @@ function myapi_payment_billing_save_from_node($node) {
     return;
   }
 
-  $values = [];
-  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
-    $value = $node->myapi_billing[$key] ?? '';
-    $values[$key] = is_string($value) ? trim($value) : '';
-  }
+  $values = myapi_payment_billing_trim($node->myapi_billing);
   $filled = count(array_filter($values, 'strlen'));
   if ($filled !== 0 && $filled !== count(MYAPI_PAYMENT_BILLING_KEYS)) {
     return;
@@ -567,8 +592,8 @@ function myapi_payment_billing_owner_uid($payment_nid, $unit_nid) {
 /**
  * Whether a payment already has a receipt row, in any status.
  *
- * Read here rather than through myapi_payment_receipt_issue_exists(), so this
- * include does not depend on the emission code being loaded.
+ * Asked through myapi_payment_receipt_current(), the reader the block already
+ * uses for the disabled state, so both decide "has a receipt" the same way.
  *
  * @param int $payment_nid
  *   The payment (pagos) node id.
@@ -576,12 +601,7 @@ function myapi_payment_billing_owner_uid($payment_nid, $unit_nid) {
  * @return bool
  */
 function myapi_payment_billing_has_receipt($payment_nid) {
-  $id = db_select('myapi_payment_receipts', 'r')
-    ->fields('r', ['id'])
-    ->condition('r.payment_nid', (int) $payment_nid)
-    ->range(0, 1)
-    ->execute()
-    ->fetchField();
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
 
-  return $id !== FALSE && $id !== NULL;
+  return (bool) myapi_payment_receipt_current((int) $payment_nid);
 }

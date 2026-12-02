@@ -96,9 +96,9 @@ One row per payment. Created by `myapi_update_7055()`.
 | Payment with a receipt | Nothing |
 | Payment deleted | The row is deleted (`myapi_node_delete()`) |
 
-A database error while writing or deleting is logged with
-`watchdog_exception()` and swallowed: it never stops the payment from being
-saved or deleted.
+A database error while reading, writing or deleting is logged with
+`watchdog_exception()` and swallowed; a failed read counts as "no row". It
+never stops the payment from being saved, completed or deleted.
 
 ### Order against the receipt
 
@@ -149,7 +149,8 @@ $unit_nid)` looks for the user who owns its `email`:
 - an owner or occupant of the payment's unit
   (`myapi_unit_member_uids(…, 'todos')`).
 
-None, or more than one among those, means there is no owner.
+None, or more than one among those, means there is no owner. An account
+outside the unit with the same e-mail does not count (SPEC 144, decision 19).
 
 With an owner, `myapi_payment_notify_recipients()` returns **only** that uid,
 whatever the author's role. That function decides every recipient, so:
@@ -210,6 +211,11 @@ its own.
 - **A previous resident's data.** The prefill copies the last receipt of the
   unit, which may belong to someone who no longer lives there. It is a button,
   not automatic, and the operator reviews before saving.
+- **The author of an app payment can lose the notice.** If a resident
+  registers a payment from the app and the operator verifies it with the
+  e-mail of another member of the unit in the block, that member becomes the
+  payer and the only recipient: the author does not get "Pago aprobado".
+  Accepted (SPEC 144, decision 20).
 - **A mistyped e-mail** sends the PDF to a third party. The field is validated
   as an address, and the block stays visible, disabled, when the payment is
   reopened.
@@ -220,8 +226,11 @@ its own.
 
 1. `drush updb` right after uploading the code, then `drush cc all`.
    `myapi_update_7055()` creates `myapi_payment_billing_data`. Until it runs,
-   saving the block fails: the error is logged and the payment still saves,
-   but its receipt uses the payer's data.
+   every read and write of the table fails, is logged with
+   `watchdog_exception()` and is answered as "no row": payments keep saving
+   and completing, notifications go to the recipients of before SPEC 144, and
+   receipts use the payer's data. The block shows empty and what is typed in
+   it is lost.
 2. Nothing else: no new queue, cron line or variable.
 
 ---
@@ -232,8 +241,9 @@ its own.
   - the three states of the block, and the prefill button;
   - validation: empty, all or nothing, each rule, a payment with a receipt;
   - saving: create trimmed with the operator, replace keeping `created`,
-    delete when emptied, no property, no nid, half filled, with a receipt,
-    deleting the payment, write and delete failures;
+    delete when emptied or blank, no property, no nid, half filled, with a
+    receipt, deleting the payment, read, write and delete failures;
+  - a corrupt receipt snapshot shows an empty, still disabled block;
   - prefill: latest non-voided receipt, none, building admin inside and
     outside their condominium, the ajax commands;
   - the glue in `myapi.module`.

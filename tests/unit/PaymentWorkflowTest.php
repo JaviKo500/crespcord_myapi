@@ -44,6 +44,7 @@ class PaymentWorkflowTest extends TestCase {
   protected function setUp(): void {
     myapi_test_db_seed();
     myapi_test_db_fail_writes();
+    myapi_test_db_fail_reads();
     myapi_test_node_seed();
     myapi_test_write_reset();
     myapi_test_queue_reset();
@@ -56,6 +57,7 @@ class PaymentWorkflowTest extends TestCase {
 
   protected function tearDown(): void {
     myapi_test_db_seed();
+    myapi_test_db_fail_reads();
     myapi_test_node_seed();
     $GLOBALS['myapi_test_users'] = [];
     unset($GLOBALS['myapi_test_profile_fields']);
@@ -766,6 +768,45 @@ class PaymentWorkflowTest extends TestCase {
 
     $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
     $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID), 'an administrator author still notifies the occupants');
+  }
+
+  /**
+   * Only the unit's members are counted: an account outside the unit that
+   * shares the e-mail does not make the member's match ambiguous.
+   */
+  public function testAnOutsiderSharingTheEmailDoesNotCancelTheMembersMatch() {
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_users'][30] = ['uid' => 30, 'mail' => 'rosa@example.com', 'status' => 1, 'roles' => []];
+
+    $this->assertSame([self::OWNER_UID], $this->recipientsFor(self::BACKEND_UID));
+  }
+
+  public function testWithoutUnitOrNidTheBillingRowIsNotRead() {
+    $this->seedBillingOwner();
+
+    $this->assertSame(
+      [self::BACKEND_UID],
+      myapi_payment_notify_recipients($this->payment(MYAPI_PAYMENT_STATUS_COMPLETED, ['uid' => self::BACKEND_UID]), NULL)
+    );
+    $node = $this->payment(MYAPI_PAYMENT_STATUS_COMPLETED, ['uid' => self::BACKEND_UID]);
+    unset($node->nid);
+    $this->assertSame([self::BACKEND_UID], myapi_payment_notify_recipients($node, self::UNIT));
+    $this->assertSame([], myapi_test_db_queries('myapi_payment_billing_data'));
+  }
+
+  /**
+   * Before `drush updb` creates the table, the read fails: logged, and the
+   * rule is the one before SPEC 144 instead of an exception inside
+   * node_save().
+   */
+  public function testAnUnreadableBillingTableFallsBackToTheRuleBefore() {
+    $this->seedBillingOwner();
+    myapi_test_db_fail_reads('myapi_payment_billing_data');
+
+    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID));
+    $this->assertNotEmpty($GLOBALS['myapi_test_watchdog']);
+    $this->assertStringContainsString('read failed', $GLOBALS['myapi_test_watchdog'][0]['text']);
   }
 
   /* -------------------------------------------------------------------------

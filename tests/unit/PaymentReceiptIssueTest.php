@@ -46,6 +46,7 @@ class PaymentReceiptIssueTest extends TestCase {
   protected function setUp(): void {
     myapi_test_db_seed();
     myapi_test_db_fail_writes();
+    myapi_test_db_fail_reads();
     myapi_test_queue_reset();
     myapi_test_http_reset();
     $GLOBALS['myapi_test_db_writes'] = [];
@@ -71,6 +72,7 @@ class PaymentReceiptIssueTest extends TestCase {
   protected function tearDown(): void {
     myapi_test_db_seed();
     myapi_test_db_fail_writes();
+    myapi_test_db_fail_reads();
     myapi_test_queue_reset();
     myapi_test_http_reset();
     $GLOBALS['myapi_test_watchdog'] = [];
@@ -1386,6 +1388,24 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertCount(1, $this->receiptRows());
     $row = (array) $this->receiptRows()[0];
     $this->assertSame(self::PAYMENT_BILLING, json_decode($row['billing_snapshot'], TRUE));
+  }
+
+  /**
+   * The window between uploading the code and `drush updb`: the table does not
+   * exist. A payment created in "Completado" still notifies and issues its
+   * receipt with the payer's data, and nothing reaches node_save().
+   */
+  public function testWithoutTheBillingTableAPaymentStillCompletesAsBefore() {
+    $this->seedTriggers();
+    myapi_test_db_fail_reads('myapi_payment_billing_data');
+    myapi_test_db_fail_writes('myapi_payment_billing_data');
+
+    myapi_node_insert($this->withBlock($this->paymentNode('Completado')));
+
+    $this->assertSame(['payment_approved'], $this->approvedNotifications());
+    $this->assertCount(1, $this->receiptRows());
+    $snapshot = json_decode(((array) $this->receiptRows()[0])['billing_snapshot'], TRUE);
+    $this->assertSame('Ana', $snapshot['first_name'], "the payer's profile, as before SPEC 144");
   }
 
   public function testAnEditOfAPaymentWithReceiptKeepsRowAndSnapshot() {

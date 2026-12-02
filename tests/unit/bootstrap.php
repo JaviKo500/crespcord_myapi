@@ -1295,6 +1295,12 @@ class MyapiTestSelectQuery implements IteratorAggregate {
    * Records the query and answers the fixture rows it selects.
    */
   public function execute() {
+    // A read of a table the test asked to break (SPEC 144): what a SELECT
+    // against a table that does not exist yet does, before `drush updb`.
+    if (in_array($this->table, $GLOBALS['myapi_test_db_read_failures'] ?? [], TRUE)) {
+      throw new RuntimeException('db_select(' . $this->table . ') failed: the test asked for it.');
+    }
+
     $GLOBALS['myapi_test_db_queries'][] = [
       'table'      => $this->table,
       'alias'      => $this->alias,
@@ -2833,6 +2839,19 @@ function myapi_test_queue_reset() {
  */
 function myapi_test_db_fail_writes($tables = []) {
   $GLOBALS['myapi_test_db_write_failures'] = array_values((array) $tables);
+}
+
+/**
+ * Makes every db_select() of the named tables throw (SPEC 144).
+ *
+ * The read-side sibling of myapi_test_db_fail_writes(): it simulates a table
+ * that does not exist yet because `drush updb` has not run. Called with no
+ * argument it clears the list.
+ *
+ * @param string|array $tables  Table name, or list of them.
+ */
+function myapi_test_db_fail_reads($tables = []) {
+  $GLOBALS['myapi_test_db_read_failures'] = array_values((array) $tables);
 }
 
 /**
