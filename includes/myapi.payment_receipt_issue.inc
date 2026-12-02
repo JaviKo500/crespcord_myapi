@@ -70,8 +70,9 @@ define('MYAPI_PAYMENT_RECEIPT_MAIL_KEY', 'payment_receipt');
  *    at once. A 'pending' or 'failed' row already holds a number.
  *  - Resolves unit and condominium. Missing either logs a warning and stops.
  *  - Resolves the payer, stores its uid on the row (payer_uid) and freezes its
- *    billing snapshot. The worker mails that stored payer: it never resolves
- *    the payer a second time.
+ *    billing snapshot. The billing data an operator typed for this payment
+ *    wins over the payer's own (SPEC 144). The worker mails that stored payer:
+ *    it never resolves the payer a second time.
  *  - Reserves the number and inserts the 'pending' row, retrying the security
  *    code up to MYAPI_PAYMENT_RECEIPT_SECURITY_CODE_ATTEMPTS times when it
  *    collides with its unique key.
@@ -116,7 +117,7 @@ function myapi_payment_receipt_issue($node) {
     }
 
     $payer_uid = myapi_payment_receipt_issue_payer_uid($node, $unit_nid);
-    $billing = myapi_payment_receipt_billing_snapshot($payer_uid, $unit_nid);
+    $billing = myapi_payment_receipt_billing_snapshot($payer_uid, $unit_nid, $payment_nid);
 
     $transaction = db_transaction();
     try {

@@ -386,6 +386,95 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame('Calle 1', json_decode($row['billing_snapshot'], TRUE)['address']);
   }
 
+  /* -------------------------------------------------------------------------
+   * The payment's own billing data (SPEC 144).
+   * ---------------------------------------------------------------------- */
+
+  const PAYMENT_BILLING = [
+    'first_name'      => 'Rosa',
+    'last_name'       => 'Vera',
+    'document_number' => '0912345678001',
+    'email'           => 'rosa@example.com',
+    'address'         => 'Calle Larga 4-12',
+    'phone'           => '0991234567',
+  ];
+
+  private function paymentBillingRow($payment_nid = self::PAYMENT) {
+    return ['payment_nid' => $payment_nid] + self::PAYMENT_BILLING + ['uid' => 3, 'created' => 1000, 'changed' => 1000];
+  }
+
+  private function activeBillingRow() {
+    return ['id' => 5, 'uid' => 15, 'unit_nid' => self::UNIT, 'status' => 'active', 'first_name' => 'Ana', 'last_name' => 'M', 'document_number' => '1', 'email' => 'b@example.com', 'address' => 'Calle 1', 'phone' => '2'];
+  }
+
+  public function testThePaymentRowWinsOverTheActiveRowAndTheProfile() {
+    myapi_test_db_seed([
+      'myapi_payment_billing_data' => [$this->paymentBillingRow(), $this->paymentBillingRow(self::PAYMENT + 1)],
+      'myapi_receipt_billing_data' => [$this->activeBillingRow()],
+    ]);
+    $GLOBALS['myapi_test_profile_fields'] = ['first_name' => 'Profile'];
+
+    $result = myapi_payment_receipt_billing_snapshot(15, self::UNIT, self::PAYMENT);
+
+    $this->assertNull($result['billing_data_id']);
+    $this->assertSame(self::PAYMENT_BILLING, $result['snapshot']);
+    $this->assertSixStringKeys($result['snapshot']);
+  }
+
+  public function testWithoutAPaymentRowTheSnapshotIsTheSameAsWithoutThePayment() {
+    myapi_test_db_seed([
+      'myapi_payment_billing_data' => [$this->paymentBillingRow(self::PAYMENT + 1)],
+      'myapi_receipt_billing_data' => [$this->activeBillingRow()],
+    ]);
+    $this->assertSame(
+      myapi_payment_receipt_billing_snapshot(15, self::UNIT),
+      myapi_payment_receipt_billing_snapshot(15, self::UNIT, self::PAYMENT)
+    );
+
+    myapi_test_db_seed(['myapi_payment_billing_data' => [$this->paymentBillingRow(self::PAYMENT + 1)]]);
+    $GLOBALS['myapi_test_profile_fields'] = ['first_name' => 'Ana', 'dni' => '0102030405'];
+    $this->assertSame(
+      myapi_payment_receipt_billing_snapshot(15, self::UNIT),
+      myapi_payment_receipt_billing_snapshot(15, self::UNIT, self::PAYMENT)
+    );
+  }
+
+  public function testWithoutThePaymentItsRowIsNotRead() {
+    myapi_test_db_seed(['myapi_payment_billing_data' => [$this->paymentBillingRow()]]);
+
+    myapi_payment_receipt_billing_snapshot(15, self::UNIT);
+
+    $this->assertSame([], myapi_test_db_queries('myapi_payment_billing_data'));
+  }
+
+  public function testIssueFreezesThePaymentRowWithANullBillingDataId() {
+    $this->seedEmission();
+    $GLOBALS['myapi_test_db']['myapi_receipt_billing_data'] = [$this->activeBillingRow()];
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [$this->paymentBillingRow()];
+
+    myapi_payment_receipt_issue($this->payment());
+
+    $row = (array) $this->receiptRows()[0];
+    $this->assertNull($row['billing_data_id']);
+    $this->assertSame(self::PAYMENT_BILLING, json_decode($row['billing_snapshot'], TRUE));
+  }
+
+  public function testTheReceiptMailIsQueuedToThePaymentRowAddress() {
+    $this->seedEmission();
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [$this->paymentBillingRow()];
+    $payment = $this->payment();
+    $GLOBALS['myapi_test_nodes'][self::PAYMENT] = $payment;
+
+    $receipt = myapi_payment_receipt_load(myapi_payment_receipt_issue($payment));
+    $receipt->pdf_fid = 5531;
+    myapi_payment_receipt_issue_enqueue_mail($receipt);
+
+    $items = $this->mailItems();
+    $this->assertCount(1, $items);
+    $this->assertSame('rosa@example.com', $items[0]['to']);
+    $this->assertSame('Rosa Vera', $items[0]['params']['payer_name']);
+  }
+
   public function testASecondIssueOnTheSamePaymentInsertsAndEnqueuesNothing() {
     $this->seedEmission();
 

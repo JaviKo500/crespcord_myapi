@@ -245,29 +245,48 @@ function myapi_payment_receipt_next_number($condominium_nid) {
 /**
  * Builds the billing snapshot a receipt freezes for a payer and a unit.
  *
- * The active row of {myapi_receipt_billing_data} for (uid, unit) wins when it
- * exists, and its id is returned so the receipt can point at it. Without one,
- * the snapshot is built from the user's profile fields and account e-mail, the
- * address stays empty and billing_data_id is NULL: no billing row is created
- * on the user's behalf, because those would be billing data the user never
- * confirmed (SPEC 140, decision 6).
+ * Three sources, first match wins:
  *
- * The emission code and scripts/local/receipt-pdf-preview.sh both call this,
- * so the receipt a preview shows is the one production issues.
+ *  1. With $payment_nid, the row an operator typed for that payment in the
+ *     back office form ({myapi_payment_billing_data}, SPEC 144).
+ *     billing_data_id is NULL: that column points at
+ *     {myapi_receipt_billing_data}, not at the payment's row.
+ *  2. The active row of {myapi_receipt_billing_data} for (uid, unit). Its id
+ *     is returned so the receipt can point at it.
+ *  3. The user's profile fields and account e-mail, with the address empty and
+ *     billing_data_id NULL: no billing row is created on the user's behalf,
+ *     because those would be billing data the user never confirmed (SPEC 140,
+ *     decision 6).
+ *
+ * Without $payment_nid the first source is skipped, which is how
+ * scripts/local/receipt-pdf-preview.sh calls it.
  *
  * @param int $uid
  *   The payer uid.
  * @param int $unit_nid
  *   The unit (vivienda) node id.
+ * @param int|null $payment_nid
+ *   The payment (pagos) node id, or NULL.
  *
  * @return array
  *   - billing_data_id: int|NULL, the active row used, or NULL.
  *   - snapshot: the six keys first_name, last_name, document_number, email,
  *     address and phone, always strings.
  */
-function myapi_payment_receipt_billing_snapshot($uid, $unit_nid) {
+function myapi_payment_receipt_billing_snapshot($uid, $unit_nid, $payment_nid = NULL) {
   $uid = (int) $uid;
   $unit_nid = (int) $unit_nid;
+
+  if ($payment_nid !== NULL) {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_billing');
+    $payment_billing = myapi_payment_billing_load((int) $payment_nid);
+    if ($payment_billing !== NULL) {
+      return [
+        'billing_data_id' => NULL,
+        'snapshot'        => $payment_billing,
+      ];
+    }
+  }
 
   $row = db_select('myapi_receipt_billing_data', 'b')
     ->fields('b', ['id', 'first_name', 'last_name', 'document_number', 'email', 'address', 'phone'])
