@@ -1,6 +1,6 @@
 # SPEC 143 — Descarga del comprobante de pago
 
-> **Estado:** Approved · **Depende de:** SPEC 03 (catálogo i18n), SPEC 05 (middleware de access token), SPEC 24 (detalle del pago), SPEC 49 (administrador de edificio), SPEC 65 (`hook_file_download` y cabeceras de descarga), SPEC 123 (`EndpointContractTest` y `ModuleContractTest`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 140 (emisión y almacenamiento del PDF) · **Fecha:** 2026-12-02
+> **Estado:** Implemented · **Depende de:** SPEC 03 (catálogo i18n), SPEC 05 (middleware de access token), SPEC 24 (detalle del pago), SPEC 49 (administrador de edificio), SPEC 65 (`hook_file_download` y cabeceras de descarga), SPEC 123 (`EndpointContractTest` y `ModuleContractTest`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 140 (emisión y almacenamiento del PDF) · **Fecha:** 2026-12-02
 >
 > **Objetivo:** Exponer `GET /api/v1/payments/%/receipt` y la clave `receipt` en el objeto `payment` para que el pagador vea y descargue el PDF de su comprobante desde la app, y permitir al back office bajarlo por `system/files/…` según su rol.
 
@@ -205,43 +205,43 @@ Errores, en el envoltorio JSON y evaluados en este orden:
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] `PaymentReceiptDownloadTest`: `myapi_payment_receipt_current()` devuelve `FALSE` para un pago sin filas y la fila de mayor `version` cuando hay varias.
-- [ ] `PaymentReceiptDownloadTest`: para el pagador, un comprobante `generated` da un objeto con las cuatro claves, `status: "available"`, `number` de seis dígitos y `download_url` absoluta que termina en `/api/v1/payments/{nid}/receipt`.
-- [ ] `PaymentReceiptDownloadTest`: para el pagador, un comprobante `pending` o `failed` da `status: "pending"` y `download_url: null`.
-- [ ] `PaymentReceiptDownloadTest`: el objeto es `null` sin fila, con el comprobante `voided`, para un usuario que no es el `payer_uid`, y con `payer_uid` nulo.
-- [ ] `PaymentReceiptDownloadTest`: el objeto no contiene `version`, `security_code`, `billing_snapshot`, `payer_uid` ni `pdf_fid`.
-- [ ] `PaymentEndpointTest`: `GET /api/v1/payments/%` incluye la clave `receipt`, con el objeto para el pagador y `null` para otro ocupante de la misma vivienda.
-- [ ] `PaymentEndpointTest`: las respuestas de `POST /api/v1/payments` y `PUT /api/v1/payments/%/cancel` incluyen `receipt: null`.
-- [ ] `PaymentReceiptDownloadTest`: `POST`, `PUT` y `DELETE` sobre `/api/v1/payments/%/receipt` devuelven 405.
-- [ ] `PaymentReceiptDownloadTest`: `GET` sin token devuelve 401.
-- [ ] `PaymentReceiptDownloadTest`: un `id` no numérico, un pago inexistente, un nodo de otro tipo y un pago en el estado excluido devuelven 404 con `payment_not_found`.
-- [ ] `PaymentReceiptDownloadTest`: un usuario sin relación con la vivienda del pago recibe 403 con `unit_access_denied`.
-- [ ] `PaymentReceiptDownloadTest`: un pago sin comprobante, un comprobante `voided` y un ocupante que no es el pagador reciben 404 con `receipt_not_found`.
-- [ ] `PaymentReceiptDownloadTest`: un comprobante `pending` o `failed` devuelve 409 con `receipt_not_ready`.
-- [ ] `PaymentReceiptDownloadTest`: un comprobante `generated` con `pdf_fid` nulo, sin fila en `file_managed` o sin archivo en disco devuelve 409 con `receipt_not_ready`.
-- [ ] `PaymentReceiptDownloadTest`: para el pagador y un comprobante `generated`, la descarga responde 200 con `Content-Type: application/pdf`, `Content-Disposition` `inline` con el nombre del archivo, `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`.
-- [ ] `PaymentReceiptDownloadTest`: con dos versiones, la descarga sirve el archivo de la mayor.
-- [ ] `PaymentReceiptDownloadTest`: `receipt_not_found` y `receipt_not_ready` se traducen en `es` y en `en`.
-- [ ] `PaymentReceiptDownloadTest`: `myapi_payment_receipt_file_download_headers()` devuelve `NULL` para un URI fuera de `private://payment_receipts/` sin ejecutar ninguna consulta.
-- [ ] `PaymentReceiptDownloadTest`: devuelve `-1` para un URI del directorio sin fila en `myapi_payment_receipts`, también para uid 1.
-- [ ] `PaymentReceiptDownloadTest`: devuelve cabeceras para uid 1, `administrator` y `backend`, y para `administrador edificio` con el condominio del comprobante asignado.
-- [ ] `PaymentReceiptDownloadTest`: devuelve `-1` para `administrador edificio` de otro condominio, para el pagador sin rol de back office y para el anónimo.
-- [ ] `ClaimFileAccessTest` y `FileDownloadHeadersTest` pasan sin modificaciones.
-- [ ] `EndpointContractTest` y `ModuleContractTest` pasan con la ruta y los dos archivos nuevos.
-- [ ] PHPStan sin errores nuevos.
+- [x] `PaymentReceiptDownloadTest`: `myapi_payment_receipt_current()` devuelve `FALSE` para un pago sin filas y la fila de mayor `version` cuando hay varias.
+- [x] `PaymentReceiptDownloadTest`: para el pagador, un comprobante `generated` da un objeto con las cuatro claves, `status: "available"`, `number` de seis dígitos y `download_url` absoluta que termina en `/api/v1/payments/{nid}/receipt`.
+- [x] `PaymentReceiptDownloadTest`: para el pagador, un comprobante `pending` o `failed` da `status: "pending"` y `download_url: null`.
+- [x] `PaymentReceiptDownloadTest`: el objeto es `null` sin fila, con el comprobante `voided`, para un usuario que no es el `payer_uid`, y con `payer_uid` nulo.
+- [x] `PaymentReceiptDownloadTest`: el objeto no contiene `version`, `security_code`, `billing_snapshot`, `payer_uid` ni `pdf_fid`.
+- [x] `PaymentEndpointTest`: `GET /api/v1/payments/%` incluye la clave `receipt`, con el objeto para el pagador y `null` para otro ocupante de la misma vivienda.
+- [x] `PaymentEndpointTest`: las respuestas de `POST /api/v1/payments` y `PUT /api/v1/payments/%/cancel` incluyen `receipt: null`.
+- [x] `PaymentReceiptDownloadTest`: `POST`, `PUT` y `DELETE` sobre `/api/v1/payments/%/receipt` devuelven 405.
+- [x] `PaymentReceiptDownloadTest`: `GET` sin token devuelve 401.
+- [x] `PaymentReceiptDownloadTest`: un `id` no numérico, un pago inexistente, un nodo de otro tipo y un pago en el estado excluido devuelven 404 con `payment_not_found`.
+- [x] `PaymentReceiptDownloadTest`: un usuario sin relación con la vivienda del pago recibe 403 con `unit_access_denied`.
+- [x] `PaymentReceiptDownloadTest`: un pago sin comprobante, un comprobante `voided` y un ocupante que no es el pagador reciben 404 con `receipt_not_found`.
+- [x] `PaymentReceiptDownloadTest`: un comprobante `pending` o `failed` devuelve 409 con `receipt_not_ready`.
+- [x] `PaymentReceiptDownloadTest`: un comprobante `generated` con `pdf_fid` nulo, sin fila en `file_managed` o sin archivo en disco devuelve 409 con `receipt_not_ready`.
+- [x] `PaymentReceiptDownloadTest`: para el pagador y un comprobante `generated`, la descarga responde 200 con `Content-Type: application/pdf`, `Content-Disposition` `inline` con el nombre del archivo, `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`.
+- [x] `PaymentReceiptDownloadTest`: con dos versiones, la descarga sirve el archivo de la mayor.
+- [x] `PaymentReceiptDownloadTest`: `receipt_not_found` y `receipt_not_ready` se traducen en `es` y en `en`.
+- [x] `PaymentReceiptDownloadTest`: `myapi_payment_receipt_file_download_headers()` devuelve `NULL` para un URI fuera de `private://payment_receipts/` sin ejecutar ninguna consulta.
+- [x] `PaymentReceiptDownloadTest`: devuelve `-1` para un URI del directorio sin fila en `myapi_payment_receipts`, también para uid 1.
+- [x] `PaymentReceiptDownloadTest`: devuelve cabeceras para uid 1, `administrator` y `backend`, y para `administrador edificio` con el condominio del comprobante asignado.
+- [x] `PaymentReceiptDownloadTest`: devuelve `-1` para `administrador edificio` de otro condominio, para el pagador sin rol de back office y para el anónimo.
+- [x] `ClaimFileAccessTest` y `FileDownloadHeadersTest` pasan sin modificaciones.
+- [x] `EndpointContractTest` y `ModuleContractTest` pasan con la ruta y los dos archivos nuevos.
+- [x] PHPStan sin errores nuevos.
 
 Manuales en local (`make up`):
 
-- [ ] Tras completar un pago y antes de `make queue`, el detalle del pago devuelve `receipt.status = "pending"` y la descarga 409.
-- [ ] Tras `make queue`, el detalle devuelve `receipt.status = "available"`, y `curl` a `download_url` con el token del pagador guarda un PDF idéntico (`cmp`) al adjunto del correo en Mailpit.
-- [ ] Con el token de otro ocupante de la misma vivienda, el detalle de ese pago devuelve `receipt: null` y la descarga 404.
-- [ ] La misma `download_url` sin cabecera `Authorization` devuelve 401.
-- [ ] Con sesión de `administrator` en el back office, `system/files/payment_receipts/…` abre el PDF.
-- [ ] Con sesión de un usuario sin rol de back office, y sin sesión, esa misma URL devuelve 403.
-- [ ] Una imagen de reclamo, una de galería de proveedor y un adjunto de solicitud de servicio siguen abriéndose en el back office como antes.
-- [ ] Ninguna petición de esta spec deja `Warning`, `Notice` ni `Deprecated` en el watchdog.
-- [ ] `docs/payment-receipt-download.md` documenta el endpoint con la plantilla, `docs/payment.md` muestra la clave `receipt` y `docs/payment-receipt-model.md` describe las dos vías de acceso.
-- [ ] `specs/_shared/pendientes-punto-4.md` ya no lista la SPEC 143 como "Sin escribir" ni los temas que esta spec resuelve.
+- [x] Tras completar un pago y antes de `make queue`, el detalle del pago devuelve `receipt.status = "pending"` y la descarga 409.
+- [x] Tras `make queue`, el detalle devuelve `receipt.status = "available"`, y `curl` a `download_url` con el token del pagador guarda un PDF idéntico (`cmp`) al adjunto del correo en Mailpit.
+- [x] Con el token de otro ocupante de la misma vivienda, el detalle de ese pago devuelve `receipt: null` y la descarga 404.
+- [x] La misma `download_url` sin cabecera `Authorization` devuelve 401.
+- [x] Con sesión de `administrator` en el back office, `system/files/payment_receipts/…` abre el PDF.
+- [x] Con sesión de un usuario sin rol de back office, y sin sesión, esa misma URL devuelve 403.
+- [x] Una imagen de reclamo, una de galería de proveedor y un adjunto de solicitud de servicio siguen abriéndose en el back office como antes.
+- [x] Ninguna petición de esta spec deja `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] `docs/payment-receipt-download.md` documenta el endpoint con la plantilla, `docs/payment.md` muestra la clave `receipt` y `docs/payment-receipt-model.md` describe las dos vías de acceso.
+- [x] `specs/_shared/pendientes-punto-4.md` ya no lista la SPEC 143 como "Sin escribir" ni los temas que esta spec resuelve.
 
 ---
 
