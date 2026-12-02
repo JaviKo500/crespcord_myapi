@@ -1779,7 +1779,10 @@ function myapi_mail($key, &$message, $params) {
  * Glue only. Independent branches, same shape as myapi_node_insert() below —
  * this function used to be a single 'pagos' branch with an early return, and
  * grew a second one in SPEC 60 without changing the first:
- * - 'pagos': delegates the payment verification workflow to
+ * - 'pagos': first stores the "Datos de facturación" block of an existing
+ *   payment (SPEC 144, includes/myapi.payment_billing.inc), because the
+ *   verification right after may issue the receipt, which reads it. Then
+ *   delegates the payment verification workflow to
  *   includes/myapi.payment_workflow.inc. Its own return keeps the branch from
  *   recursing when the workflow re-saves the 'vivienda' and 'condominio' nodes.
  * - 'claim_transaction': delegates to myapi_claim_transaction_set_title()
@@ -1809,6 +1812,13 @@ function myapi_mail($key, &$message, $params) {
  */
 function myapi_node_presave($node) {
   if ($node->type === 'pagos') {
+    // SPEC 144: the billing block is stored BEFORE the verification below
+    // issues the receipt, which reads it. Only when the node already has a
+    // nid; a new payment stores it first thing in myapi_node_insert().
+    if (!empty($node->nid)) {
+      module_load_include('inc', 'myapi', 'includes/myapi.payment_billing');
+      myapi_payment_billing_save_from_node($node);
+    }
     module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
     if (myapi_payment_is_verification_transition($node)) {
       myapi_payment_apply_verification($node);
@@ -1839,7 +1849,9 @@ function myapi_node_presave($node) {
  *   includes/myapi.payment_receipt_issue.inc, which reserves the payment
  *   receipt (the verification-transition case is already covered by
  *   myapi_node_presave() above; this branch only covers direct creation,
- *   where $node->nid did not exist yet in presave).
+ *   where $node->nid did not exist yet in presave). Its first line stores the
+ *   "Datos de facturación" block (SPEC 144), before the receipt here and
+ *   before the Rule re-saves a payment created in "Nuevo".
  * - 'reclamo': delegates to myapi_claim_transaction_create_initial() in
  *   includes/myapi.claim_transaction_admin.inc (SPEC 57), which creates the
  *   claim's automatic initial transaction. Runs for every 'reclamo' creation
@@ -1909,6 +1921,10 @@ function myapi_node_insert($node) {
     return;
   }
   if ($node->type === 'pagos') {
+    // SPEC 144: first line, before the receipt below and before the Rule
+    // re-saves a payment created in "Nuevo" and completes it.
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_billing');
+    myapi_payment_billing_save_from_node($node);
     module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
     if (myapi_payment_field_value($node, 'field_estado_pago') === MYAPI_PAYMENT_STATUS_COMPLETED) {
       myapi_payment_notify_approved($node);
@@ -2068,7 +2084,9 @@ function myapi_node_update($node) {
  * Implements hook_node_delete().
  *
  * Glue only, and NEW IN SPEC 108 — this module had never implemented the hook.
- * One branch:
+ * Two branches:
+ * - 'pagos' (SPEC 144): deletes the payment's billing row
+ *   (includes/myapi.payment_billing.inc), which belongs to the payment.
  * - 'service_rating': delegates to myapi_service_rating_sync_provider()
  *   (includes/myapi.service_rating.inc), the same function the 'service_rating'
  *   branches of myapi_node_insert() and myapi_node_update() call, so moderating
@@ -2093,6 +2111,11 @@ function myapi_node_update($node) {
  * a node that is not a 'service_rating' is one string comparison.
  */
 function myapi_node_delete($node) {
+  if ($node->type === 'pagos') {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_billing');
+    myapi_payment_billing_delete($node->nid);
+    return;
+  }
   if ($node->type === 'service_rating') {
     module_load_include('inc', 'myapi', 'includes/myapi.service_rating');
     module_load_include('inc', 'myapi', 'includes/myapi.building_admin');

@@ -1305,6 +1305,103 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
   }
 
+  /* -------------------------------------------------------------------------
+   * SPEC 144: the billing block is stored before every emission.
+   * ---------------------------------------------------------------------- */
+
+  private function withBlock($node) {
+    $node->myapi_billing = array_map(function ($value) {
+      return " $value ";
+    }, self::PAYMENT_BILLING);
+    return $node;
+  }
+
+  /**
+   * The receipt froze the block, and the billing row was written before the
+   * receipt row: the order of the hooks, not only their result.
+   */
+  private function assertTheReceiptCarriesTheBlock() {
+    $this->assertCount(1, $this->receiptRows());
+    $row = (array) $this->receiptRows()[0];
+    $this->assertSame(self::PAYMENT_BILLING, json_decode($row['billing_snapshot'], TRUE));
+    $this->assertNull($row['billing_data_id']);
+
+    $tables = array_column(myapi_test_db_writes(), 'table');
+    $billing = array_search('myapi_payment_billing_data', $tables, TRUE);
+    $receipt = array_search('myapi_payment_receipts', $tables, TRUE);
+    $this->assertNotFalse($billing, 'the billing row was written');
+    $this->assertLessThan($receipt, $billing, 'before the receipt row');
+  }
+
+  public function testTheVerificationInPresaveIssuesWithTheBlock() {
+    $this->seedTriggers();
+
+    myapi_node_presave($this->withBlock($this->paymentNode('Nuevo', 'Pendiente de verificar')));
+
+    $this->assertTheReceiptCarriesTheBlock();
+  }
+
+  public function testACreationInCompletedIssuesWithTheBlock() {
+    $this->seedTriggers();
+    $node = $this->withBlock($this->paymentNode('Completado'));
+    unset($node->nid);
+
+    // node_save(): presave without nid stores nothing, then the nid, then insert.
+    myapi_node_presave($node);
+    $this->assertSame([], myapi_test_db_writes('myapi_payment_billing_data'));
+    $node->nid = self::PAYMENT;
+    myapi_node_insert($node);
+
+    $this->assertTheReceiptCarriesTheBlock();
+  }
+
+  public function testTheRuleCompletionIssuesWithTheBlockStoredOnInsert() {
+    $this->seedTriggers();
+    $node = $this->withBlock($this->paymentNode('Nuevo'));
+
+    myapi_node_insert($node);
+    $this->assertSame([], $this->receiptRows(), 'nothing is issued in "Nuevo"');
+    $this->assertCount(1, $GLOBALS['myapi_test_db']['myapi_payment_billing_data']);
+
+    // The Rule completes the same object and saves it a second time.
+    $node->original = clone $node;
+    $node->field_estado_pago[LANGUAGE_NONE][0]['value'] = 'Completado';
+    myapi_node_presave($node);
+    myapi_node_update($node);
+
+    $this->assertTheReceiptCarriesTheBlock();
+    $this->assertCount(1, $GLOBALS['myapi_test_db']['myapi_payment_billing_data']);
+  }
+
+  public function testACreationPendingStoresTheBlockForTheLaterVerification() {
+    $this->seedTriggers();
+
+    myapi_node_insert($this->withBlock($this->paymentNode('Pendiente de verificar')));
+    $this->assertSame([], $this->receiptRows());
+    $this->assertCount(1, $GLOBALS['myapi_test_db']['myapi_payment_billing_data']);
+
+    // Verified later, from a save that does not carry the block.
+    myapi_node_presave($this->paymentNode('Nuevo', 'Pendiente de verificar'));
+
+    $this->assertCount(1, $this->receiptRows());
+    $row = (array) $this->receiptRows()[0];
+    $this->assertSame(self::PAYMENT_BILLING, json_decode($row['billing_snapshot'], TRUE));
+  }
+
+  public function testAnEditOfAPaymentWithReceiptKeepsRowAndSnapshot() {
+    $this->seedTriggers();
+    myapi_node_insert($this->withBlock($this->paymentNode('Completado')));
+
+    $node = $this->paymentNode('Completado', 'Completado');
+    $node->myapi_billing = array_replace(self::PAYMENT_BILLING, ['first_name' => 'Otra']);
+    myapi_node_presave($node);
+    myapi_node_update($node);
+
+    $this->assertSame('Rosa', $GLOBALS['myapi_test_db']['myapi_payment_billing_data'][0]['first_name']);
+    $this->assertCount(1, $this->receiptRows());
+    $this->assertSame('Rosa', json_decode(((array) $this->receiptRows()[0])['billing_snapshot'], TRUE)['first_name']);
+  }
+
   public function testAPaymentThatIsCancelledIssuesNothing() {
     $this->seedTriggers();
     $node = $this->paymentNode('Anulado', 'Pendiente de verificar');

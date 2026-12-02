@@ -187,6 +187,27 @@ class PaymentBillingFormTest extends TestCase {
     $this->assertSame(self::VALUES, myapi_payment_billing_load(501));
   }
 
+  public function testDeletingThePaymentDeletesTheRow() {
+    require_once __DIR__ . '/../../myapi.module';
+    myapi_test_db_seed(['myapi_payment_billing_data' => [
+      $this->storedRow(self::VALUES),
+      $this->storedRow(self::VALUES, 501),
+    ]]);
+
+    myapi_node_delete($this->node());
+
+    $this->assertNull(myapi_payment_billing_load(500));
+    $this->assertSame(self::VALUES, myapi_payment_billing_load(501));
+  }
+
+  public function testADeleteFailureIsLoggedAndSwallowed() {
+    myapi_test_db_fail_writes('myapi_payment_billing_data');
+
+    myapi_payment_billing_delete(500);
+
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+  }
+
   public function testAWriteFailureIsLoggedAndSwallowed() {
     myapi_test_db_fail_writes('myapi_payment_billing_data');
 

@@ -316,13 +316,24 @@ function myapi_payment_billing_save_from_node($node) {
 /**
  * Deletes the billing row of a payment, if any.
  *
+ * A database failure is logged and swallowed, like the save: it never stops
+ * the payment from being saved or deleted.
+ *
  * @param int $payment_nid
  *   The payment (pagos) node id.
  */
 function myapi_payment_billing_delete($payment_nid) {
-  db_delete('myapi_payment_billing_data')
-    ->condition('payment_nid', (int) $payment_nid)
-    ->execute();
+  try {
+    db_delete('myapi_payment_billing_data')
+      ->condition('payment_nid', (int) $payment_nid)
+      ->execute();
+  }
+  catch (Exception $e) {
+    watchdog_exception('myapi', $e, 'Payment billing data delete failed for payment @nid: %message', [
+      '@nid'     => (int) $payment_nid,
+      '%message' => $e->getMessage(),
+    ]);
+  }
 }
 
 /**
