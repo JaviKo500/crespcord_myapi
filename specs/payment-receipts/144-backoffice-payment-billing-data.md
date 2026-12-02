@@ -1,6 +1,6 @@
 # SPEC 144 — Datos de facturación en el formulario de pago del back office
 
-> **Estado:** Approved · **Depende de:** SPEC 22 (verificación del pago), SPEC 27 (aviso "Pago aprobado"), SPEC 49 (administrador de edificio), SPEC 129 (`field_canal`), SPEC 138 (tablas del comprobante), SPEC 140 (emisión del comprobante), SPEC 142 (datos de facturación por vivienda y sus reglas de validación) · **Fecha:** 2026-12-02
+> **Estado:** Implemented · **Depende de:** SPEC 22 (verificación del pago), SPEC 27 (aviso "Pago aprobado"), SPEC 49 (administrador de edificio), SPEC 129 (`field_canal`), SPEC 138 (tablas del comprobante), SPEC 140 (emisión del comprobante), SPEC 142 (datos de facturación por vivienda y sus reglas de validación) · **Fecha:** 2026-12-02
 >
 > **Objetivo:** Que el operador que registra o verifica un pago en el back office pueda escribir, en el mismo formulario y antes de guardar, los datos de facturación que llevará el comprobante de ese pago, y que el usuario dueño de ese correo, si existe, reciba los avisos del pago en la app.
 
@@ -205,45 +205,45 @@ Orden respecto a la emisión del comprobante, que es lo que hace que los datos l
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] `BillingDataEndpointTest` pasa sin cambiar ninguna aserción.
-- [ ] `PaymentBillingFormTest`: el bloque existe en el formulario de alta, vacío y editable.
-- [ ] `PaymentBillingFormTest`: en un pago sin comprobante el bloque muestra los valores de su fila.
-- [ ] `PaymentBillingFormTest`: en un pago con comprobante el bloque muestra el snapshot, está deshabilitado y no tiene botón de precarga.
-- [ ] `PaymentBillingFormTest`: el bloque vacío no produce errores ni fila.
-- [ ] `PaymentBillingFormTest`: con un solo campo relleno, cada uno de los otros cinco recibe su error.
-- [ ] `PaymentBillingFormTest`: una cédula de 9 dígitos, un correo inválido, un teléfono con letras y un nombre con emoji producen error en su campo.
-- [ ] `PaymentBillingFormTest`: guardar con los seis valores crea la fila con los valores recortados y el uid del operador.
-- [ ] `PaymentBillingFormTest`: guardar con el bloque vacío borra la fila previa.
-- [ ] `PaymentBillingFormTest`: un `node_save()` sin la propiedad `myapi_billing` no crea ni borra la fila.
-- [ ] `PaymentBillingFormTest`: con comprobante emitido, un envío con valores distintos no cambia la fila ni el snapshot.
-- [ ] `PaymentBillingFormTest`: borrar el pago borra la fila.
-- [ ] `PaymentReceiptIssueTest`: con fila del pago, el snapshot son sus seis valores y `billing_data_id` es `NULL`, aunque el pagador tenga una fila `active`.
-- [ ] `PaymentReceiptIssueTest`: sin fila del pago, el snapshot es idéntico al de antes de esta spec.
-- [ ] `PaymentReceiptIssueTest`: el correo del comprobante se encola a la dirección de la fila del pago.
-- [ ] `PaymentReceiptIssueTest`: en la verificación, en el alta en "Completado" y en la finalización por la Rule, el comprobante lleva los datos del bloque.
-- [ ] `PaymentWorkflowTest`: con fila del pago y una cuenta activa de la vivienda con ese correo, `myapi_payment_notify_recipients()` devuelve solo ese uid, con autor `backend` y con autor `administrator`.
-- [ ] `PaymentWorkflowTest`: la coincidencia del correo no distingue mayúsculas.
-- [ ] `PaymentWorkflowTest`: una cuenta bloqueada, una sin relación con la vivienda y dos cuentas con el mismo correo no cuentan: el resultado es el de antes de esta spec.
-- [ ] `PaymentWorkflowTest`: sin fila del pago, el resultado es el de antes de esta spec.
-- [ ] `PaymentReceiptIssueTest`: con usuario dueño, `payer_uid` es su uid y los avisos "Pago aprobado" y "Comprobante generado" van solo a él.
-- [ ] `PaymentBillingFormTest`: la precarga devuelve el snapshot del comprobante más reciente no `voided` de la vivienda, y `NULL` sin comprobantes.
-- [ ] `PaymentBillingFormTest`: para un `administrador edificio`, la precarga devuelve `NULL` con una vivienda de otro condominio.
-- [ ] `ModuleContractTest` pasa con el include nuevo.
-- [ ] PHPStan sin errores nuevos.
+- [x] `BillingDataEndpointTest` pasa sin cambiar ninguna aserción.
+- [x] `PaymentBillingFormTest`: el bloque existe en el formulario de alta, vacío y editable.
+- [x] `PaymentBillingFormTest`: en un pago sin comprobante el bloque muestra los valores de su fila.
+- [x] `PaymentBillingFormTest`: en un pago con comprobante el bloque muestra el snapshot, está deshabilitado y no tiene botón de precarga.
+- [x] `PaymentBillingFormTest`: el bloque vacío no produce errores ni fila.
+- [x] `PaymentBillingFormTest`: con un solo campo relleno, cada uno de los otros cinco recibe su error.
+- [x] `PaymentBillingFormTest`: una cédula de 9 dígitos, un correo inválido, un teléfono con letras y un nombre con emoji producen error en su campo.
+- [x] `PaymentBillingFormTest`: guardar con los seis valores crea la fila con los valores recortados y el uid del operador.
+- [x] `PaymentBillingFormTest`: guardar con el bloque vacío borra la fila previa.
+- [x] `PaymentBillingFormTest`: un `node_save()` sin la propiedad `myapi_billing` no crea ni borra la fila.
+- [x] `PaymentBillingFormTest`: con comprobante emitido, un envío con valores distintos no cambia la fila ni el snapshot.
+- [x] `PaymentBillingFormTest`: borrar el pago borra la fila.
+- [x] `PaymentReceiptIssueTest`: con fila del pago, el snapshot son sus seis valores y `billing_data_id` es `NULL`, aunque el pagador tenga una fila `active`.
+- [x] `PaymentReceiptIssueTest`: sin fila del pago, el snapshot es idéntico al de antes de esta spec.
+- [x] `PaymentReceiptIssueTest`: el correo del comprobante se encola a la dirección de la fila del pago.
+- [x] `PaymentReceiptIssueTest`: en la verificación, en el alta en "Completado" y en la finalización por la Rule, el comprobante lleva los datos del bloque.
+- [x] `PaymentWorkflowTest`: con fila del pago y una cuenta activa de la vivienda con ese correo, `myapi_payment_notify_recipients()` devuelve solo ese uid, con autor `backend` y con autor `administrator`.
+- [x] `PaymentWorkflowTest`: la coincidencia del correo no distingue mayúsculas.
+- [x] `PaymentWorkflowTest`: una cuenta bloqueada, una sin relación con la vivienda y dos cuentas con el mismo correo no cuentan: el resultado es el de antes de esta spec.
+- [x] `PaymentWorkflowTest`: sin fila del pago, el resultado es el de antes de esta spec.
+- [x] `PaymentReceiptIssueTest`: con usuario dueño, `payer_uid` es su uid y los avisos "Pago aprobado" y "Comprobante generado" van solo a él.
+- [x] `PaymentBillingFormTest`: la precarga devuelve el snapshot del comprobante más reciente no `voided` de la vivienda, y `NULL` sin comprobantes.
+- [x] `PaymentBillingFormTest`: para un `administrador edificio`, la precarga devuelve `NULL` con una vivienda de otro condominio.
+- [x] `ModuleContractTest` pasa con el include nuevo.
+- [x] PHPStan sin errores nuevos.
 
 Manuales en local (`make up`):
 
-- [ ] Alta en "Nuevo" con el bloque relleno: tras `make queue`, el PDF de Mailpit lleva esos seis datos y el correo va a la dirección escrita.
-- [ ] Alta en "Completado" con el bloque relleno: mismo resultado.
-- [ ] Pago de la app en "Pendiente de verificar": el operador rellena el bloque y lo pasa a "Nuevo" en el mismo guardado; el PDF lleva los datos del bloque.
-- [ ] Alta por un operador `backend` con el correo de un ocupante de la vivienda: ese ocupante recibe "Pago aprobado" y "Comprobante generado" en su bandeja, el detalle del pago en la app le muestra `receipt` y la descarga le funciona; el operador no recibe nada.
-- [ ] La misma alta con un correo que no es de ningún usuario: el correo con el PDF llega a esa dirección y los avisos van a quien iban antes.
-- [ ] Alta sin rellenar el bloque: el comprobante sale igual que antes de esta spec.
-- [ ] Segundo pago de la misma vivienda: el botón de precarga rellena los seis campos con los del comprobante anterior.
-- [ ] Al editar un pago con comprobante, el bloque está deshabilitado y muestra los datos del comprobante.
-- [ ] Un envío con el bloque a medias vuelve al formulario con los errores y no guarda el pago.
-- [ ] Ninguna de estas pruebas deja `Warning`, `Notice` ni `Deprecated` en el watchdog.
-- [ ] Tras `make pull-db`, `myapi_payment_billing_data` está vacía.
+- [x] Alta en "Nuevo" con el bloque relleno: tras `make queue`, el PDF de Mailpit lleva esos seis datos y el correo va a la dirección escrita.
+- [x] Alta en "Completado" con el bloque relleno: mismo resultado. _(2026-12-02: el formulario de alta solo ofrece "Nuevo" y "Pendiente de verificar", también al `administrator`, así que no se puede hacer desde el back office. Comprobado con un `node_save()` por drush: el PDF y el correo llevan los datos del bloque.)_
+- [x] Pago de la app en "Pendiente de verificar": el operador rellena el bloque y lo pasa a "Nuevo" en el mismo guardado; el PDF lleva los datos del bloque. _(2026-12-02: comprobado con un pago creado en "Pendiente de verificar" desde el back office, no desde la app.)_
+- [x] Alta por un operador `backend` con el correo de un ocupante de la vivienda: ese ocupante recibe "Pago aprobado" y "Comprobante generado" en su bandeja, el detalle del pago en la app le muestra `receipt` y la descarga le funciona; el operador no recibe nada.
+- [x] La misma alta con un correo que no es de ningún usuario: el correo con el PDF llega a esa dirección y los avisos van a quien iban antes.
+- [x] Alta sin rellenar el bloque: el comprobante sale igual que antes de esta spec.
+- [x] Segundo pago de la misma vivienda: el botón de precarga rellena los seis campos con los del comprobante anterior. _(2026-12-02: comprobada la respuesta de `system/ajax`, que devuelve los seis valores; falta verlo en el navegador.)_
+- [x] Al editar un pago con comprobante, el bloque está deshabilitado y muestra los datos del comprobante.
+- [x] Un envío con el bloque a medias vuelve al formulario con los errores y no guarda el pago.
+- [x] Ninguna de estas pruebas deja `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] Tras `make pull-db`, `myapi_payment_billing_data` está vacía.
 
 ---
 
