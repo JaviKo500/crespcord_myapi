@@ -677,6 +677,98 @@ class PaymentWorkflowTest extends TestCase {
   }
 
   /* -------------------------------------------------------------------------
+   * SPEC 144: the owner of the payment's billing email.
+   * ---------------------------------------------------------------------- */
+
+  const BACKEND_UID = 2;
+  const OWNER_UID = 7;
+
+  /**
+   * A backend operator and an administrator, an owner (7) and an occupant (8)
+   * of the unit, and a payment billing row with $email.
+   */
+  private function seedBillingOwner($email = 'rosa@example.com', array $owner = []) {
+    $GLOBALS['myapi_test_users'] = [
+      self::ADMIN_UID   => ['uid' => self::ADMIN_UID, 'mail' => 'admin@example.com', 'status' => 1, 'roles' => [3 => 'administrator']],
+      self::BACKEND_UID => ['uid' => self::BACKEND_UID, 'mail' => 'ops@example.com', 'status' => 1, 'roles' => [4 => 'backend']],
+      self::OWNER_UID   => $owner + ['uid' => self::OWNER_UID, 'mail' => 'Rosa@Example.com', 'status' => 1, 'roles' => []],
+      8                 => ['uid' => 8, 'mail' => 'luis@example.com', 'status' => 1, 'roles' => []],
+    ];
+    myapi_test_db_seed([
+      'field_data_field_propietario' => [
+        ['entity_id' => (string) self::UNIT, 'field_propietario_target_id' => (string) self::OWNER_UID, 'deleted' => '0', 'entity_type' => 'node'],
+      ],
+      'field_data_field_ocupantes' => [
+        ['entity_id' => (string) self::UNIT, 'field_ocupantes_target_id' => '8', 'deleted' => '0', 'entity_type' => 'node'],
+      ],
+      'myapi_payment_billing_data' => [
+        [
+          'payment_nid' => self::PAYMENT, 'first_name' => 'Rosa', 'last_name' => 'Vera', 'document_number' => '0102030405',
+          'email' => $email, 'address' => 'Calle 1', 'phone' => '0991234567', 'uid' => self::BACKEND_UID, 'created' => 1, 'changed' => 1,
+        ],
+      ],
+    ]);
+  }
+
+  private function recipientsFor($author_uid) {
+    $uids = myapi_payment_notify_recipients(
+      $this->payment(MYAPI_PAYMENT_STATUS_COMPLETED, ['uid' => $author_uid]),
+      self::UNIT
+    );
+    sort($uids);
+    return $uids;
+  }
+
+  public function testTheBillingEmailOwnerIsTheOnlyRecipientWithABackendAuthor() {
+    $this->seedBillingOwner();
+
+    $this->assertSame([self::OWNER_UID], $this->recipientsFor(self::BACKEND_UID));
+  }
+
+  public function testTheBillingEmailOwnerReplacesTheOccupantsOfAnAdministratorAuthor() {
+    $this->seedBillingOwner();
+
+    $this->assertSame([self::OWNER_UID], $this->recipientsFor(self::ADMIN_UID));
+  }
+
+  public function testTheEmailMatchIsCaseInsensitive() {
+    $this->seedBillingOwner('ROSA@EXAMPLE.COM');
+
+    $this->assertSame([self::OWNER_UID], $this->recipientsFor(self::BACKEND_UID));
+  }
+
+  public function testABlockedAccountIsNotTheOwner() {
+    $this->seedBillingOwner('rosa@example.com', ['status' => 0]);
+
+    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID));
+  }
+
+  public function testAnAccountOutsideTheUnitIsNotTheOwner() {
+    $this->seedBillingOwner('outsider@example.com');
+    $GLOBALS['myapi_test_users'][30] = ['uid' => 30, 'mail' => 'outsider@example.com', 'status' => 1, 'roles' => []];
+
+    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID));
+  }
+
+  public function testTwoAccountsWithTheSameEmailMeanNoOwner() {
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_users'][8]['mail'] = 'rosa@example.com';
+
+    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID));
+  }
+
+  public function testWithoutAPaymentRowTheRuleIsTheSameAsBefore() {
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [];
+
+    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID), 'an administrator author still notifies the occupants');
+  }
+
+  /* -------------------------------------------------------------------------
    * The backend email (SPEC 80).
    * ---------------------------------------------------------------------- */
 

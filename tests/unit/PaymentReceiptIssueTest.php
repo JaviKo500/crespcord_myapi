@@ -1197,6 +1197,63 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertCount(1, $this->receiptRows());
   }
 
+  /**
+   * A backend operator (2), an owner of the unit (7) whose mail is the
+   * payment row's email, and an occupant (22) who must not be told.
+   */
+  private function seedBillingOwner() {
+    $GLOBALS['myapi_test_users'] = [
+      2  => ['uid' => 2, 'mail' => 'ops@example.com', 'status' => 1, 'roles' => [4 => 'backend']],
+      7  => ['uid' => 7, 'mail' => 'ROSA@example.com', 'status' => 1, 'roles' => [], 'language' => 'en'],
+      22 => ['uid' => 22, 'mail' => 'luis@example.com', 'status' => 1, 'roles' => []],
+    ];
+    $GLOBALS['myapi_test_db']['field_data_field_propietario'] = [
+      ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_propietario_target_id' => '7'],
+    ];
+    $GLOBALS['myapi_test_db']['field_data_field_ocupante'] = [
+      ['entity_id' => self::UNIT, 'entity_type' => 'node', 'deleted' => 0, 'field_ocupante_target_id' => '22'],
+    ];
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [$this->paymentBillingRow()];
+  }
+
+  private function notifiedUids($type) {
+    $uids = [];
+    foreach (myapi_test_db_writes('myapi_notifications') as $write) {
+      foreach ($write['rows'] ?? [] as $row) {
+        if ($row['type'] === $type) {
+          $uids[] = $row['uid'];
+        }
+      }
+    }
+    return $uids;
+  }
+
+  public function testWithABillingOwnerThePayerAndTheApprovalAreTheOwnersOnly() {
+    $this->seedTriggers();
+    $this->seedBillingOwner();
+    $node = $this->paymentNode('Nuevo', 'Pendiente de verificar');
+    $node->uid = 2;
+
+    myapi_payment_apply_verification($node);
+
+    $this->assertSame(7, ((array) $this->receiptRows()[0])['payer_uid']);
+    $this->assertSame([7], $this->notifiedUids('payment_approved'));
+  }
+
+  public function testWithABillingOwnerTheReceiptGeneratedNoticeAndMailAreTheOwners() {
+    $this->seedPendingReceipt(['payer_uid' => 7, 'billing_snapshot' => json_encode(self::PAYMENT_BILLING)]);
+    $GLOBALS['myapi_test_nodes'][self::PAYMENT]->uid = 2;
+    $this->seedBillingOwner();
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame([7], $this->notifiedUids('payment_receipt_generated'));
+    $items = $this->mailItems();
+    $this->assertCount(1, $items);
+    $this->assertSame('rosa@example.com', $items[0]['to'], 'the address the operator typed');
+    $this->assertSame('en', $items[0]['params']['lang'], "in the owner's language");
+  }
+
   public function testApplyVerificationThatFailsItsPreconditionsIssuesNothing() {
     $this->seedTriggers();
     $node = $this->paymentNode('Nuevo', 'Pendiente de verificar');

@@ -130,6 +130,50 @@ function myapi_payment_billing_delete($payment_nid) {
 }
 
 /**
+ * The user who owns the billing email of a payment, if any.
+ *
+ * The account whose mail matches the payment row's email, case-insensitively,
+ * that is active and is an owner or occupant of the payment's unit. None, or
+ * more than one, means there is no owner.
+ *
+ * Resolved every time and never stored: a resident who changes their email or
+ * leaves the unit stops being the owner, and the caller falls back to its
+ * usual rule.
+ *
+ * @param int $payment_nid
+ *   The payment (pagos) node id.
+ * @param int $unit_nid
+ *   The payment's unit (vivienda) node id.
+ *
+ * @return int|null
+ *   The owner's uid, or NULL.
+ */
+function myapi_payment_billing_owner_uid($payment_nid, $unit_nid) {
+  $billing = myapi_payment_billing_load($payment_nid);
+  if ($billing === NULL || $billing['email'] === '') {
+    return NULL;
+  }
+
+  module_load_include('inc', 'myapi', 'includes/myapi.unit_access');
+  $member_uids = myapi_unit_member_uids([(int) $unit_nid], 'todos');
+  if (!$member_uids) {
+    return NULL;
+  }
+
+  $email = drupal_strtolower($billing['email']);
+  $matches = [];
+  foreach (user_load_multiple($member_uids) as $account) {
+    if ((int) $account->status === 1
+      && isset($account->mail) && is_string($account->mail)
+      && drupal_strtolower($account->mail) === $email) {
+      $matches[] = (int) $account->uid;
+    }
+  }
+
+  return count($matches) === 1 ? $matches[0] : NULL;
+}
+
+/**
  * Whether a payment already has a receipt row, in any status.
  *
  * Read here rather than through myapi_payment_receipt_issue_exists(), so this

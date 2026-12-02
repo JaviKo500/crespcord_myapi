@@ -477,12 +477,26 @@ function myapi_payment_notify_cancelled($node) {
  * Falls back to node->uid if the unit has no resolvable occupant, so the
  * notification is never lost.
  *
+ * Before all of that (SPEC 144): when an operator typed billing data for the
+ * payment in the back office form and its email belongs to an active owner or
+ * occupant of the unit, that user is the only recipient, whatever the
+ * author's role. This function also decides the receipt's payer_uid, so the
+ * three notifications and the payer stay in agreement.
+ *
  * @param object   $node     The 'pagos' node.
  * @param int|null $unit_id  The resolved 'vivienda' nid, or NULL.
  *
  * @return array  List of recipient uids.
  */
 function myapi_payment_notify_recipients($node, $unit_id) {
+  if ($unit_id !== NULL && !empty($node->nid)) {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_billing');
+    $owner_uid = myapi_payment_billing_owner_uid((int) $node->nid, (int) $unit_id);
+    if ($owner_uid !== NULL) {
+      return [$owner_uid];
+    }
+  }
+
   $author = user_load($node->uid);
   if ($author && !empty($author->roles) && in_array('administrator', $author->roles)) {
     if ($unit_id !== NULL) {
