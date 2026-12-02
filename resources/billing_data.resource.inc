@@ -39,7 +39,7 @@ module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
  */
 function myapi_billing_data_dispatch($unit_nid, $id = NULL) {
   $method = myapi_request_method();
-  if (!in_array($method, ['GET'], TRUE)) {
+  if (!in_array($method, ['GET', 'POST'], TRUE)) {
     myapi_error('method_not_allowed', 405);
   }
 
@@ -48,6 +48,9 @@ function myapi_billing_data_dispatch($unit_nid, $id = NULL) {
 
   if ($id === NULL && $method === 'GET') {
     myapi_billing_data_list($uid, $unit_nid);
+  }
+  elseif ($id === NULL && $method === 'POST') {
+    myapi_billing_data_create($uid, $unit_nid, myapi_request_body());
   }
   else {
     myapi_error('method_not_allowed', 405);
@@ -86,6 +89,176 @@ function myapi_billing_data_require_unit($uid, $unit_nid) {
  */
 function myapi_billing_data_list($uid, $unit_nid) {
   myapi_billing_data_respond_list($uid, $unit_nid);
+}
+
+/**
+ * Handles POST /api/v1/units/%/billing-data.
+ *
+ * Takes the body as an argument because myapi_request_body() reads
+ * php://input, which a unit test cannot write.
+ *
+ * @param int $uid
+ *   The authenticated user.
+ * @param int $unit_nid
+ *   The unit, already checked.
+ * @param mixed $body
+ *   The decoded JSON body.
+ */
+function myapi_billing_data_create($uid, $unit_nid, $body) {
+  $result = myapi_billing_data_validate($body);
+  if (!$result['ok']) {
+    myapi_error($result['error_code'], 422, ['@field' => $result['field']]);
+  }
+
+  // The new record is the active one (SPEC 142, decision 4): the others go
+  // inactive in the same transaction, so a failed insert leaves them as they
+  // were.
+  $transaction = db_transaction();
+  try {
+    myapi_billing_data_deactivate_all($uid, $unit_nid);
+
+    db_insert('myapi_receipt_billing_data')
+      ->fields($result['values'] + [
+        'uid'      => $uid,
+        'unit_nid' => $unit_nid,
+        'status'   => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+        'created'  => REQUEST_TIME,
+        'changed'  => REQUEST_TIME,
+      ])
+      ->execute();
+  }
+  catch (Exception $e) {
+    myapi_billing_data_write_failed($transaction, $e);
+  }
+  unset($transaction);
+
+  myapi_billing_data_respond_list($uid, $unit_nid, 201, 'billing_data_created');
+}
+
+/**
+ * Moves the user's active record(s) for the unit to inactive.
+ *
+ * "Record(s)": there should be at most one, but nothing in the database
+ * enforces it, so every active row goes, which also heals a pair left by a
+ * race (SPEC 142, risks). Must run inside the caller's transaction.
+ *
+ * 'changed' is left alone: it tells the user when they last edited the
+ * record, and selecting another one is not an edit of this one.
+ *
+ * @param int $uid
+ *   The user.
+ * @param int $unit_nid
+ *   The unit.
+ */
+function myapi_billing_data_deactivate_all($uid, $unit_nid) {
+  db_update('myapi_receipt_billing_data')
+    ->fields(['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE])
+    ->condition('uid', $uid)
+    ->condition('unit_nid', $unit_nid)
+    ->condition('status', MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE)
+    ->execute();
+}
+
+/**
+ * Rolls back a failed write, logs it and answers 500 server_error.
+ *
+ * @param object $transaction
+ *   The open transaction.
+ * @param Exception $e
+ *   What the write threw.
+ */
+function myapi_billing_data_write_failed($transaction, Exception $e) {
+  $transaction->rollback();
+  watchdog_exception('myapi', $e, 'Billing data write failed: %message', ['%message' => $e->getMessage()]);
+  myapi_error('server_error', 500);
+}
+
+/**
+ * Validates a billing data body.
+ *
+ * Every key is required and stops at the first error, in the order of the
+ * rules table of SPEC 142. A key outside the six is invalid_field: 'active'
+ * included, because a new record is always the active one.
+ *
+ * @param mixed $body
+ *   The decoded JSON body.
+ *
+ * @return array
+ *   ['ok' => TRUE, 'values' => [column => trimmed value]] or
+ *   ['ok' => FALSE, 'error_code' => string, 'field' => string].
+ */
+function myapi_billing_data_validate($body) {
+  if (!is_array($body)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field', 'field' => 'body'];
+  }
+
+  $validators = myapi_billing_data_validators();
+
+  foreach (array_keys($body) as $key) {
+    if (!isset($validators[$key])) {
+      return ['ok' => FALSE, 'error_code' => 'invalid_field', 'field' => (string) $key];
+    }
+  }
+
+  $values = [];
+  foreach ($validators as $key => $validator) {
+    if (!array_key_exists($key, $body)) {
+      return ['ok' => FALSE, 'error_code' => 'missing_field', 'field' => $key];
+    }
+    $result = $validator($body[$key]);
+    if (!$result['ok']) {
+      return ['ok' => FALSE, 'error_code' => $result['error_code'], 'field' => $key];
+    }
+    $values[$key] = $result['value'];
+  }
+
+  return ['ok' => TRUE, 'values' => $values];
+}
+
+/**
+ * The editable keys, in the order they are validated, and their rule.
+ *
+ * @return callable[]
+ *   Key => validator returning ['ok', 'value'] or ['ok', 'error_code'].
+ */
+function myapi_billing_data_validators() {
+  return [
+    'first_name'      => 'myapi_validate_person_name',
+    'last_name'       => 'myapi_validate_person_name',
+    'document_number' => 'myapi_validate_document_number',
+    'email'           => 'myapi_billing_data_validate_email',
+    'address'         => function ($value) {
+      return myapi_validate_plain_text($value, 255);
+    },
+    'phone'           => 'myapi_validate_phone',
+  ];
+}
+
+/**
+ * Validates the billing email: 1 to 254 characters and valid_email_address().
+ *
+ * @param mixed $value
+ *   Raw value from the decoded body.
+ *
+ * @return array
+ *   ['ok' => TRUE, 'value' => string] with the trimmed value, or
+ *   ['ok' => FALSE, 'error_code' => string].
+ */
+function myapi_billing_data_validate_email($value) {
+  if (!is_string($value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  $value = trim($value);
+  if (drupal_strlen($value) < 1) {
+    return ['ok' => FALSE, 'error_code' => 'field_too_short'];
+  }
+  if (drupal_strlen($value) > 254) {
+    return ['ok' => FALSE, 'error_code' => 'field_too_long'];
+  }
+  if (!valid_email_address($value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  return ['ok' => TRUE, 'value' => $value];
 }
 
 /**

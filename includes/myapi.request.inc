@@ -347,6 +347,23 @@ function myapi_parse_optional_id_param($name) {
  *                ['ok' => FALSE, 'error_code' => string].
  */
 function myapi_validate_person_name($value) {
+  return myapi_validate_plain_text($value, 128);
+}
+
+/**
+ * Validates a single-line text: 1 to $max_length characters, no control
+ * characters and no 4-byte UTF-8 characters (SPEC 142).
+ *
+ * The rule behind myapi_validate_person_name() and the billing address. The
+ * 4-byte ban is there because the columns are utf8, not utf8mb4.
+ *
+ * @param mixed $value  Raw value from the decoded body.
+ * @param int $max_length  Maximum length, in characters.
+ *
+ * @return array  ['ok' => TRUE, 'value' => string] with the trimmed value, or
+ *                ['ok' => FALSE, 'error_code' => string].
+ */
+function myapi_validate_plain_text($value, $max_length) {
   if (!is_string($value)) {
     return ['ok' => FALSE, 'error_code' => 'invalid_field'];
   }
@@ -354,7 +371,7 @@ function myapi_validate_person_name($value) {
   if (drupal_strlen($value) < 1) {
     return ['ok' => FALSE, 'error_code' => 'field_too_short'];
   }
-  if (drupal_strlen($value) > 128) {
+  if (drupal_strlen($value) > $max_length) {
     return ['ok' => FALSE, 'error_code' => 'field_too_long'];
   }
   // \p{Cc}: C0 and C1 controls and DEL. [\x{10000}-\x{10FFFF}]: every code

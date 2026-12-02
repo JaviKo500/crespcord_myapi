@@ -278,6 +278,10 @@ if (!function_exists('form_set_error')) {
  * A DatabaseTransaction that only counts (SPEC 135): how many are open right
  * now, in $GLOBALS['myapi_test_transactions_open']. Like Drupal's, it ends
  * when the object is destroyed.
+ *
+ * rollback() counts too (SPEC 142), in $GLOBALS['myapi_test_transaction_rollbacks'],
+ * so a test can assert a failed write asked for one. It does NOT undo the
+ * fixture writes made before it: the fixtures are not a database.
  */
 class MyapiTestTransaction {
 
@@ -286,6 +290,7 @@ class MyapiTestTransaction {
   }
 
   public function rollback() {
+    $GLOBALS['myapi_test_transaction_rollbacks'] = ($GLOBALS['myapi_test_transaction_rollbacks'] ?? 0) + 1;
   }
 
   public function __destruct() {

@@ -155,6 +155,68 @@ class BillingDataEndpointTest extends TestCase {
     return array_column($result['json']['data']['items'], 'id');
   }
 
+  /**
+   * A complete, valid body for POST.
+   */
+  private function validBody(array $overrides = []) {
+    return $overrides + [
+      'first_name'      => 'Juan',
+      'last_name'       => 'Pérez',
+      'document_number' => '1712345678001',
+      'email'           => 'facturas@example.com',
+      'address'         => 'Av. Amazonas N34-12, Quito',
+      'phone'           => '+593 99 123 4567',
+    ];
+  }
+
+  /**
+   * Runs the POST handler with a body, as UID on UNIT.
+   *
+   * myapi_request_body() reads php://input, which a unit test cannot write, so
+   * the body cases call myapi_billing_data_create() — everything the
+   * dispatcher does after the token and the unit — with the body as an
+   * argument. The token and unit half goes through the dispatcher in the guard
+   * cases below.
+   *
+   * The write log is reset first, so what a case reads back is this request's
+   * writes only, even after earlier requests in the same case succeeded.
+   */
+  private function post($body, $uid = self::UID, $unit = self::UNIT) {
+    $GLOBALS['myapi_test_db_writes'] = [];
+
+    return myapi_test_capture(function () use ($body, $uid, $unit) {
+      myapi_billing_data_create($uid, $unit, $body);
+    });
+  }
+
+  /**
+   * The fixture rows of the table, as id => status, for one user and unit.
+   */
+  private function statuses($uid = self::UID, $unit = self::UNIT) {
+    $statuses = [];
+    foreach ($GLOBALS['myapi_test_db']['myapi_receipt_billing_data'] ?? [] as $row) {
+      $row = (array) $row;
+      if ((int) $row['uid'] === $uid && (int) $row['unit_nid'] === $unit) {
+        $statuses[(int) $row['id']] = $row['status'];
+      }
+    }
+    ksort($statuses);
+
+    return $statuses;
+  }
+
+  /**
+   * Asserts a 422 with the given error_code and @field, and that nothing was
+   * written.
+   */
+  private function assert422(array $result, $error_code, $field, $label = '') {
+    $this->assertSame(422, $result['status'], $label);
+    $this->assertFalse($result['json']['success'], $label);
+    $this->assertSame($error_code, $result['json']['error_code'], $label);
+    $this->assertSame(myapi_t($error_code, ['@field' => $field]), $result['json']['error'], $label);
+    $this->assertSame([], myapi_test_db_writes('myapi_receipt_billing_data'), $label . ': wrote to the table');
+  }
+
   /* -------------------------------------------------------------------------
    * GET.
    * ---------------------------------------------------------------------- */
@@ -288,40 +350,58 @@ class BillingDataEndpointTest extends TestCase {
    * ---------------------------------------------------------------------- */
 
   /**
-   * No token: 401 missing_authorization, before any table is read.
+   * Every implemented method, on the route it belongs to.
    */
-  public function testGetWithoutTokenIs401() {
-    $this->seed([], FALSE);
-
-    $result = $this->request();
-
-    $this->assertSame(401, $result['status']);
-    $this->assertSame('missing_authorization', $result['json']['error_code']);
+  private function implementedRequests() {
+    return [
+      ['GET', NULL],
+      ['POST', NULL],
+    ];
   }
 
   /**
-   * An unknown token: 401 invalid_token.
+   * No token: 401 missing_authorization, on every method.
    */
-  public function testGetWithAnUnknownTokenIs401() {
+  public function testWithoutTokenIs401() {
+    $this->seed([], FALSE);
+
+    foreach ($this->implementedRequests() as [$method, $id]) {
+      $result = $this->request($method, self::UNIT, $id);
+
+      $this->assertSame(401, $result['status'], $method);
+      $this->assertSame('missing_authorization', $result['json']['error_code'], $method);
+    }
+  }
+
+  /**
+   * An unknown token: 401 invalid_token, on every method.
+   */
+  public function testWithAnUnknownTokenIs401() {
     $this->seed();
     $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer not-a-real-access-token';
 
-    $result = $this->request();
+    foreach ($this->implementedRequests() as [$method, $id]) {
+      $result = $this->request($method, self::UNIT, $id);
 
-    $this->assertSame(401, $result['status']);
-    $this->assertSame('invalid_token', $result['json']['error_code']);
+      $this->assertSame(401, $result['status'], $method);
+      $this->assertSame('invalid_token', $result['json']['error_code'], $method);
+    }
   }
 
   /**
-   * A unit the user neither owns nor occupies: 403 unit_access_denied.
+   * A unit the user neither owns nor occupies: 403 unit_access_denied, on
+   * every method, and nothing written.
    */
-  public function testGetOnAForeignUnitIs403() {
+  public function testAForeignUnitIs403() {
     $this->seed();
 
-    $result = $this->request('GET', self::FOREIGN_UNIT);
+    foreach ($this->implementedRequests() as [$method, $id]) {
+      $result = $this->request($method, self::FOREIGN_UNIT, $id);
 
-    $this->assertSame(403, $result['status']);
-    $this->assertSame('unit_access_denied', $result['json']['error_code']);
+      $this->assertSame(403, $result['status'], $method);
+      $this->assertSame('unit_access_denied', $result['json']['error_code'], $method);
+    }
+    $this->assertSame([], myapi_test_db_writes('myapi_receipt_billing_data'));
   }
 
   /**
@@ -359,6 +439,313 @@ class BillingDataEndpointTest extends TestCase {
       $this->assertSame(405, $result['status'], $method . ' ' . var_export($id, TRUE));
       $this->assertSame('method_not_allowed', $result['json']['error_code']);
     }
+  }
+
+  /* -------------------------------------------------------------------------
+   * POST: validation.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * Each of the six keys is required: missing_field naming it.
+   */
+  public function testPostWithoutAnyOfTheSixKeysIs422MissingField() {
+    $this->seed();
+
+    foreach (array_keys($this->validBody()) as $key) {
+      $body = $this->validBody();
+      unset($body[$key]);
+
+      $this->assert422($this->post($body), 'missing_field', $key, $key);
+    }
+  }
+
+  /**
+   * An empty object is missing its first key.
+   */
+  public function testPostWithAnEmptyObjectIs422MissingFirstName() {
+    $this->seed();
+
+    $this->assert422($this->post([]), 'missing_field', 'first_name');
+  }
+
+  /**
+   * No body, or a body that is not an object: invalid_field 'body'.
+   */
+  public function testPostWithoutAnObjectBodyIs422() {
+    $this->seed();
+
+    foreach ([NULL, 'text', 12, TRUE] as $body) {
+      $this->assert422($this->post($body), 'invalid_field', 'body', var_export($body, TRUE));
+    }
+  }
+
+  /**
+   * A key outside the six is invalid_field naming it, 'active' included.
+   */
+  public function testPostWithAnUnknownKeyIs422() {
+    $this->seed();
+
+    foreach (['active' => TRUE, 'uid' => 8, 'status' => 'active', 'id' => 1, 'unit_nid' => 46] as $key => $value) {
+      $this->assert422($this->post($this->validBody([$key => $value])), 'invalid_field', $key, $key);
+    }
+  }
+
+  /**
+   * null and "" are refused on every key.
+   */
+  public function testPostWithNullOrEmptyValuesIs422() {
+    $this->seed();
+
+    foreach (array_keys($this->validBody()) as $key) {
+      $this->assert422($this->post($this->validBody([$key => NULL])), 'invalid_field', $key, $key . ' null');
+
+      $result = $this->post($this->validBody([$key => '']));
+      $this->assertSame(422, $result['status'], $key . ' ""');
+      $this->assertSame([], myapi_test_db_writes('myapi_receipt_billing_data'));
+    }
+  }
+
+  /**
+   * Non-string values are invalid_field.
+   */
+  public function testPostWithNonStringValuesIs422() {
+    $this->seed();
+
+    foreach (array_keys($this->validBody()) as $key) {
+      foreach ([1712345678, ['a'], TRUE] as $value) {
+        $this->assert422($this->post($this->validBody([$key => $value])), 'invalid_field', $key, $key);
+      }
+    }
+  }
+
+  /**
+   * Validation stops at the first error, in the order of the rules table.
+   */
+  public function testPostReportsTheFirstErrorInTableOrder() {
+    $this->seed();
+
+    $body = $this->validBody(['phone' => 'x', 'email' => 'x', 'last_name' => '']);
+
+    $this->assert422($this->post($body), 'field_too_short', 'last_name');
+  }
+
+  /**
+   * first_name and last_name: 1 to 128 characters after trim, no control and
+   * no 4-byte characters.
+   */
+  public function testPostNameLimits() {
+    $this->seed();
+
+    foreach (['first_name', 'last_name'] as $key) {
+      $this->assertSame(201, $this->post($this->validBody([$key => 'J']))['status'], $key . ' 1');
+      $this->assertSame(201, $this->post($this->validBody([$key => str_repeat('ñ', 128)]))['status'], $key . ' 128');
+      $this->assert422($this->post($this->validBody([$key => str_repeat('a', 129)])), 'field_too_long', $key, $key . ' 129');
+      $this->assert422($this->post($this->validBody([$key => '   '])), 'field_too_short', $key, $key . ' blank');
+      $this->assert422($this->post($this->validBody([$key => "Ju\x07an"])), 'invalid_field', $key, $key . ' control');
+      $this->assert422($this->post($this->validBody([$key => "Juan \u{1F600}"])), 'invalid_field', $key, $key . ' 4-byte');
+    }
+  }
+
+  /**
+   * document_number: exactly 10 or 13 digits.
+   */
+  public function testPostDocumentNumberLimits() {
+    $this->seed();
+
+    $this->assertSame(201, $this->post($this->validBody(['document_number' => '1712345678']))['status'], '10 digits');
+    $this->assertSame(201, $this->post($this->validBody(['document_number' => '1712345678001']))['status'], '13 digits');
+    $this->assertSame(201, $this->post($this->validBody(['document_number' => ' 1712345678 ']))['status'], 'trimmed');
+
+    foreach (['171234567', '17123456780', '17123456780012', '171234567A', '1712-345678'] as $value) {
+      $this->assert422($this->post($this->validBody(['document_number' => $value])), 'invalid_field', 'document_number', $value);
+    }
+  }
+
+  /**
+   * email: 1 to 254 characters and a valid address.
+   */
+  public function testPostEmailLimits() {
+    $this->seed();
+
+    // 64 + 1 + 189 = 254 characters, every label under 64.
+    $domain = str_repeat('b', 63) . '.' . str_repeat('c', 63) . '.' . str_repeat('d', 57) . '.com';
+    $email254 = str_repeat('a', 64) . '@' . $domain;
+    $this->assertSame(254, strlen($email254), 'fixture sanity');
+
+    $this->assertSame(201, $this->post($this->validBody(['email' => $email254]))['status'], '254');
+    $this->assert422($this->post($this->validBody(['email' => 'a' . $email254])), 'field_too_long', 'email', '255');
+    $this->assert422($this->post($this->validBody(['email' => 'facturas.example.com'])), 'invalid_field', 'email', 'no @');
+    $this->assert422($this->post($this->validBody(['email' => '  '])), 'field_too_short', 'email', 'blank');
+  }
+
+  /**
+   * address: 1 to 255 characters, no control and no 4-byte characters.
+   */
+  public function testPostAddressLimits() {
+    $this->seed();
+
+    $this->assertSame(201, $this->post($this->validBody(['address' => 'A']))['status'], '1');
+    $this->assertSame(201, $this->post($this->validBody(['address' => str_repeat('é', 255)]))['status'], '255');
+    $this->assert422($this->post($this->validBody(['address' => str_repeat('a', 256)])), 'field_too_long', 'address', '256');
+    $this->assert422($this->post($this->validBody(['address' => ''])), 'field_too_short', 'address', 'empty');
+    $this->assert422($this->post($this->validBody(['address' => "Av.\nAmazonas"])), 'invalid_field', 'address', 'newline');
+    $this->assert422($this->post($this->validBody(['address' => "Av. \u{1F3E0}"])), 'invalid_field', 'address', '4-byte');
+  }
+
+  /**
+   * phone: 7 to 20 characters of digits, spaces, '+' and '-'.
+   */
+  public function testPostPhoneLimits() {
+    $this->seed();
+
+    $this->assertSame(201, $this->post($this->validBody(['phone' => '0999999']))['status'], '7');
+    $this->assertSame(201, $this->post($this->validBody(['phone' => '+593 99-123-4567 890']))['status'], '20');
+    $this->assert422($this->post($this->validBody(['phone' => '099999'])), 'field_too_short', 'phone', '6');
+    $this->assert422($this->post($this->validBody(['phone' => '+593 99-123-4567 8901'])), 'field_too_long', 'phone', '21');
+    $this->assert422($this->post($this->validBody(['phone' => '0999 ABC 999'])), 'invalid_field', 'phone', 'letters');
+  }
+
+  /* -------------------------------------------------------------------------
+   * POST: saving.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * The first record: 201 with the message, first in items and active, the
+   * values trimmed, uid and unit from the token and the route.
+   */
+  public function testPostCreatesTheFirstRecordAsActive() {
+    $this->seed();
+
+    $result = $this->post($this->validBody(['first_name' => '  Juan  ', 'phone' => ' +593 99 123 4567 ']));
+
+    $this->assertSame(201, $result['status']);
+    $this->assertTrue($result['json']['success']);
+    $this->assertSame(myapi_t('billing_data_created'), $result['json']['message']);
+    $this->assertSame('Datos de facturación guardados.', $result['json']['message']);
+
+    $items = $result['json']['data']['items'];
+    $this->assertCount(1, $items);
+    $this->assertSame(self::ITEM_KEYS, array_keys($items[0]));
+    $this->assertSame([
+      'first_name'      => 'Juan',
+      'last_name'       => 'Pérez',
+      'document_number' => '1712345678001',
+      'email'           => 'facturas@example.com',
+      'address'         => 'Av. Amazonas N34-12, Quito',
+      'phone'           => '+593 99 123 4567',
+      'active'          => TRUE,
+    ], array_intersect_key($items[0], array_flip(['first_name', 'last_name', 'document_number', 'email', 'address', 'phone', 'active'])));
+    $this->assertSame(format_date(REQUEST_TIME, 'custom', 'Y-m-d\TH:i:s'), $items[0]['created']);
+    $this->assertSame($items[0]['created'], $items[0]['changed']);
+    $this->assertArrayHasKey('defaults', $result['json']['data']);
+
+    $inserts = array_values(array_filter(myapi_test_db_writes('myapi_receipt_billing_data'), function ($write) {
+      return $write['call'] === 'db_insert';
+    }));
+    $this->assertCount(1, $inserts);
+    $this->assertSame(self::UID, $inserts[0]['rows'][0]['uid']);
+    $this->assertSame(self::UNIT, $inserts[0]['rows'][0]['unit_nid']);
+  }
+
+  /**
+   * A second record becomes the active one and the first goes inactive.
+   */
+  public function testASecondPostLeavesOnlyTheNewRecordActive() {
+    $this->seed();
+
+    $this->post($this->validBody(['first_name' => 'First']));
+    $result = $this->post($this->validBody(['first_name' => 'Second']));
+
+    $this->assertSame(201, $result['status']);
+    $items = $result['json']['data']['items'];
+    $this->assertSame(['Second', 'First'], array_column($items, 'first_name'));
+    $this->assertSame([TRUE, FALSE], array_column($items, 'active'));
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+    ], $this->statuses());
+  }
+
+  /**
+   * Two active rows left by a race are both deactivated by the next POST.
+   */
+  public function testAPostHealsTwoActiveRows() {
+    $this->seed([
+      $this->billingRow(1, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    $this->post($this->validBody());
+
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+      3 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+    ], $this->statuses());
+  }
+
+  /**
+   * A POST leaves alone the active record of another user on the same unit,
+   * the same user's on another unit, and deleted records.
+   */
+  public function testAPostTouchesOnlyTheUsersRecordsOfThisUnit() {
+    $other_user = $this->billingRow(1, ['uid' => (string) self::OTHER_UID, 'status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]);
+    $other_unit = $this->billingRow(2, ['unit_nid' => (string) self::OTHER_UNIT, 'status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]);
+    $deleted = $this->billingRow(3, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED]);
+    $this->seed([$other_user, $other_unit, $deleted]);
+
+    $result = $this->post($this->validBody());
+
+    $this->assertSame([4], $this->ids($result));
+    $this->assertSame([1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE], $this->statuses(self::OTHER_UID));
+    $this->assertSame([2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE], $this->statuses(self::UID, self::OTHER_UNIT));
+    $this->assertSame([
+      3 => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED,
+      4 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+    ], $this->statuses());
+  }
+
+  /**
+   * Deactivating another record does not touch its 'changed'.
+   */
+  public function testDeactivatingARecordKeepsItsChangedTime() {
+    $before = $this->billingRow(1, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]);
+    $this->seed([$before]);
+
+    $items = $this->post($this->validBody())['json']['data']['items'];
+
+    $this->assertSame(1, $items[1]['id']);
+    $this->assertSame(format_date((int) $before['changed'], 'custom', 'Y-m-d\TH:i:s'), $items[1]['changed']);
+  }
+
+  /**
+   * A failed write rolls back, is logged, and answers 500 server_error.
+   */
+  public function testAFailedWriteRollsBackAndIs500() {
+    $this->seed([$this->billingRow(1, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE])]);
+    $GLOBALS['myapi_test_transaction_rollbacks'] = 0;
+    $GLOBALS['myapi_test_watchdog'] = [];
+    myapi_test_db_fail_writes('myapi_receipt_billing_data');
+
+    try {
+      $result = $this->post($this->validBody());
+    }
+    finally {
+      myapi_test_db_fail_writes([]);
+    }
+
+    $this->assertSame(500, $result['status']);
+    $this->assertSame('server_error', $result['json']['error_code']);
+    $this->assertSame(1, $GLOBALS['myapi_test_transaction_rollbacks']);
+    $this->assertNotEmpty($GLOBALS['myapi_test_watchdog']);
+    $this->assertSame(0, $GLOBALS['myapi_test_transactions_open'] ?? 0, 'the transaction is closed');
+  }
+
+  /**
+   * The message in English.
+   */
+  public function testTheCreatedMessageIsTranslated() {
+    $this->assertSame('Billing data saved.', myapi_t('billing_data_created', [], 'en'));
   }
 
 }
