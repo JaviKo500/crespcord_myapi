@@ -252,8 +252,13 @@ function myapi_payment_detail($payment_id) {
     $term = taxonomy_term_load($node->field_banco[LANGUAGE_NONE][0]['tid']);
   }
 
-  // 7. Respond 200 with the payment (no message; read-only endpoint).
-  myapi_respond(['payment' => myapi_payment_build_created_item($node, $file, $term)], 200);
+  // 7. The payment's receipt as this user sees it (SPEC 143): the object for
+  // the payer, NULL for everyone else and for a payment without one.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
+  $receipt = myapi_payment_receipt_build_item($node->nid, $uid);
+
+  // 8. Respond 200 with the payment (no message; read-only endpoint).
+  myapi_respond(['payment' => myapi_payment_build_created_item($node, $file, $term, $receipt)], 200);
 }
 
 /**

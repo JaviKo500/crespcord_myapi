@@ -484,7 +484,8 @@ occupant is blocked: a blocked occupant is still an occupant.
       "bank_name": null,
       "file_id": 55,
       "file_name": "comprobante.jpg",
-      "detail": null
+      "detail": null,
+      "receipt": null
     }
   },
   "message": "Pago registrado correctamente."

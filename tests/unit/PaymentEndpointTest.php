@@ -668,7 +668,8 @@ class PaymentEndpointTest extends TestCase {
   }
 
   /**
-   * The detail item has the thirteen documented keys, in order.
+   * The detail item has the fourteen documented keys, in order. 'receipt' is
+   * the fourteenth (SPEC 143).
    */
   public function testTheDetailItemHasTheDocumentedKeys() {
     $this->seed();
@@ -679,7 +680,98 @@ class PaymentEndpointTest extends TestCase {
     $this->assertSame([
       'id', 'title', 'unit_id', 'payment_date', 'status', 'payment_method',
       'reference', 'amount', 'bank_id', 'bank_name', 'file_id', 'file_name', 'detail',
+      'receipt',
     ], array_keys($payment));
+  }
+
+  /* -------------------------------------------------------------------------
+   * The 'receipt' key (SPEC 143).
+   * ---------------------------------------------------------------------- */
+
+  const OCCUPANT_TOKEN = 'an-occupant-access-token';
+  const OCCUPANT_UID = 4;
+
+  /**
+   * uid 3 owns unit 45 and paid payment 501; uid 4 occupies the same unit.
+   * Both hold a valid token, and payment 501 has one 'generated' receipt.
+   */
+  private function seedWithReceipt() {
+    $this->seed([], [
+      'field_data_field_ocupante' => [
+        ['entity_id' => (string) self::UNIT, 'field_ocupante_target_id' => (string) self::OCCUPANT_UID, 'deleted' => '0', 'entity_type' => 'node'],
+      ],
+      'myapi_payment_receipts' => [[
+        'id'               => '1',
+        'condominium_nid'  => (string) self::CONDOMINIUM,
+        'number'           => '8',
+        'version'          => '1',
+        'payment_nid'      => '501',
+        'billing_data_id'  => NULL,
+        'payer_uid'        => (string) self::UID,
+        'billing_snapshot' => '{}',
+        'security_code'    => 'ABCDEFGHJKLMNPQRSTUV',
+        'pdf_fid'          => '77',
+        'status'           => 'generated',
+        'created'          => (string) mktime(10, 15, 0, 12, 1, 2026),
+      ]],
+    ]);
+    $GLOBALS['myapi_test_db']['my_api_tokens'][] = [
+      'id'                => '2',
+      'uid'               => (string) self::OCCUPANT_UID,
+      'access_token_hash' => myapi_token_hash(self::OCCUPANT_TOKEN),
+      'revoked'           => '0',
+      'access_expires_at' => REQUEST_TIME + 1800,
+    ];
+    $GLOBALS['myapi_test_users'][self::OCCUPANT_UID] = ['uid' => self::OCCUPANT_UID, 'name' => 'ocupante', 'status' => 1, 'mail' => 'o@example.com', 'roles' => []];
+    myapi_test_node_seed([501 => $this->paymentNode(['status' => 'Completado'])]);
+  }
+
+  public function testTheDetailCarriesTheReceiptForThePayer() {
+    $this->seedWithReceipt();
+
+    $result = $this->detailRequest(501);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame([
+      'number'       => '000008',
+      'status'       => 'available',
+      'issued'       => '2026-12-01T10:15:00',
+      'download_url' => 'https://crespcord.example.com/api/v1/payments/501/receipt',
+    ], $result['json']['data']['payment']['receipt']);
+  }
+
+  public function testTheDetailCarriesANullReceiptForAnotherOccupantOfTheUnit() {
+    $this->seedWithReceipt();
+    $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . self::OCCUPANT_TOKEN;
+
+    $result = $this->detailRequest(501);
+
+    $this->assertSame(200, $result['status'], 'the occupant sees the payment');
+    $this->assertArrayHasKey('receipt', $result['json']['data']['payment']);
+    $this->assertNull($result['json']['data']['payment']['receipt']);
+  }
+
+  public function testTheDetailCarriesANullReceiptForAPaymentWithoutOne() {
+    $this->seed();
+    myapi_test_node_seed([501 => $this->paymentNode(['status' => 'Completado'])]);
+
+    $payment = $this->detailRequest(501)['json']['data']['payment'];
+
+    $this->assertArrayHasKey('receipt', $payment);
+    $this->assertNull($payment['receipt']);
+  }
+
+  /**
+   * The cancel response shares the mapper and never resolves a receipt.
+   */
+  public function testTheCancelResponseCarriesANullReceipt() {
+    $this->seedWithReceipt();
+    myapi_test_node_seed([501 => $this->paymentNode(['status' => MYAPI_PAYMENT_STATUS_PENDING])]);
+
+    $payment = $this->cancelRequest(501)['json']['data']['payment'];
+
+    $this->assertArrayHasKey('receipt', $payment);
+    $this->assertNull($payment['receipt']);
   }
 
   /* -------------------------------------------------------------------------
@@ -863,6 +955,9 @@ class PaymentEndpointTest extends TestCase {
     $this->assertSame(9, $payment['bank_id']);
     $this->assertSame('Banco Pichincha', $payment['bank_name']);
     $this->assertNull($payment['file_id']);
+    // A new payment never has a receipt yet (SPEC 143).
+    $this->assertArrayHasKey('receipt', $payment);
+    $this->assertNull($payment['receipt']);
   }
 
   /**

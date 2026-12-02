@@ -60,6 +60,9 @@ function myapi_payment_receipt_current($payment_nid) {
  *   number, status, issued and download_url, or NULL.
  */
 function myapi_payment_receipt_build_item($payment_nid, $uid) {
+  // The status constants and the number label.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
   $payment_nid = (int) $payment_nid;
   $receipt = myapi_payment_receipt_current($payment_nid);
 

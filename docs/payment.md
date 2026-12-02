@@ -270,12 +270,17 @@ enqueue, changes nothing about the `201`. Full contract in
       "bank_name": "Banco Pichincha",
       "file_id": 55,
       "file_name": "000123.pdf",
-      "detail": null
+      "detail": null,
+      "receipt": null
     }
   },
   "message": "Pago registrado correctamente."
 }
 ```
+
+`receipt` is always `null` here: a payment that has just been created has no
+receipt yet. The key is present so the app keeps a single `payment` model; see
+[`GET /api/v1/payments/{id}`](#get-apiv1paymentsid) for its shape.
 
 `file_id` and `file_name` are `null` when no file is attached. `file_name` is
 the stored filename (`drupal_basename` of the `private://…` URI, including any
@@ -391,7 +396,8 @@ must be the **owner or occupant** of the payment's unit (same rule as
       "bank_name": "Banco Pichincha",
       "file_id": 55,
       "file_name": "000123.pdf",
-      "detail": "Comprobante duplicado"
+      "detail": "Comprobante duplicado",
+      "receipt": null
     }
   },
   "message": "Pago anulado correctamente."
@@ -401,7 +407,7 @@ must be the **owner or occupant** of the payment's unit (same rule as
 `detail` is `null` when `reason` was absent/empty, otherwise it holds the
 sanitized `reason`. Every other key follows the same rules as the `201`
 response of `POST /api/v1/payments`; `status` is always `"Anulado"` on
-success.
+success, and `receipt` is always `null`.
 
 **Possible errors**
 | Code | `error_code` | When |
@@ -471,7 +477,7 @@ No request body or query parameters.
       "title": "Pago 000123 - 2026-07-09",
       "unit_id": 12,
       "payment_date": "2026-07-09T14:30:00",
-      "status": "Pendiente de verificar",
+      "status": "Completado",
       "payment_method": "Transferencia",
       "reference": "000123",
       "amount": 45.90,
@@ -479,17 +485,45 @@ No request body or query parameters.
       "bank_name": "Banco Pichincha",
       "file_id": 55,
       "file_name": "000123.pdf",
-      "detail": null
+      "detail": null,
+      "receipt": {
+        "number": "000008",
+        "status": "available",
+        "issued": "2026-12-01T10:15:00",
+        "download_url": "https://host/api/v1/payments/87/receipt"
+      }
     }
   }
 }
 ```
 
 No `message` on success — this is a read-only endpoint. The response reuses
-the same 13-key shape as `POST /api/v1/payments` and
-`PUT /api/v1/payments/{id}/cancel` (it includes `file_name`, unlike the
-12-key shape of `GET /api/v1/units/{unit_id}/payments`), following the same
-`null` rules for `bank_id`/`bank_name` and `file_id`/`file_name`.
+the same 14-key shape as `POST /api/v1/payments` and
+`PUT /api/v1/payments/{id}/cancel` (it includes `file_name` and `receipt`,
+unlike the 12-key shape of `GET /api/v1/units/{unit_id}/payments`), following
+the same `null` rules for `bank_id`/`bank_name` and `file_id`/`file_name`.
+
+**`receipt`** (SPEC 143) is the payment receipt (the internal PDF issued when
+the payment is verified), as the authenticated user sees it. It is `null` or
+this object:
+
+| Key | Type | Notes |
+|-----|------|-------|
+| `number` | string | Receipt number, six digits (`"000008"`). |
+| `status` | string | `"pending"` while the PDF is being produced (or its production failed and is being retried), `"available"` once it can be downloaded. |
+| `issued` | string | When the receipt was issued, ISO 8601 without offset (`Y-m-d\TH:i:s`, site time). |
+| `download_url` | string\|null | Absolute URL of [`GET /api/v1/payments/{id}/receipt`](payment-receipt-download.md). `null` while `status` is not `"available"`. It needs the same `Authorization: Bearer` header as the rest of the API. |
+
+`receipt` is `null` when:
+
+- the payment has no receipt (it is not verified yet, or it was verified before
+  receipts existed);
+- the authenticated user is not the **payer** of the receipt — another owner or
+  occupant of the same unit sees the payment, but `receipt: null`;
+- the receipt was voided.
+
+Only the current version of the receipt is described; earlier versions are not
+exposed to the app.
 
 **Possible errors**
 | Code | `error_code` | When |

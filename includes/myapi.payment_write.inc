@@ -224,13 +224,20 @@ function myapi_payment_build_node($uid, $vivienda_nid, $referencia, $valor, $for
  * bank_id and bank_name are NULL together when the payment has no bank (e.g. a
  * cash payment); bank_name is the term name, sanitized with check_plain().
  *
+ * 'receipt' (SPEC 143) is the object myapi_payment_receipt_build_item() built
+ * for the authenticated user, passed in already built: this mapper never
+ * queries the receipts table. Only GET /api/v1/payments/% passes one; every
+ * other caller leaves the default and answers 'receipt' => NULL, so the app
+ * keeps a single 'payment' model.
+ *
  * @param object      $node       The saved payment node.
  * @param object|null $file       The saved managed file, or NULL when none.
  * @param object|null $bank_term  The 'bancos' term, or NULL when no bank.
+ * @param array|null  $receipt    The 'receipt' object, or NULL.
  *
  * @return array  Response item with all documented keys.
  */
-function myapi_payment_build_created_item($node, $file, $bank_term = NULL) {
+function myapi_payment_build_created_item($node, $file, $bank_term = NULL, $receipt = NULL) {
   $has_bank = isset($node->field_banco[LANGUAGE_NONE][0]['tid']);
 
   return [
@@ -255,5 +262,6 @@ function myapi_payment_build_created_item($node, $file, $bank_term = NULL) {
     'detail'         => isset($node->field_detalle[LANGUAGE_NONE][0]['value'])
       ? $node->field_detalle[LANGUAGE_NONE][0]['value']
       : NULL,
+    'receipt'        => $receipt,
   ];
 }
