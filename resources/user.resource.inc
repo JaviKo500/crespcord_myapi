@@ -227,56 +227,33 @@ function myapi_user_profile_validate($body) {
     if (!array_key_exists($key, $body)) {
       continue;
     }
-    if (!is_string($body[$key])) {
-      return _myapi_user_profile_invalid('invalid_field', $key);
+    $result = myapi_validate_person_name($body[$key]);
+    if (!$result['ok']) {
+      return _myapi_user_profile_invalid($result['error_code'], $key);
     }
-    $value = trim($body[$key]);
-    if (drupal_strlen($value) < 1) {
-      return _myapi_user_profile_invalid('field_too_short', $key);
-    }
-    if (drupal_strlen($value) > 128) {
-      return _myapi_user_profile_invalid('field_too_long', $key);
-    }
-    // \p{Cc}: C0 and C1 controls and DEL. [\x{10000}-\x{10FFFF}]: every
-    // code point that takes 4 bytes in UTF-8. json_decode() only ever hands
-    // over valid UTF-8, so the /u match cannot fail on malformed input.
-    if (preg_match('/[\p{Cc}\x{10000}-\x{10FFFF}]/u', $value)) {
-      return _myapi_user_profile_invalid('invalid_field', $key);
-    }
-    $values[$key] = $value;
+    $values[$key] = $result['value'];
   }
 
   if (array_key_exists('phone', $body)) {
+    // The profile lets the phone be cleared; the format rule does not.
     if ($body['phone'] === NULL) {
       $values['phone'] = NULL;
     }
     else {
-      if (!is_string($body['phone'])) {
-        return _myapi_user_profile_invalid('invalid_field', 'phone');
+      $result = myapi_validate_phone($body['phone']);
+      if (!$result['ok']) {
+        return _myapi_user_profile_invalid($result['error_code'], 'phone');
       }
-      $value = trim($body['phone']);
-      if (drupal_strlen($value) < 7) {
-        return _myapi_user_profile_invalid('field_too_short', 'phone');
-      }
-      if (drupal_strlen($value) > 20) {
-        return _myapi_user_profile_invalid('field_too_long', 'phone');
-      }
-      if (!preg_match('/^[0-9 +\-]+$/D', $value)) {
-        return _myapi_user_profile_invalid('invalid_field', 'phone');
-      }
-      $values['phone'] = $value;
+      $values['phone'] = $result['value'];
     }
   }
 
   if (array_key_exists('dni', $body)) {
-    if (!is_string($body['dni'])) {
-      return _myapi_user_profile_invalid('invalid_field', 'dni');
+    $result = myapi_validate_document_number($body['dni']);
+    if (!$result['ok']) {
+      return _myapi_user_profile_invalid($result['error_code'], 'dni');
     }
-    $value = trim($body['dni']);
-    if (!preg_match('/^([0-9]{10}|[0-9]{13})$/D', $value)) {
-      return _myapi_user_profile_invalid('invalid_field', 'dni');
-    }
-    $values['dni'] = $value;
+    $values['dni'] = $result['value'];
   }
 
   if (array_key_exists('language', $body)) {

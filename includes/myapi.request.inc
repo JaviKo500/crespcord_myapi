@@ -333,3 +333,84 @@ function myapi_parse_optional_id_param($name) {
     ? (int) $_GET[$name]
     : NULL;
 }
+
+/**
+ * Validates a person's first or last name (SPEC 142).
+ *
+ * Shared by the user profile (SPEC 141) and the billing data (SPEC 142), so
+ * both resources enforce the same rule without calling each other. The
+ * caller attaches the field name to the error.
+ *
+ * @param mixed $value  Raw value from the decoded body.
+ *
+ * @return array  ['ok' => TRUE, 'value' => string] with the trimmed value, or
+ *                ['ok' => FALSE, 'error_code' => string].
+ */
+function myapi_validate_person_name($value) {
+  if (!is_string($value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  $value = trim($value);
+  if (drupal_strlen($value) < 1) {
+    return ['ok' => FALSE, 'error_code' => 'field_too_short'];
+  }
+  if (drupal_strlen($value) > 128) {
+    return ['ok' => FALSE, 'error_code' => 'field_too_long'];
+  }
+  // \p{Cc}: C0 and C1 controls and DEL. [\x{10000}-\x{10FFFF}]: every code
+  // point that takes 4 bytes in UTF-8. json_decode() only ever hands over
+  // valid UTF-8, so the /u match cannot fail on malformed input.
+  if (preg_match('/[\p{Cc}\x{10000}-\x{10FFFF}]/u', $value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  return ['ok' => TRUE, 'value' => $value];
+}
+
+/**
+ * Validates a phone number: 7 to 20 digits, spaces, '+' or '-' (SPEC 142).
+ *
+ * NULL is not accepted here: whether a field may be cleared is the caller's
+ * rule, not the format's.
+ *
+ * @param mixed $value  Raw value from the decoded body.
+ *
+ * @return array  ['ok' => TRUE, 'value' => string] with the trimmed value, or
+ *                ['ok' => FALSE, 'error_code' => string].
+ */
+function myapi_validate_phone($value) {
+  if (!is_string($value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  $value = trim($value);
+  if (drupal_strlen($value) < 7) {
+    return ['ok' => FALSE, 'error_code' => 'field_too_short'];
+  }
+  if (drupal_strlen($value) > 20) {
+    return ['ok' => FALSE, 'error_code' => 'field_too_long'];
+  }
+  if (!preg_match('/^[0-9 +\-]+$/D', $value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  return ['ok' => TRUE, 'value' => $value];
+}
+
+/**
+ * Validates an Ecuadorian ID or RUC: exactly 10 or 13 digits (SPEC 142).
+ *
+ * The check digit is not verified (SPEC 138, decision 15).
+ *
+ * @param mixed $value  Raw value from the decoded body.
+ *
+ * @return array  ['ok' => TRUE, 'value' => string] with the trimmed value, or
+ *                ['ok' => FALSE, 'error_code' => string].
+ */
+function myapi_validate_document_number($value) {
+  if (!is_string($value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  $value = trim($value);
+  if (!preg_match('/^([0-9]{10}|[0-9]{13})$/D', $value)) {
+    return ['ok' => FALSE, 'error_code' => 'invalid_field'];
+  }
+  return ['ok' => TRUE, 'value' => $value];
+}
