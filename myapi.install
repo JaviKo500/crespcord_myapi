@@ -365,8 +365,9 @@ function myapi_schema() {
   // SPEC 138. Billing data of a payer, per user and unit. A user may keep
   // several rows per unit (one per billing identity), and the "one active per
   // user and unit" rule is enforced by the endpoint code, not by the database:
-  // MySQL has no partial unique indexes. Rows are never deleted; they move to
-  // 'inactive' so the receipts that point at them keep resolving.
+  // MySQL has no partial unique indexes. Rows are never physically deleted: a
+  // DELETE from the user moves them to 'deleted' (SPEC 142) so the receipts
+  // that point at them keep resolving. 'inactive' means saved but not selected.
   $schema['myapi_receipt_billing_data'] = [
     'description' => 'Billing data of a payer, per user and unit.',
     'fields' => [
@@ -427,7 +428,7 @@ function myapi_schema() {
         'default'     => '',
       ],
       'status' => [
-        'description' => "Billing data state. 'active' or 'inactive'.",
+        'description' => "Billing data state. 'active', 'inactive' or 'deleted'.",
         'type'        => 'varchar',
         'length'      => 16,
         'not null'    => TRUE,

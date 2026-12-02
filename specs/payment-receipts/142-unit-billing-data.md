@@ -81,7 +81,7 @@ Esta spec no crea tablas ni columnas. Usa `myapi_receipt_billing_data` (SPEC 138
 | `created` | `created` | no |
 | `changed` | `changed` | no |
 
-- `created` y `changed` salen en ISO 8601, como el resto de fechas de la API.
+- `created` y `changed` salen en ISO 8601 sin offset (`Y-m-d\TH:i:s`, hora del sitio), como el resto de fechas de la API.
 - `uid` y `unit_nid` no se exponen: los fijan el token y la ruta.
 
 ### Respuesta
@@ -102,8 +102,8 @@ Los cuatro métodos devuelven la misma forma en `data`: la lista completa del us
         "address": "Av. Amazonas N34-12, Quito",
         "phone": "+593 99 123 4567",
         "active": true,
-        "created": "2026-12-02T10:15:00-05:00",
-        "changed": "2026-12-02T10:15:00-05:00"
+        "created": "2026-12-02T10:15:00",
+        "changed": "2026-12-02T10:15:00"
       }
     ],
     "defaults": {

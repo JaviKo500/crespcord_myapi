@@ -167,30 +167,34 @@ function myapi_billing_data_update($uid, $unit_nid, $id, $body) {
     myapi_error($result['error_code'], 422, ['@field' => $result['field']]);
   }
 
-  // 'changed' moves only when a column was edited: selecting a record is not
-  // editing it. Activating the record that is already active changes nothing.
-  $fields = $result['values'] ? $result['values'] + ['changed' => REQUEST_TIME] : [];
-  $activate = $result['activate'] && $record->status !== MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE;
-  if ($activate) {
-    $fields['status'] = MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE;
-  }
-
-  if ($fields) {
-    $transaction = db_transaction();
-    try {
-      if ($activate) {
+  $locked = NULL;
+  $transaction = db_transaction();
+  try {
+    // Read again, locked, inside the transaction: a concurrent DELETE of this
+    // record waits for this one, or has already committed and the lock read
+    // finds nothing. The 404 rests on this read, never on the UPDATE's row
+    // count, which MySQL reports as rows CHANGED and is 0 for a PUT that sends
+    // the values the record already has.
+    $locked = myapi_billing_data_lock_record($uid, $unit_nid, $record->id);
+    if ($locked) {
+      // 'changed' moves only when a column was edited: selecting a record is
+      // not editing it. Activating the record that is already active changes
+      // nothing.
+      $fields = $result['values'] ? $result['values'] + ['changed' => REQUEST_TIME] : [];
+      if ($result['activate'] && $locked->status !== MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE) {
         myapi_billing_data_deactivate_all($uid, $unit_nid);
+        $fields['status'] = MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE;
       }
-      db_update('myapi_receipt_billing_data')
-        ->fields($fields)
-        ->condition('id', (int) $record->id)
-        ->execute();
+      if ($fields) {
+        myapi_billing_data_update_record($uid, $unit_nid, $locked->id, $fields);
+      }
     }
-    catch (Exception $e) {
-      myapi_billing_data_write_failed($transaction, $e);
-    }
-    unset($transaction);
   }
+  catch (Exception $e) {
+    myapi_billing_data_write_failed($transaction, $e);
+  }
+  myapi_billing_data_require_found($transaction, $locked);
+  unset($transaction);
 
   myapi_billing_data_respond_list($uid, $unit_nid, 200, 'billing_data_updated');
 }
@@ -204,6 +208,10 @@ function myapi_billing_data_update($uid, $unit_nid, $id, $body) {
  * (decision 9); with none left there is no active record and the receipt falls
  * back to the profile (decision 10).
  *
+ * The promotion only happens when no active row remains: if a race had left
+ * two active rows, deleting one leaves the other as the active one instead of
+ * adding a second.
+ *
  * @param int $uid
  *   The authenticated user.
  * @param int $unit_nid
@@ -214,35 +222,27 @@ function myapi_billing_data_update($uid, $unit_nid, $id, $body) {
 function myapi_billing_data_delete($uid, $unit_nid, $id) {
   $record = myapi_billing_data_require_record($uid, $unit_nid, $id);
 
+  $locked = NULL;
   $transaction = db_transaction();
   try {
-    db_update('myapi_receipt_billing_data')
-      ->fields(['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED])
-      ->condition('id', (int) $record->id)
-      ->execute();
+    // Same locked re-read as the PUT, and for the same reason.
+    $locked = myapi_billing_data_lock_record($uid, $unit_nid, $record->id);
+    if ($locked) {
+      myapi_billing_data_update_record($uid, $unit_nid, $locked->id, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED]);
 
-    if ($record->status === MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE) {
-      $next = db_select('myapi_receipt_billing_data', 'b')
-        ->fields('b', ['id'])
-        ->condition('b.uid', $uid)
-        ->condition('b.unit_nid', $unit_nid)
-        ->condition('b.status', MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE)
-        ->orderBy('b.id', 'DESC')
-        ->range(0, 1)
-        ->execute()
-        ->fetchField();
-
-      if ($next) {
-        db_update('myapi_receipt_billing_data')
-          ->fields(['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE])
-          ->condition('id', (int) $next)
-          ->execute();
+      if ($locked->status === MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE
+          && !myapi_billing_data_find_id($uid, $unit_nid, MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE)) {
+        $next = myapi_billing_data_find_id($uid, $unit_nid, MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE);
+        if ($next) {
+          myapi_billing_data_update_record($uid, $unit_nid, $next, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]);
+        }
       }
     }
   }
   catch (Exception $e) {
     myapi_billing_data_write_failed($transaction, $e);
   }
+  myapi_billing_data_require_found($transaction, $locked);
   unset($transaction);
 
   myapi_billing_data_respond_list($uid, $unit_nid, 200, 'billing_data_deleted');
@@ -254,6 +254,9 @@ function myapi_billing_data_delete($uid, $unit_nid, $id) {
  * An id that does not exist, belongs to another user or another unit, or is
  * deleted is the same 404 billing_data_not_found: the answer never reveals
  * that the id exists for someone else (SPEC 142, decision 13).
+ *
+ * Runs before the body is validated, outside any transaction; the write then
+ * re-reads the record locked (myapi_billing_data_lock_record()).
  *
  * @param int $uid
  *   The authenticated user.
@@ -270,12 +273,7 @@ function myapi_billing_data_require_record($uid, $unit_nid, $id) {
     myapi_error('billing_data_not_found', 404);
   }
 
-  $record = db_select('myapi_receipt_billing_data', 'b')
-    ->fields('b', ['id', 'status'])
-    ->condition('b.id', (int) $id)
-    ->condition('b.uid', $uid)
-    ->condition('b.unit_nid', $unit_nid)
-    ->condition('b.status', MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED, '<>')
+  $record = myapi_billing_data_record_query($uid, $unit_nid, (int) $id)
     ->execute()
     ->fetchObject();
 
@@ -284,6 +282,130 @@ function myapi_billing_data_require_record($uid, $unit_nid, $id) {
   }
 
   return $record;
+}
+
+/**
+ * Re-reads one of the user's records with SELECT ... FOR UPDATE.
+ *
+ * Must run inside the caller's transaction. It holds the row until the
+ * transaction ends, so a concurrent PUT or DELETE of the same record waits,
+ * and a record a concurrent DELETE already removed is not found.
+ *
+ * @param int $uid
+ *   The authenticated user.
+ * @param int $unit_nid
+ *   The unit.
+ * @param int $id
+ *   The record id.
+ *
+ * @return object|null
+ *   The row (id and status), or NULL when it is gone.
+ */
+function myapi_billing_data_lock_record($uid, $unit_nid, $id) {
+  $record = myapi_billing_data_record_query($uid, $unit_nid, (int) $id)
+    ->forUpdate()
+    ->execute()
+    ->fetchObject();
+
+  return $record ?: NULL;
+}
+
+/**
+ * The query for one of the user's records on the unit that is not deleted.
+ *
+ * @param int $uid
+ *   The authenticated user.
+ * @param int $unit_nid
+ *   The unit.
+ * @param int $id
+ *   The record id.
+ *
+ * @return SelectQueryInterface
+ *   The query, selecting id and status.
+ */
+function myapi_billing_data_record_query($uid, $unit_nid, $id) {
+  return db_select('myapi_receipt_billing_data', 'b')
+    ->fields('b', ['id', 'status'])
+    ->condition('b.id', $id)
+    ->condition('b.uid', $uid)
+    ->condition('b.unit_nid', $unit_nid)
+    ->condition('b.status', MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED, '<>');
+}
+
+/**
+ * Updates one of the user's records on the unit, by id.
+ *
+ * Every UPDATE by id of this resource goes through here, so it carries the
+ * same three conditions as every read (SPEC 142, write rules): the token's
+ * uid, the route's unit and status <> 'deleted'. Nothing is returned on
+ * purpose: MySQL reports rows CHANGED, not rows matched, so the count cannot
+ * tell "the record is gone" from "the values were already these". Whether the
+ * record exists is the locked read's job (myapi_billing_data_lock_record()).
+ *
+ * @param int $uid
+ *   The authenticated user.
+ * @param int $unit_nid
+ *   The unit.
+ * @param int $id
+ *   The record id.
+ * @param array $fields
+ *   Column => value.
+ */
+function myapi_billing_data_update_record($uid, $unit_nid, $id, array $fields) {
+  db_update('myapi_receipt_billing_data')
+    ->fields($fields)
+    ->condition('id', (int) $id)
+    ->condition('uid', $uid)
+    ->condition('unit_nid', $unit_nid)
+    ->condition('status', MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED, '<>')
+    ->execute();
+}
+
+/**
+ * The highest id of the user's records on the unit with a given status.
+ *
+ * @param int $uid
+ *   The authenticated user.
+ * @param int $unit_nid
+ *   The unit.
+ * @param string $status
+ *   'active' or 'inactive'.
+ *
+ * @return int|null
+ *   The id, or NULL when there is none.
+ */
+function myapi_billing_data_find_id($uid, $unit_nid, $status) {
+  $id = db_select('myapi_receipt_billing_data', 'b')
+    ->fields('b', ['id'])
+    ->condition('b.uid', $uid)
+    ->condition('b.unit_nid', $unit_nid)
+    ->condition('b.status', $status)
+    ->orderBy('b.id', 'DESC')
+    ->range(0, 1)
+    ->execute()
+    ->fetchField();
+
+  return $id ? (int) $id : NULL;
+}
+
+/**
+ * Answers 404 when the locked re-read did not find the record.
+ *
+ * That only happens when a concurrent DELETE committed between the first read
+ * and the transaction. Rolls back first, then answers. Called outside the try
+ * block: myapi_error() exits, and inside it the exit would be caught as a
+ * failure.
+ *
+ * @param object $transaction
+ *   The open transaction.
+ * @param object|null $locked
+ *   What myapi_billing_data_lock_record() returned.
+ */
+function myapi_billing_data_require_found($transaction, $locked) {
+  if (!$locked) {
+    $transaction->rollback();
+    myapi_error('billing_data_not_found', 404);
+  }
 }
 
 /**

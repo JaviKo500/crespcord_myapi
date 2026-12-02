@@ -294,7 +294,11 @@ The same `data` as `GET`, plus a message.
 
 Notes:
 - If the deleted record was the active one, the remaining record with the
-  highest `id` becomes active, in the same transaction.
+  highest `id` becomes active, in the same transaction. If another active
+  record still remains (two active rows can only come from a race), that one
+  stays the active one and nothing is promoted.
+- A `PUT` or `DELETE` on a record that another request deletes at the same
+  moment answers `404 billing_data_not_found` and changes nothing.
 - If no record remains, there is no active record and the next receipts use
   the profile data.
 

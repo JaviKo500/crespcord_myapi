@@ -1191,6 +1191,92 @@ class BillingDataEndpointTest extends TestCase {
   }
 
   /**
+   * With two active rows left by a race, deleting one leaves the other as the
+   * only active one: the inactive record is not promoted on top of it.
+   */
+  public function testDeleteOfOneOfTwoActiveRowsPromotesNothing() {
+    $this->seed([
+      $this->billingRow(1, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+      $this->billingRow(3),
+    ]);
+
+    $result = $this->delete(2);
+
+    $this->assertSame(200, $result['status']);
+    $this->assertSame([
+      1 => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE,
+      2 => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED,
+      3 => MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE,
+    ], $this->statuses());
+    $this->assertSame([3, 1], $this->ids($result));
+    $this->assertSame([FALSE, TRUE], array_column($result['json']['data']['items'], 'active'));
+  }
+
+  /**
+   * Every UPDATE by id carries uid, unit and status <> 'deleted': a write on a
+   * deleted record, or on another user's or unit's, changes nothing. This is
+   * what keeps a PUT racing a DELETE from bringing the deleted record back.
+   */
+  public function testAnUpdateByIdNeverReachesADeletedOrForeignRecord() {
+    $this->seed([
+      $this->billingRow(1, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED]),
+      $this->billingRow(2, ['uid' => (string) self::OTHER_UID]),
+      $this->billingRow(3, ['unit_nid' => (string) self::OTHER_UNIT]),
+      $this->billingRow(4),
+    ]);
+
+    foreach ([1, 2, 3] as $id) {
+      myapi_billing_data_update_record(self::UID, self::UNIT, $id, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]);
+    }
+    $this->assertSame(MYAPI_RECEIPT_BILLING_DATA_STATUS_DELETED, $this->row(1)['status'], 'deleted');
+    $this->assertSame(MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE, $this->row(2)['status'], 'other user');
+    $this->assertSame(MYAPI_RECEIPT_BILLING_DATA_STATUS_INACTIVE, $this->row(3)['status'], 'other unit');
+
+    myapi_billing_data_update_record(self::UID, self::UNIT, 4, ['address' => 'Calle Larga']);
+    $this->assertSame('Calle Larga', $this->row(4)['address']);
+  }
+
+  /**
+   * PUT and DELETE re-read the record with FOR UPDATE inside the transaction,
+   * which is what the 404 for a record deleted concurrently rests on.
+   */
+  public function testPutAndDeleteLockTheRecordInsideTheTransaction() {
+    $this->seed([
+      $this->billingRow(1),
+      $this->billingRow(2, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE]),
+    ]);
+
+    $GLOBALS['myapi_test_db_locks'] = [];
+    $this->put(1, ['address' => 'Calle Larga']);
+    $this->assertSame([['table' => 'myapi_receipt_billing_data', 'in_transaction' => TRUE]], $GLOBALS['myapi_test_db_locks'], 'PUT');
+
+    $GLOBALS['myapi_test_db_locks'] = [];
+    $this->delete(1);
+    $this->assertSame([['table' => 'myapi_receipt_billing_data', 'in_transaction' => TRUE]], $GLOBALS['myapi_test_db_locks'], 'DELETE');
+  }
+
+  /**
+   * Two identical PUTs in a row both answer 200.
+   *
+   * The second one changes no column, so MySQL reports 0 affected rows. The
+   * fixture database counts matched rows and cannot reproduce that 0; what
+   * this case pins down is that the answer does not come from the UPDATE's
+   * count at all (myapi_billing_data_update_record() returns nothing). The
+   * real 0 was checked against MariaDB with curl.
+   */
+  public function testTwoIdenticalPutsBothAnswer200() {
+    $this->seed([$this->billingRow(5, ['status' => MYAPI_RECEIPT_BILLING_DATA_STATUS_ACTIVE])]);
+
+    $first = $this->put(5, ['address' => 'Calle Larga 7-89', 'active' => TRUE]);
+    $second = $this->put(5, ['address' => 'Calle Larga 7-89', 'active' => TRUE]);
+
+    $this->assertSame(200, $first['status']);
+    $this->assertSame(200, $second['status']);
+    $this->assertSame($first['json']['data'], $second['json']['data']);
+  }
+
+  /**
    * The promotion never reaches another user's or another unit's records.
    */
   public function testDeletePromotesOnlyTheUsersRecordsOfThisUnit() {
