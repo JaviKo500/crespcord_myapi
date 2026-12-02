@@ -18,6 +18,7 @@ module_load_include('inc', 'myapi', 'includes/myapi.response');
 module_load_include('inc', 'myapi', 'includes/myapi.i18n');
 module_load_include('inc', 'myapi', 'includes/myapi.token');
 module_load_include('inc', 'myapi', 'includes/myapi.auth');
+module_load_include('inc', 'myapi', 'includes/myapi.flood');
 module_load_include('inc', 'myapi', 'includes/myapi.unit_access');
 module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
 module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
@@ -83,23 +84,29 @@ function myapi_payment_receipt_download($payment_id) {
   // 5. A 'generated' receipt whose PDF cannot be read is, for the app, the
   // same as one that is not ready: 409, not 500. The operator learns about it
   // from the watchdog, because a 'generated' row without its file is data
-  // that went wrong after SPEC 140 stored it.
+  // that went wrong after SPEC 140 stored it. Logged once per receipt per
+  // window (myapi_flood_receipt_unreadable_*), so retries cannot flood the
+  // log; the answer is the 409 every time.
   $file = $receipt->pdf_fid !== NULL ? file_load((int) $receipt->pdf_fid) : FALSE;
   if (!is_object($file) || !file_exists($file->uri)) {
-    if ($receipt->pdf_fid === NULL) {
-      $problem = 'has no pdf_fid';
+    $identifier = (string) (int) $receipt->id;
+    if (myapi_flood_is_allowed('myapi_receipt_unreadable', $identifier, 'myapi_flood_receipt_unreadable_limit', 'myapi_flood_receipt_unreadable_window')) {
+      if ($receipt->pdf_fid === NULL) {
+        $problem = 'has no pdf_fid';
+      }
+      elseif (!is_object($file)) {
+        $problem = 'points at a missing file_managed row';
+      }
+      else {
+        $problem = 'points at a file that is not on disk';
+      }
+      watchdog('myapi', 'Payment receipt @id (payment @nid) is generated but @problem.', [
+        '@id'      => (int) $receipt->id,
+        '@nid'     => (int) $node->nid,
+        '@problem' => $problem,
+      ], WATCHDOG_ERROR);
+      myapi_flood_register('myapi_receipt_unreadable', $identifier, 'myapi_flood_receipt_unreadable_window');
     }
-    elseif (!is_object($file)) {
-      $problem = 'points at a missing file_managed row';
-    }
-    else {
-      $problem = 'points at a file that is not on disk';
-    }
-    watchdog('myapi', 'Payment receipt @id (payment @nid) is generated but @problem.', [
-      '@id'      => (int) $receipt->id,
-      '@nid'     => (int) $node->nid,
-      '@problem' => $problem,
-    ], WATCHDOG_ERROR);
     myapi_error('receipt_not_ready', 409);
   }
 

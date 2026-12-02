@@ -62,6 +62,12 @@ function myapi_flood_is_allowed($event, $identifier, $limit_var, $window_var) {
     // whether a number is registered, and ten edits an hour bounds how many a
     // token can probe while leaving far more than a real profile ever needs.
     'myapi_flood_profile_update_limit'   => 10,
+    // SPEC 143. Not a limit on the caller at all: it bounds the WATCHDOG. A
+    // 'generated' receipt whose PDF cannot be read answers 409 every time, but
+    // is logged once per receipt per window, so a payer retrying a broken
+    // receipt cannot fill the log. Read with myapi_flood_is_allowed(), never
+    // with myapi_flood_check(): the answer is the same 409 either way.
+    'myapi_flood_receipt_unreadable_limit' => 1,
   ];
 
   $default_limit  = isset($limit_defaults[$limit_var]) ? $limit_defaults[$limit_var] : 10;
@@ -131,6 +137,7 @@ function myapi_flood_window($window_var) {
     // enough that a reply five minutes later still raises one.
     'myapi_flood_chat_notify_thread_window' => 60,
     'myapi_flood_profile_update_window'   => 3600,
+    'myapi_flood_receipt_unreadable_window' => 3600,
   ];
 
   $default = isset($window_defaults[$window_var]) ? $window_defaults[$window_var] : 3600;
