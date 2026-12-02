@@ -53,6 +53,10 @@ function myapi_payment_receipt_dispatch($payment_id) {
  *     its payer, or it is voided. Same rule as the 'receipt: null' of the
  *     detail, so the response never reveals a receipt in somebody else's name.
  *  4. 409 receipt_not_ready while the receipt is 'pending' or 'failed'.
+ *  5. 409 receipt_not_ready, plus a watchdog entry, for a 'generated' receipt
+ *     with no pdf_fid, no file_managed row, or no file on disk.
+ *
+ * Then the PDF itself, outside the envelope.
  *
  * @param mixed $payment_id
  *   The 'pagos' nid from the route.
@@ -76,7 +80,37 @@ function myapi_payment_receipt_download($payment_id) {
     myapi_error('receipt_not_ready', 409);
   }
 
-  // Serving the PDF arrives with step 4 of SPEC 143. Until then a 'generated'
-  // receipt is not ready either.
-  myapi_error('receipt_not_ready', 409);
+  // 5. A 'generated' receipt whose PDF cannot be read is, for the app, the
+  // same as one that is not ready: 409, not 500. The operator learns about it
+  // from the watchdog, because a 'generated' row without its file is data
+  // that went wrong after SPEC 140 stored it.
+  $file = $receipt->pdf_fid !== NULL ? file_load((int) $receipt->pdf_fid) : FALSE;
+  if (!is_object($file) || !file_exists($file->uri)) {
+    if ($receipt->pdf_fid === NULL) {
+      $problem = 'has no pdf_fid';
+    }
+    elseif (!is_object($file)) {
+      $problem = 'points at a missing file_managed row';
+    }
+    else {
+      $problem = 'points at a file that is not on disk';
+    }
+    watchdog('myapi', 'Payment receipt @id (payment @nid) is generated but @problem.', [
+      '@id'      => (int) $receipt->id,
+      '@nid'     => (int) $node->nid,
+      '@problem' => $problem,
+    ], WATCHDOG_ERROR);
+    myapi_error('receipt_not_ready', 409);
+  }
+
+  // 6. The bytes. file_transfer() sends the headers, streams the file and ends
+  // the request; nothing after this line runs. The header block is
+  // myapi_file_download_headers()'s, which serves application/pdf inline with
+  // the stored name (receipt-{number}-v{version}.pdf). 'private, no-store' is
+  // this endpoint's decision, as in the other file endpoints.
+  module_load_include('inc', 'myapi', 'includes/myapi.file_download');
+
+  file_transfer($file->uri, myapi_file_download_headers($file, [
+    'Cache-Control' => 'private, no-store',
+  ]));
 }

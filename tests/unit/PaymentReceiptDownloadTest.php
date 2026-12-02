@@ -31,6 +31,8 @@ class PaymentReceiptDownloadTest extends TestCase {
   protected function setUp(): void {
     myapi_test_db_seed();
     myapi_test_node_seed();
+    myapi_test_file_seed();
+    $GLOBALS['myapi_test_file_transfers'] = [];
     $GLOBALS['myapi_test_users'] = [];
     $GLOBALS['myapi_test_watchdog'] = [];
     $_GET = [];
@@ -41,6 +43,7 @@ class PaymentReceiptDownloadTest extends TestCase {
   protected function tearDown(): void {
     myapi_test_db_seed();
     myapi_test_node_seed();
+    myapi_test_file_seed();
     $GLOBALS['myapi_test_users'] = [];
     $_SERVER['REQUEST_METHOD'] = 'GET';
     unset($_SERVER['HTTP_AUTHORIZATION']);
@@ -360,6 +363,91 @@ class PaymentReceiptDownloadTest extends TestCase {
     return [
       'pending' => [MYAPI_PAYMENT_RECEIPT_STATUS_PENDING],
       'failed'  => [MYAPI_PAYMENT_RECEIPT_STATUS_FAILED],
+    ];
+  }
+
+  /* -------------------------------------------------------------------------
+   * GET /api/v1/payments/%/receipt — the PDF.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * The managed file of a receipt. __FILE__ stands in for the PDF on disk.
+   */
+  private function seedPdf($fid = 77, $filename = 'receipt-000008-v1.pdf', $uri = __FILE__) {
+    myapi_test_file_seed([$fid => [
+      'fid'      => $fid,
+      'uri'      => $uri,
+      'filename' => $filename,
+      'filemime' => 'application/pdf',
+      'filesize' => '48213',
+    ]]);
+  }
+
+  public function testThePayerDownloadsTheGeneratedPdfWithItsHeaders() {
+    $this->seedDownload([$this->receiptRow()]);
+    $this->seedPdf();
+    $GLOBALS['myapi_test_file_transfers'] = [];
+
+    $result = $this->download();
+
+    $this->assertTrue($result['exited']);
+    $this->assertNull($result['json'], 'the PDF never travels in the envelope');
+    $transfers = myapi_test_file_transfers();
+    $this->assertCount(1, $transfers);
+    $this->assertSame(__FILE__, $transfers[0]['uri']);
+    $this->assertSame([
+      'Content-Type'           => 'application/pdf',
+      'Content-Length'         => '48213',
+      'Content-Disposition'    => 'inline; filename="receipt-000008-v1.pdf"',
+      'X-Content-Type-Options' => 'nosniff',
+      'Cache-Control'          => 'private, no-store',
+    ], $transfers[0]['headers']);
+  }
+
+  public function testWithTwoVersionsTheDownloadServesTheHighest() {
+    $this->seedDownload([
+      $this->receiptRow(['id' => 1, 'version' => 1, 'pdf_fid' => 77, 'status' => MYAPI_PAYMENT_RECEIPT_STATUS_SUPERSEDED]),
+      $this->receiptRow(['id' => 2, 'version' => 2, 'pdf_fid' => 78]),
+    ]);
+    myapi_test_file_seed([
+      77 => ['fid' => 77, 'uri' => '/tmp/version-one-' . __LINE__, 'filename' => 'receipt-000008-v1.pdf', 'filemime' => 'application/pdf', 'filesize' => '1'],
+      78 => ['fid' => 78, 'uri' => __FILE__, 'filename' => 'receipt-000008-v2.pdf', 'filemime' => 'application/pdf', 'filesize' => '2'],
+    ]);
+    $GLOBALS['myapi_test_file_transfers'] = [];
+
+    $this->download();
+
+    $transfers = myapi_test_file_transfers();
+    $this->assertCount(1, $transfers);
+    $this->assertSame(__FILE__, $transfers[0]['uri']);
+    $this->assertSame('inline; filename="receipt-000008-v2.pdf"', $transfers[0]['headers']['Content-Disposition']);
+  }
+
+  /**
+   * @dataProvider unreadablePdfProvider
+   */
+  public function testAGeneratedReceiptWithoutAReadablePdfIs409AndLogged($pdf_fid, $seed_file, $uri, $problem) {
+    $this->seedDownload([$this->receiptRow(['pdf_fid' => $pdf_fid])]);
+    myapi_test_file_seed($seed_file ? [77 => ['fid' => 77, 'uri' => $uri, 'filename' => 'receipt-000008-v1.pdf', 'filemime' => 'application/pdf', 'filesize' => '1']] : []);
+    $GLOBALS['myapi_test_file_transfers'] = [];
+    $GLOBALS['myapi_test_watchdog'] = [];
+
+    $this->assertError($this->download(), 409, 'receipt_not_ready');
+
+    $this->assertSame([], myapi_test_file_transfers(), 'nothing is streamed');
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $entry = $GLOBALS['myapi_test_watchdog'][0];
+    $this->assertSame('myapi', $entry['type']);
+    $this->assertSame(WATCHDOG_ERROR, $entry['severity']);
+    $this->assertStringContainsString('payment ' . self::PAYMENT, $entry['text']);
+    $this->assertStringContainsString($problem, $entry['text']);
+  }
+
+  public function unreadablePdfProvider() {
+    return [
+      'null pdf_fid'           => [NULL, FALSE, NULL, 'has no pdf_fid'],
+      'no file_managed row'    => [77, FALSE, NULL, 'missing file_managed row'],
+      'file not on disk'       => [77, TRUE, '/tmp/a-receipt-that-does-not-exist', 'not on disk'],
     ];
   }
 
