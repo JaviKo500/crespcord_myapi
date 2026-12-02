@@ -21,6 +21,12 @@ Data model and statuses: `docs/payment-receipt-model.md`
 - When a payment's receipt is issued, it copies the payer's `active` record
   for the unit into its own snapshot. With no `active` record, it copies the
   profile instead (the same values as `defaults`).
+- **Billing data typed in the back office wins.** An operator who registers
+  or verifies a payment in the back office can type billing data for that
+  one payment (SPEC 144). When they do, the receipt uses it instead of any
+  record here. It is not a record of this resource: it is never listed,
+  edited or activated through these endpoints. See
+  [payment-billing-form.md](payment-billing-form.md).
 - **Issued receipts never change.** Editing, activating or deleting a record
   only affects receipts issued afterwards.
 - **What counts is the active record at emission, not at payment.** If the
@@ -30,6 +36,9 @@ Data model and statuses: `docs/payment-receipt-model.md`
   author of the payment or, when an administrator created it, the unit's
   occupant with the lowest uid (SPEC 140). If an owner saves billing data but
   the occupant registers the payments, the receipt uses the occupant's data.
+  When the back office typed billing data for the payment and its e-mail
+  belongs to an owner or occupant of the unit, that user is the payer
+  (SPEC 144).
 
 ---
 
@@ -65,6 +74,10 @@ failed request saves nothing.
 | `address` | 1 to 255 characters, no control characters and no 4-byte UTF-8 characters |
 | `phone` | 7 to 20 characters; only digits, spaces, `+` and `-` |
 | `active` | `PUT` only. Exactly the boolean `true` |
+
+The six text rules live in `myapi_billing_validators()`
+(`includes/myapi.request.inc`), shared with the billing block of the
+back-office payment form (SPEC 144), so both apply exactly the same rules.
 
 ---
 

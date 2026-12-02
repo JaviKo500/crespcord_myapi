@@ -80,8 +80,9 @@ it optional would require wrapping the delete in `db_table_exists('rules_schedul
 
 When a payment reaches `field_estado_pago = "Completado"`,
 `myapi_payment_notify_approved($node)` (in
-`includes/myapi.payment_workflow.inc`) notifies the payment's author via
-`myapi_notification_create()`. There are three independent triggers:
+`includes/myapi.payment_workflow.inc`) notifies the payment's recipients (see
+"Recipients" below) via `myapi_notification_create()`. There are three
+independent triggers:
 
 | Trigger | Where | Detail |
 |---------|-------|--------|
@@ -93,7 +94,7 @@ Regardless of which trigger fires, the generated message is the same:
 
 | Field | Value |
 |-------|-------|
-| Recipient (`uids`) | `[(int) $node->uid]` — only the payment's author, not the unit's owners/occupants. |
+| Recipient (`uids`) | `myapi_payment_notify_recipients($node, $unit_id)` — see "Recipients" below. |
 | `title` | `"Pago aprobado — Ref. {reference}"` |
 | `body` | `"Tu pago de {amount} ha sido aprobado.\nReferencia: {reference}\nGracias."`, with `{amount}` formatted to 2 decimals (`number_format`). |
 | `type` / `source_type` / `deep_link.target` | `"payment_approved"` / `"payment"` / `"payment"` (`deep_link.id` = the payment's nid). |
@@ -106,6 +107,21 @@ reference, `"0.00"` amount, `NULL` unit/condominium).
 
 Text is fixed in Spanish, not translated via `myapi_t()` — same criterion as
 the bulletin notification body.
+
+### Recipients
+
+`myapi_payment_notify_recipients($node, $unit_id)` decides who gets "Pago
+aprobado", "Comprobante generado" and "Pago anulado", and the receipt's
+`payer_uid` is the lowest uid it returns. In this order:
+
+1. **Owner of the billing e-mail (SPEC 144).** When the operator typed billing
+   data for the payment in the back-office form and its e-mail belongs to
+   exactly one active owner or occupant of the unit (case-insensitive), that
+   user is the **only** recipient, whatever the author's role. See
+   [payment-billing-form.md](payment-billing-form.md#owner-of-the-e-mail).
+2. **Administrator author.** The unit's occupants, or the author when none
+   resolve.
+3. **Anyone else.** The author (`node->uid`).
 
 ## Receipt on completion ("Comprobante al completar", SPEC 140)
 
@@ -169,7 +185,7 @@ someone else's payment).
 
 | Field | Value |
 |-------|-------|
-| Recipient (`uids`) | `myapi_payment_notify_recipients($node, $unit_id)` — same resolution as the approval notification: the payment's author (`node->uid`), unless the author has the `administrator` role, in which case the unit's occupant(s) are notified instead (falling back to the author if none resolve). |
+| Recipient (`uids`) | `myapi_payment_notify_recipients($node, $unit_id)` — same resolution as the approval notification (see "Recipients" above): the owner of the payment's billing e-mail when there is one (SPEC 144); otherwise the payment's author (`node->uid`), unless the author has the `administrator` role, in which case the unit's occupant(s) are notified instead (falling back to the author if none resolve). |
 | `title` | `"Pago anulado — Ref. {reference}"` |
 | `body` (with `field_detalle`) | `"Tu pago de {amount} ha sido anulado.\nMotivo: {detalle}\nReferencia: {reference}"` |
 | `body` (without `field_detalle`) | `"Tu pago de {amount} ha sido anulado.\nReferencia: {reference}"` (no `Motivo:` line when `field_detalle` is `NULL` or empty after `trim()`) |
@@ -255,6 +271,15 @@ Any other stored status, and the form for a new payment, keep every option.
 The option is removed from `#options`, so Drupal's form validation rejects a
 forged POST carrying it ("illegal choice"). The API endpoints do not go through
 this form and are not affected.
+
+## Billing data block in the back-office form (SPEC 144)
+
+The same form alter adds a "Datos de facturación" block whose values are
+printed on the payment's receipt. They are stored **before** any receipt is
+issued: at the start of the `pagos` branch of `hook_node_presave()` when the
+node has a nid, and on the first line of the `pagos` branch of
+`hook_node_insert()` otherwise. Full description:
+[payment-billing-form.md](payment-billing-form.md).
 
 ## Out of scope
 

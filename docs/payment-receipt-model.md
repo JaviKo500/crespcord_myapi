@@ -87,7 +87,7 @@ One row per emitted version of a payment receipt.
 | `number` | int unsigned | no | — | Sequential number within the condominium; shared by every version |
 | `version` | int unsigned | no | 1 | Raised on regeneration |
 | `payment_nid` | int unsigned | no | — | Payment (`pagos`) node |
-| `billing_data_id` | int unsigned | yes | — | Source billing row; `NULL` if the receipt was not built from a stored row (billing rows are never deleted) |
+| `billing_data_id` | int unsigned | yes | — | Source row of `myapi_receipt_billing_data`; `NULL` if the receipt was not built from one: from the profile, or from the payment's own row in `myapi_payment_billing_data` (SPEC 144). Billing rows are never deleted |
 | `payer_uid` | int unsigned | yes | — | Payer resolved at emission (SPEC 140): whose data the snapshot holds and who gets the mail. `NULL` on rows created before SPEC 140. Added by `myapi_update_7054()` |
 | `billing_snapshot` | text | no | — | JSON copy of the payer data at emission |
 | `security_code` | varchar 20 | no | — | Code of the QR and the barcode |
@@ -124,6 +124,18 @@ One counter per condominium.
 The counter lives in its own table so the next number is reserved with
 `SELECT … FOR UPDATE` inside the receipt's transaction, instead of
 `MAX(number) + 1`, which two simultaneous emissions both read.
+
+### `myapi_payment_billing_data`
+
+Added by SPEC 144. Billing data an operator typed for **one payment** in the
+back-office payment form. One row per payment, primary key `payment_nid`; the
+six billing columns have the sizes of `myapi_receipt_billing_data`, plus the
+operator's `uid`, `created` and `changed`. No status: the row is deleted with
+the payment, or when the operator empties the block.
+
+When it exists it wins over the payer's `active` row in the receipt snapshot,
+and the receipt's `billing_data_id` stays `NULL`. Full description:
+[payment-billing-form.md](payment-billing-form.md#data-model).
 
 ---
 
@@ -261,6 +273,8 @@ is an exact multiple of 32, so the code carries about **100 bits** of entropy.
   instances, skipping any field or instance that already exists.
 - `myapi_update_7054()` (SPEC 140) adds `myapi_payment_receipts.payer_uid`,
   skipping it when the column already exists.
+- `myapi_update_7055()` (SPEC 144) creates `myapi_payment_billing_data`,
+  skipping it when the table already exists.
 - Running any of these updates again is a no-op, and a second `drush updb` reports no
   pending updates.
 

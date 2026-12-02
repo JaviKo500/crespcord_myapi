@@ -192,3 +192,20 @@ TRUNCATE dr_job_schedule;
 TRUNCATE dr_rules_scheduler;
 TRUNCATE dr_my_api_tokens;
 TRUNCATE dr_myapi_password_reset_tokens;
+
+-- ---------------------------------------------------------------------------
+-- 8. Billing data typed by operators for one payment (SPEC 144): names, ID
+--    numbers, addresses, phones and e-mails of people who may have no
+--    account. Emptied, not rewritten. Guarded because a dump taken before
+--    myapi_update_7055() ran in production has no such table, and a plain
+--    TRUNCATE would stop this script half way.
+-- ---------------------------------------------------------------------------
+SET @myapi_sanitize_sql := IF(
+  (SELECT COUNT(*) FROM information_schema.tables
+   WHERE table_schema = DATABASE() AND table_name = 'dr_myapi_payment_billing_data') > 0,
+  'TRUNCATE dr_myapi_payment_billing_data',
+  'DO 0'
+);
+PREPARE myapi_sanitize_stmt FROM @myapi_sanitize_sql;
+EXECUTE myapi_sanitize_stmt;
+DEALLOCATE PREPARE myapi_sanitize_stmt;

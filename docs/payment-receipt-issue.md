@@ -65,7 +65,9 @@ savepoint).
    unit. If either is missing, nothing is inserted and a `WATCHDOG_WARNING` is
    logged.
 3. **Payer and snapshot.** The payer is resolved here, **once**, and its uid
-   is stored on the row (`payer_uid`). See "Payer and recipients" below.
+   is stored on the row (`payer_uid`). The snapshot is taken with the
+   payment's nid, so billing data typed in the back-office form wins
+   (SPEC 144). See "Payer and recipients" below.
 4. **Number and code.** `myapi_payment_receipt_next_number()` reserves the
    number under the condominium's row lock. The insert retries the
    `security_code` up to 3 times if it collides with its unique key, keeping
@@ -176,8 +178,8 @@ private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v{version}
 
 | Who | Rule |
 |---|---|
-| **Payer** | The **lowest uid** of `myapi_payment_notify_recipients($node, $unit)`. That is the author, or, when the author is an `administrator`, the unit's occupant with the lowest uid. Resolved **once**, by `issue()`, and stored in `myapi_payment_receipts.payer_uid`. |
-| **Snapshot** | `myapi_payment_receipt_billing_snapshot($payer_uid, $unit_nid)` (`includes/myapi.payment_receipt.inc`). It uses the payer's `active` billing row for the unit; without one, it reads the profile (`first_name`, `last_name`, `dni` → `document_number`, `phone`), takes `email` from the account and leaves `address` as `''`, with `billing_data_id = NULL`. No billing row is ever created. |
+| **Payer** | The **lowest uid** of `myapi_payment_notify_recipients($node, $unit)`. That is the owner of the payment's billing e-mail when there is one (SPEC 144); otherwise the author, or, when the author is an `administrator`, the unit's occupant with the lowest uid. Resolved **once**, by `issue()`, and stored in `myapi_payment_receipts.payer_uid`. |
+| **Snapshot** | `myapi_payment_receipt_billing_snapshot($payer_uid, $unit_nid, $payment_nid)` (`includes/myapi.payment_receipt.inc`). First match wins: the billing data an operator typed for the payment in the back-office form (`myapi_payment_billing_data`, SPEC 144, with `billing_data_id = NULL`); the payer's `active` billing row for the unit (its id in `billing_data_id`); or the profile (`first_name`, `last_name`, `dni` → `document_number`, `phone`), with `email` from the account, `address` as `''` and `billing_data_id = NULL`. No billing row is ever created. See [payment-billing-form.md](payment-billing-form.md#the-receipt). |
 | **E-mail** | The **stored** payer only (`payer_uid`), because the PDF carries their document number, phone and address. The worker never resolves the payer again: if the unit's occupants change between the emission and the cron, the PDF still goes to the person whose data it holds. It goes to the snapshot `email`, or to the `payer_uid` account's `mail` when that is empty. A row without `payer_uid` (created before SPEC 140) uses the snapshot `email` only. An invalid or empty address is skipped with a warning; the receipt stays `generated` and the push still goes. |
 | **Inbox and push** | Every uid of `myapi_payment_notify_recipients()`: the same audience as "Pago aprobado". The push carries no personal data. |
 
@@ -308,7 +310,16 @@ queue's `queue-run` releases the parked retries first.
 `tests/unit/PaymentReceiptIssueTest.php`:
 
 - **Snapshot:** taken from the active row or from the profile, always six
-  string keys.
+  string keys. Since SPEC 144, the payment's own billing row wins over both
+  with `billing_data_id = NULL`; without it the result is the same as before,
+  and without the payment nid its table is not read.
+- **Back-office billing block (SPEC 144):** the receipt mail goes to the
+  block's address; in the verification, the creation in "Completado" and the
+  Rule completion the billing row is written before the receipt row and the
+  receipt carries it; a payment created pending keeps it for its later
+  verification; editing a payment with a receipt changes neither. With an
+  owner of the e-mail, `payer_uid`, "Pago aprobado" and "Comprobante
+  generado" are that user's only.
 - **Push per language:** a string item keeps the old payload byte for byte;
   per-language items, per-language truncation and the fallback between
   languages.
