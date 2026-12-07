@@ -1,6 +1,6 @@
 # SPEC 145 — Anulación del comprobante de pago
 
-> **Estado:** Aprobado · **Depende de:** SPEC 23 (anular pago desde la app), SPEC 30 (aviso de pago anulado), SPEC 138 (tabla `myapi_payment_receipts` y estado `voided`), SPEC 139 (PDF del comprobante), SPEC 140 (emisión y cola), SPEC 143 (descarga y objeto `receipt`), SPEC 144 (datos de facturación del pago) · **Fecha:** 2026-12-03
+> **Estado:** Implemented · **Depende de:** SPEC 23 (anular pago desde la app), SPEC 30 (aviso de pago anulado), SPEC 138 (tabla `myapi_payment_receipts` y estado `voided`), SPEC 139 (PDF del comprobante), SPEC 140 (emisión y cola), SPEC 143 (descarga y objeto `receipt`), SPEC 144 (datos de facturación del pago) · **Fecha:** 2026-12-03
 >
 > **Objetivo:** Cuando un pago pasa a "Anulado", anular su comprobante vigente y regenerar su PDF con la marca de agua "ANULADO"; el pagador lo sigue viendo en la app; si el pago vuelve a "Completado", emitir una versión nueva y válida.
 
@@ -161,30 +161,30 @@ Caminos que llegan a "Completado" desde un pago anulado:
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] `PaymentReceiptVoidTest`: anular un pago con comprobante `generated`, `pending` o `failed` deja la fila `voided`, con `pdf_fid` nulo y un elemento en la cola.
-- [ ] `PaymentReceiptVoidTest`: un pago sin comprobante, o con el vigente ya `voided`, no escribe nada ni encola.
-- [ ] `PaymentReceiptVoidTest`: la anulación ocurre también con `myapi_skip_cancel_notification`, y el aviso de "Pago anulado" sigue respetando el flag.
-- [ ] `PaymentReceiptVoidTest`: un error de base de datos no lanza y queda en el watchdog.
-- [ ] `PaymentReceiptIssueTest`: el worker, con una fila `voided` sin PDF, guarda el archivo en el mismo URI, rellena `pdf_fid`, deja el estado `voided` y no encola correo ni push.
-- [ ] `PaymentReceiptIssueTest`: el worker ignora una fila `voided` con PDF.
-- [ ] `PaymentReceiptIssueTest`: si la fila pasa a `voided` durante el render, el worker no la deja `generated`, no envía correo y la vuelve a encolar.
-- [ ] `PaymentReceiptIssueTest`: un render fallido de una fila `voided` no la pasa a `failed` y la aparca para reintento.
-- [ ] `PaymentReceiptIssueTest`: con el vigente `voided`, la emisión inserta `version + 1` con el mismo `number` y `condominium_nid`, otro `security_code`, estado `pending`, y no mueve el contador.
-- [ ] `PaymentReceiptIssueTest`: con el vigente `pending`, `failed` o `generated`, la emisión sigue sin hacer nada.
-- [ ] `PaymentWorkflowTest`: `Anulado → Completado` emite solo si el vigente está `voided`.
-- [ ] `PaymentReceiptPdfTest`: el PDF de una fila `voided` lleva "ANULADO"; el de una `generated` no.
-- [ ] `PaymentReceiptDownloadTest`: para el pagador, `voided` con PDF da `status: "voided"` y `download_url`; sin PDF, `download_url: null`.
-- [ ] `PaymentReceiptDownloadTest`: la descarga de un `voided` con PDF responde 200; sin PDF, 409 `receipt_not_ready`; para quien no es el pagador, 404.
-- [ ] `ModuleContractTest` pasa con el include nuevo. PHPStan sin errores nuevos.
+- [x] `PaymentReceiptVoidTest`: anular un pago con comprobante `generated`, `pending` o `failed` deja la fila `voided`, con `pdf_fid` nulo y un elemento en la cola.
+- [x] `PaymentReceiptVoidTest`: un pago sin comprobante, o con el vigente ya `voided`, no escribe nada ni encola.
+- [x] `PaymentReceiptVoidTest`: la anulación ocurre también con `myapi_skip_cancel_notification`, y el aviso de "Pago anulado" sigue respetando el flag.
+- [x] `PaymentReceiptVoidTest`: un error de base de datos no lanza y queda en el watchdog.
+- [x] `PaymentReceiptIssueTest`: el worker, con una fila `voided` sin PDF, guarda el archivo en el mismo URI, rellena `pdf_fid`, deja el estado `voided` y no encola correo ni push.
+- [x] `PaymentReceiptIssueTest`: el worker ignora una fila `voided` con PDF.
+- [x] `PaymentReceiptIssueTest`: si la fila pasa a `voided` durante el render, el worker no la deja `generated`, no envía correo y la vuelve a encolar.
+- [x] `PaymentReceiptIssueTest`: un render fallido de una fila `voided` no la pasa a `failed` y la aparca para reintento.
+- [x] `PaymentReceiptIssueTest`: con el vigente `voided`, la emisión inserta `version + 1` con el mismo `number` y `condominium_nid`, otro `security_code`, estado `pending`, y no mueve el contador.
+- [x] `PaymentReceiptIssueTest`: con el vigente `pending`, `failed` o `generated`, la emisión sigue sin hacer nada.
+- [x] `PaymentWorkflowTest`: `Anulado → Completado` emite solo si el vigente está `voided`.
+- [x] `PaymentReceiptPdfTest`: el PDF de una fila `voided` lleva "ANULADO"; el de una `generated` no.
+- [x] `PaymentReceiptDownloadTest`: para el pagador, `voided` con PDF da `status: "voided"` y `download_url`; sin PDF, `download_url: null`.
+- [x] `PaymentReceiptDownloadTest`: la descarga de un `voided` con PDF responde 200; sin PDF, 409 `receipt_not_ready`; para quien no es el pagador, 404.
+- [x] `ModuleContractTest` pasa con el include nuevo. PHPStan sin errores nuevos.
 
 Manuales en local (`make up`):
 
-- [ ] Anular desde el back office un pago completado y ejecutar `make queue`: el PDF muestra "ANULADO", Mailpit no recibe ningún correo con PDF y el detalle del pago devuelve `receipt.status = "voided"`.
-- [ ] Antes de `make queue`, la descarga responde 409 y `system/files/…` no sirve el PDF original.
-- [ ] Devolver ese pago a "Completado" y ejecutar `make queue`: el detalle devuelve `available`, el PDF es la versión 2 con el mismo número y sin marca, y llega el correo.
-- [ ] El back office sigue abriendo el `…-v1.pdf` anulado.
-- [ ] `PUT /api/v1/payments/%/cancel` sobre un pago pendiente responde como antes.
-- [ ] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] Anular desde el back office un pago completado y ejecutar `make queue`: el PDF muestra "ANULADO", Mailpit no recibe ningún correo con PDF y el detalle del pago devuelve `receipt.status = "voided"`.
+- [x] Antes de `make queue`, la descarga responde 409 y `system/files/…` no sirve el PDF original.
+- [x] Devolver ese pago a "Completado" y ejecutar `make queue`: el detalle devuelve `available`, el PDF es la versión 2 con el mismo número y sin marca, y llega el correo.
+- [x] El back office sigue abriendo el `…-v1.pdf` anulado.
+- [x] `PUT /api/v1/payments/%/cancel` sobre un pago pendiente responde como antes.
+- [x] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
 
 ---
 
