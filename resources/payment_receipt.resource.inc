@@ -5,7 +5,8 @@
  * Payment receipt download resource for the myapi module (SPEC 143).
  *
  * GET /api/v1/payments/%/receipt serves the PDF of a payment's current receipt
- * to its payer. The receipt is the internal proof of a verified payment that
+ * to its payer; for a voided receipt, the PDF with the "ANULADO" watermark
+ * (SPEC 145). The receipt is the internal proof of a verified payment that
  * SPEC 140 issues and stores in private://payment_receipts/; this endpoint is
  * the app's only way back to it. The back office reaches the same files
  * through system/files/, decided by myapi_file_download().
@@ -50,12 +51,14 @@ function myapi_payment_receipt_dispatch($payment_id) {
  *  1. 401 without a valid access token.
  *  2. 404 payment_not_found / 403 unit_access_denied: exactly the checks of
  *     the payment detail (myapi_payment_load_visible()).
- *  3. 404 receipt_not_found when the payment has no receipt, the user is not
- *     its payer, or it is voided. Same rule as the 'receipt: null' of the
- *     detail, so the response never reveals a receipt in somebody else's name.
- *  4. 409 receipt_not_ready while the receipt is 'pending' or 'failed'.
+ *  3. 404 receipt_not_found when the payment has no receipt or the user is not
+ *     its payer. Same rule as the 'receipt: null' of the detail, so the
+ *     response never reveals a receipt in somebody else's name.
+ *  4. 409 receipt_not_ready while the receipt is 'pending' or 'failed', or
+ *     'voided' with no pdf_fid: the watermarked PDF is still in the queue.
  *  5. 409 receipt_not_ready, plus a watchdog entry, for a 'generated' receipt
- *     with no pdf_fid, no file_managed row, or no file on disk.
+ *     with no pdf_fid, or a 'generated' or 'voided' one with no file_managed
+ *     row or no file on disk.
  *
  * Then the PDF itself, outside the envelope.
  *
@@ -77,14 +80,15 @@ function myapi_payment_receipt_download($payment_id) {
   }
 
   // 4. A receipt whose PDF has not been produced yet, or 409.
-  if ($receipt->status !== MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED) {
+  $voided = $receipt->status === MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED;
+  if ($voided ? $receipt->pdf_fid === NULL : $receipt->status !== MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED) {
     myapi_error('receipt_not_ready', 409);
   }
 
-  // 5. A 'generated' receipt whose PDF cannot be read is, for the app, the
-  // same as one that is not ready: 409, not 500. The operator learns about it
-  // from the watchdog, because a 'generated' row without its file is data
-  // that went wrong after SPEC 140 stored it. Logged once per receipt per
+  // 5. A 'generated' or 'voided' receipt whose PDF cannot be read is, for the
+  // app, the same as one that is not ready: 409, not 500. The operator learns
+  // about it from the watchdog, because such a row without its file is data
+  // that went wrong after the worker stored it. Logged once per receipt per
   // window (myapi_flood_receipt_unreadable_*), so retries cannot flood the
   // log; the answer is the 409 every time.
   $file = $receipt->pdf_fid !== NULL ? file_load((int) $receipt->pdf_fid) : FALSE;
@@ -100,9 +104,10 @@ function myapi_payment_receipt_download($payment_id) {
       else {
         $problem = 'points at a file that is not on disk';
       }
-      watchdog('myapi', 'Payment receipt @id (payment @nid) is generated but @problem.', [
+      watchdog('myapi', 'Payment receipt @id (payment @nid) is @status but @problem.', [
         '@id'      => (int) $receipt->id,
         '@nid'     => (int) $node->nid,
+        '@status'  => $voided ? 'voided' : 'generated',
         '@problem' => $problem,
       ], WATCHDOG_ERROR);
       myapi_flood_register('myapi_receipt_unreadable', $identifier, 'myapi_flood_receipt_unreadable_window');
@@ -113,7 +118,8 @@ function myapi_payment_receipt_download($payment_id) {
   // 6. The bytes. file_transfer() sends the headers, streams the file and ends
   // the request; nothing after this line runs. The header block is
   // myapi_file_download_headers()'s, which serves application/pdf inline with
-  // the stored name (receipt-{number}-v{version}.pdf). 'private, no-store' is
+  // the stored name (receipt-{number}-v{version}.pdf); a voided receipt's file
+  // is the watermarked PDF that replaced the original at the same URI. 'private, no-store' is
   // this endpoint's decision, as in the other file endpoints.
   module_load_include('inc', 'myapi', 'includes/myapi.file_download');
 

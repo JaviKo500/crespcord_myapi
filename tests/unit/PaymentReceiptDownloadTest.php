@@ -148,13 +148,43 @@ class PaymentReceiptDownloadTest extends TestCase {
     $this->assertNull(myapi_payment_receipt_build_item(self::PAYMENT, self::PAYER));
   }
 
-  public function testTheObjectIsNullForAVoidedReceipt() {
+  public function testAVoidedReceiptWithPdfIsVoidedWithUrlForThePayer() {
     $this->seedReceipts($this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED]));
 
-    $this->assertNull(myapi_payment_receipt_build_item(self::PAYMENT, self::PAYER));
+    $item = myapi_payment_receipt_build_item(self::PAYMENT, self::PAYER);
+
+    $this->assertSame(['number', 'status', 'issued', 'download_url'], array_keys($item));
+    $this->assertSame('voided', $item['status']);
+    $this->assertSame('000008', $item['number']);
+    $this->assertStringEndsWith('/api/v1/payments/' . self::PAYMENT . '/receipt', $item['download_url']);
   }
 
-  public function testASupersededCurrentRowIsTreatedAsVoided() {
+  public function testAVoidedReceiptWithoutPdfIsVoidedWithoutUrl() {
+    $this->seedReceipts($this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED, 'pdf_fid' => NULL]));
+
+    $item = myapi_payment_receipt_build_item(self::PAYMENT, self::PAYER);
+
+    $this->assertSame('voided', $item['status']);
+    $this->assertArrayHasKey('download_url', $item);
+    $this->assertNull($item['download_url']);
+  }
+
+  public function testAVoidedReceiptIsNullForSomeoneWhoIsNotThePayer() {
+    $this->seedReceipts($this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED]));
+
+    $this->assertNull(myapi_payment_receipt_build_item(self::PAYMENT, self::OTHER_OCCUPANT));
+  }
+
+  public function testAReissuedReceiptHidesTheVoidedVersionBelowIt() {
+    $this->seedReceipts(
+      $this->receiptRow(['id' => 1, 'version' => 1, 'pdf_fid' => 77, 'status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED]),
+      $this->receiptRow(['id' => 2, 'version' => 2, 'pdf_fid' => 78])
+    );
+
+    $this->assertSame('available', myapi_payment_receipt_build_item(self::PAYMENT, self::PAYER)['status']);
+  }
+
+  public function testASupersededCurrentRowIsNull() {
     $this->seedReceipts($this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_SUPERSEDED]));
 
     $this->assertNull(myapi_payment_receipt_build_item(self::PAYMENT, self::PAYER));
@@ -332,10 +362,26 @@ class PaymentReceiptDownloadTest extends TestCase {
     $this->assertError($this->download(), 404, 'receipt_not_found');
   }
 
-  public function testAVoidedReceiptIs404() {
-    $this->seedDownload([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED])]);
+  public function testAVoidedReceiptWithoutItsPdfYetIs409AndNotLogged() {
+    $this->seedDownload([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED, 'pdf_fid' => NULL])]);
+    // The original PDF is still on disk: it must not be served.
+    $this->seedPdf();
+    $GLOBALS['myapi_test_file_transfers'] = [];
+    $GLOBALS['myapi_test_watchdog'] = [];
 
-    $this->assertError($this->download(), 404, 'receipt_not_found');
+    $this->assertError($this->download(), 409, 'receipt_not_ready');
+
+    $this->assertSame([], myapi_test_file_transfers());
+    $this->assertSame([], $GLOBALS['myapi_test_watchdog'], 'waiting for the queue is not an error');
+  }
+
+  public function testAVoidedReceiptIs404ForAnOccupantWhoIsNotThePayer() {
+    $this->seedDownload([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED])]);
+    $this->seedPdf();
+    $GLOBALS['myapi_test_file_transfers'] = [];
+
+    $this->assertError($this->download(self::PAYMENT, self::OCCUPANT_TOKEN), 404, 'receipt_not_found');
+    $this->assertSame([], myapi_test_file_transfers());
   }
 
   public function testAnOccupantWhoIsNotThePayerIs404() {
@@ -410,6 +456,34 @@ class PaymentReceiptDownloadTest extends TestCase {
       'X-Content-Type-Options' => 'nosniff',
       'Cache-Control'          => 'private, no-store',
     ], $transfers[0]['headers']);
+  }
+
+  public function testThePayerDownloadsTheVoidedPdf() {
+    $this->seedDownload([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED])]);
+    $this->seedPdf();
+    $GLOBALS['myapi_test_file_transfers'] = [];
+
+    $result = $this->download();
+
+    $this->assertTrue($result['exited']);
+    $this->assertNull($result['json'], 'the PDF never travels in the envelope');
+    $transfers = myapi_test_file_transfers();
+    $this->assertCount(1, $transfers);
+    $this->assertSame(__FILE__, $transfers[0]['uri']);
+    $this->assertSame('application/pdf', $transfers[0]['headers']['Content-Type']);
+    $this->assertSame('inline; filename="receipt-000008-v1.pdf"', $transfers[0]['headers']['Content-Disposition']);
+    $this->assertSame('private, no-store', $transfers[0]['headers']['Cache-Control']);
+  }
+
+  public function testAVoidedReceiptWhoseFileIsGoneIs409AndLogged() {
+    $this->seedDownload([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED])]);
+    myapi_test_file_seed();
+    $GLOBALS['myapi_test_watchdog'] = [];
+
+    $this->assertError($this->download(), 409, 'receipt_not_ready');
+
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $this->assertStringContainsString('is voided but', $GLOBALS['myapi_test_watchdog'][0]['text']);
   }
 
   public function testWithTwoVersionsTheDownloadServesTheHighest() {
@@ -578,6 +652,17 @@ class PaymentReceiptDownloadTest extends TestCase {
 
     $this->seedBackoffice([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED])]);
     $this->assertIsArray($this->hook($this->account(20, [3 => 'administrator'])), 'voided');
+  }
+
+  /**
+   * Between the voiding and the worker the row has no pdf_fid: the original
+   * file is still on disk, and nobody reads it (SPEC 145).
+   */
+  public function testTheBackOfficeCannotReadTheOriginalOfAVoidedReceiptWithoutItsPdf() {
+    $this->seedBackoffice([$this->receiptRow(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED, 'pdf_fid' => NULL])]);
+
+    $this->assertSame(-1, $this->hook($this->account(1)), 'uid 1');
+    $this->assertSame(-1, $this->hook($this->account(20, [3 => 'administrator'])), 'administrator');
   }
 
   public function testARowWhoseFileNoLongerLoadsIsDenied() {

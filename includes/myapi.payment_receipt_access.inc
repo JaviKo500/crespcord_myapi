@@ -15,9 +15,9 @@
 /**
  * The current receipt of a payment: the row with the highest version.
  *
- * Today every payment has at most one row, version 1. The rule is defined now
- * so the app and the download keep pointing at the right row once regeneration
- * exists.
+ * A payment has one row until its receipt is voided and re-issued (SPEC 145):
+ * then each re-issue adds a version, and the app, the download, the voiding
+ * and the emission all decide by the highest one.
  *
  * @param int $payment_nid
  *   The payment (pagos) node id.
@@ -45,10 +45,12 @@ function myapi_payment_receipt_current($payment_nid) {
  *  - no row: FALSE;
  *  - the user is not the payer_uid of the current row, or the row has no
  *    payer_uid at all: FALSE;
- *  - the current row is 'voided', or 'superseded' (only possible with
- *    inconsistent data, and treated as 'voided'): FALSE.
+ *  - the current row is 'superseded' (only possible with inconsistent data):
+ *    FALSE.
  *
- * What is left is a 'pending', 'failed' or 'generated' row of this payer.
+ * What is left is a 'pending', 'failed', 'generated' or 'voided' row of this
+ * payer. The payer keeps seeing a voided receipt (SPEC 145): its PDF carries
+ * the "ANULADO" watermark.
  *
  * @param int $payment_nid
  *   The payment (pagos) node id.
@@ -72,6 +74,7 @@ function myapi_payment_receipt_for_payer($payment_nid, $uid) {
     MYAPI_PAYMENT_RECEIPT_STATUS_PENDING,
     MYAPI_PAYMENT_RECEIPT_STATUS_FAILED,
     MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED,
+    MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED,
   ];
 
   return in_array($receipt->status, $visible, TRUE) ? $receipt : FALSE;
@@ -82,13 +85,16 @@ function myapi_payment_receipt_for_payer($payment_nid, $uid) {
  *
  * NULL when the payment has no receipt, when the user is not the payer of the
  * current row (a row with no payer_uid has no payer and is NULL for everyone),
- * or when the current row is 'voided'. A 'superseded' current row can only
- * come from inconsistent data and is treated as 'voided'.
+ * or when the current row is 'superseded', which can only come from
+ * inconsistent data.
  *
- * The app sees two states: 'available' for a 'generated' row with a PDF, and
- * 'pending' for everything else that is still on its way ('pending', 'failed',
- * or 'generated' with a NULL pdf_fid). The disk is not checked here; the
- * download does that.
+ * The app sees three states:
+ *  - 'available': a 'generated' row with a PDF;
+ *  - 'voided': a 'voided' row (SPEC 145). download_url is the URL once the
+ *    watermarked PDF exists, and NULL while pdf_fid is NULL;
+ *  - 'pending': everything else that is still on its way ('pending', 'failed',
+ *    or 'generated' with a NULL pdf_fid).
+ * The disk is not checked here; the download does that.
  *
  * version, security_code, billing_snapshot, payer_uid and pdf_fid are never
  * exposed.
@@ -109,14 +115,22 @@ function myapi_payment_receipt_build_item($payment_nid, $uid) {
     return NULL;
   }
 
-  $available = $receipt->status === MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED
-    && $receipt->pdf_fid !== NULL;
+  $has_pdf = $receipt->pdf_fid !== NULL;
+
+  if ($receipt->status === MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED) {
+    $status = 'voided';
+    $downloadable = $has_pdf;
+  }
+  else {
+    $downloadable = $receipt->status === MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED && $has_pdf;
+    $status = $downloadable ? 'available' : 'pending';
+  }
 
   return [
     'number'       => myapi_payment_receipt_number_label($receipt->number),
-    'status'       => $available ? 'available' : 'pending',
+    'status'       => $status,
     'issued'       => format_date((int) $receipt->created, 'custom', 'Y-m-d\TH:i:s'),
-    'download_url' => $available
+    'download_url' => $downloadable
       ? url('api/v1/payments/' . $payment_nid . '/receipt', ['absolute' => TRUE])
       : NULL,
   ];
@@ -137,7 +151,8 @@ function myapi_payment_receipt_build_item($payment_nid, $uid) {
  *
  * Any version and any status qualify: the back office needs to see what was
  * issued, superseded and voided versions included. Whether the row has a PDF
- * at all is the caller's question.
+ * at all is the caller's question: a voided row has none (pdf_fid NULL) until
+ * its watermarked PDF is stored, so the original is not served meanwhile.
  *
  * @param object $receipt
  *   A {myapi_payment_receipts} row.
