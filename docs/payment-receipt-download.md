@@ -90,7 +90,9 @@ Notes:
 
 See [i18n.md](i18n.md) for the translated `error` text, and
 [payment-receipt-model.md](payment-receipt-model.md#who-can-read-the-pdf) for
-the back office's access to the same files.
+the back office's access to the same files. The back office finds every
+receipt, earlier versions included, and the link to each PDF in its own list
+and detail pages: [payment-receipts-list.md](payment-receipts-list.md).
 
 **Example:**
 ```bash

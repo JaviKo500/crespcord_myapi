@@ -44,6 +44,19 @@ An issued receipt does not change (SPEC 142), which is why the block locks as
 soon as the payment has any row in `myapi_payment_receipts`. Values sent for a
 payment with a receipt are ignored: the row is not touched.
 
+### "Ver comprobante"
+
+When the block is locked, an operator who may open the back-office receipts
+list (`myapi_payments_admin_access()`: `administrator`, `backend` and uid 1)
+gets a **Ver comprobante** link under the six fields (SPEC 146). It leads to
+the detail of the payment's current receipt, the row with the highest version:
+`admin/content/payment-receipts/<id>`
+([payment-receipts-list.md](payment-receipts-list.md#detail--admincontentpayment-receiptsid)).
+
+- No link on a payment without a receipt.
+- No link for anyone without access to that page, the `administrador edificio`
+  included: it would end in a 403.
+
 ### Validation
 
 - **Optional.** All six empty (blanks count as empty) is valid and stores
@@ -254,6 +267,8 @@ its own.
     delete when emptied or blank, no property, no nid, half filled, with a
     receipt, deleting the payment, read, write and delete failures;
   - a corrupt receipt snapshot shows an empty, still disabled block;
+  - the "Ver comprobante" link: to the highest version with a receipt and
+    access, absent without a receipt or without access;
   - prefill: latest non-voided receipt, none, building admin inside and
     outside their condominium, the ajax commands, and the `#process` guard
     that drops the prefill value from a regular POST;
