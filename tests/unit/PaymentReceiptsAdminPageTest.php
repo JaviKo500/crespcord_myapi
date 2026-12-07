@@ -54,6 +54,12 @@ class PaymentReceiptsAdminPageTest extends TestCase {
   private function reset() {
     myapi_test_db_seed();
     myapi_test_static_reset();
+    myapi_test_node_seed();
+    myapi_test_file_seed();
+    $GLOBALS['myapi_test_users'] = [];
+    $GLOBALS['myapi_test_node_access'] = [];
+    $GLOBALS['myapi_test_node_access_calls'] = [];
+    unset($GLOBALS['myapi_test_node_access_default'], $GLOBALS['myapi_test_profile_fields']);
     $_GET = [];
   }
 
@@ -328,7 +334,7 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     $rows = myapi_payment_receipts_admin_table_rows([$this->row()]);
 
     $this->assertSame([[
-      '000277',
+      '<a href="/admin/content/payment-receipts/31">000277</a>',
       '1',
       'Generado',
       '03/12/2026 09:05',
@@ -404,11 +410,17 @@ class PaymentReceiptsAdminPageTest extends TestCase {
   }
 
   /**
-   * No cell is a link in the list (decision 7).
+   * The number leads to the detail, and it is the only link of the row
+   * (decision 7): the payment, the unit and the user are linked from there.
    */
-  public function testNoCellIsALink() {
-    foreach (myapi_payment_receipts_admin_table_rows([$this->row()])[0] as $index => $cell) {
-      $this->assertStringNotContainsString('<a ', $cell, 'cell ' . $index);
+  public function testOnlyTheNumberIsALink() {
+    foreach ([$this->row(), $this->row(['id' => 80, 'payment_id' => NULL, 'pdf_fid' => NULL])] as $row) {
+      $cells = myapi_payment_receipts_admin_table_rows([$row])[0];
+
+      $this->assertSame('<a href="/admin/content/payment-receipts/' . $row->id . '">000277</a>', $cells[0]);
+      foreach (array_slice($cells, 1, NULL, TRUE) as $index => $cell) {
+        $this->assertStringNotContainsString('<a ', $cell, 'cell ' . $index);
+      }
     }
   }
 
@@ -529,7 +541,7 @@ class PaymentReceiptsAdminPageTest extends TestCase {
 
     $cells = myapi_payment_receipts_admin_table_rows(myapi_payment_receipts_admin_fetch_page($this->noFilters()))[0];
 
-    $this->assertSame('000277', $cells[0]);
+    $this->assertSame('<a href="/admin/content/payment-receipts/31">000277</a>', $cells[0]);
     $this->assertSame('Torre B 302', $cells[5]);
     $this->assertSame('#5012 · ABC-9', $cells[6]);
     $this->assertSame('María Muñoz (0102030405)', $cells[7]);
@@ -633,6 +645,324 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     $this->assertSame([2, 1], $this->pageIds(['date_from' => '2026-12-01', 'date_to' => '2026-12-02']));
     $this->assertSame([3, 2], $this->pageIds(['date_from' => '2026-12-02']));
     $this->assertSame([1], $this->pageIds(['date_to' => '2026-12-01']));
+  }
+
+  /* -------------------------------------------------------------------------
+   * The detail: its blocks.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * A full {myapi_payment_receipts} row, as myapi_payment_receipt_load()
+   * answers it.
+   */
+  private function receipt(array $overrides = []) {
+    return (object) $this->receiptRow($overrides);
+  }
+
+  /**
+   * The cells of a label/value block, as plain [label, value] pairs.
+   */
+  private function pairs(array $rows) {
+    $pairs = [];
+    foreach ($rows as $row) {
+      $this->assertTrue($row[0]['header']);
+      $pairs[$row[0]['data']] = $row[1];
+    }
+
+    return $pairs;
+  }
+
+  public function testTheReceiptBlockCarriesItsSixValues() {
+    $this->assertSame([
+      'Número'              => '000277',
+      'Versión'             => '1',
+      'Estado'              => 'Generado',
+      'Código de seguridad' => 'ABCDEFGHJKLMNPQRSTUV',
+      'Fecha de emisión'    => '03/12/2026 09:05',
+      'Condominio'          => 'Edificio El Sáuco',
+    ], $this->pairs(myapi_payment_receipts_admin_detail_receipt_rows($this->receipt(), 'Edificio El Sáuco')));
+
+    $pairs = $this->pairs(myapi_payment_receipts_admin_detail_receipt_rows($this->receipt(['status' => 'voided']), NULL));
+    $this->assertSame('Anulado', $pairs['Estado']);
+    $this->assertSame('—', $pairs['Condominio']);
+  }
+
+  public function testTheBillingBlockCarriesTheSixSnapshotValues() {
+    $this->assertSame([
+      'Nombres'      => 'María',
+      'Apellidos'    => 'Muñoz',
+      'Cédula o RUC' => '0102030405',
+      'Correo'       => 'maria@example.com',
+      'Dirección'    => 'Av. Solano 1-23',
+      'Teléfono'     => '0991234567',
+    ], $this->pairs(myapi_payment_receipts_admin_detail_billing_rows($this->receipt()->billing_snapshot)));
+  }
+
+  /**
+   * The snapshot is what a resident or an operator typed: every value is
+   * escaped, and an empty one is a dash.
+   */
+  public function testAScriptInTheSnapshotIsEscaped() {
+    $json = drupal_json_encode(['first_name' => '<script>alert(1)</script>', 'last_name' => 'O\'Brien & Co', 'address' => '']);
+
+    $pairs = $this->pairs(myapi_payment_receipts_admin_detail_billing_rows($json));
+
+    $this->assertSame('&lt;script&gt;alert(1)&lt;/script&gt;', $pairs['Nombres']);
+    $this->assertSame('O&#039;Brien &amp; Co', $pairs['Apellidos']);
+    $this->assertSame('—', $pairs['Dirección']);
+
+    $build = myapi_payment_receipts_admin_detail_build($this->detail(['receipt' => $this->receipt(['billing_snapshot' => $json])]));
+    $this->assertStringNotContainsString('<script>', $this->flatten($build));
+  }
+
+  public function testABrokenSnapshotHasNoBillingRows() {
+    $this->assertNull(myapi_payment_receipts_admin_detail_billing_rows('{broken'));
+
+    $build = myapi_payment_receipts_admin_detail_build($this->detail(['receipt' => $this->receipt(['billing_snapshot' => '{broken'])]));
+    $this->assertStringContainsString('Datos no disponibles', $build['billing']['#markup']);
+  }
+
+  public function testThePdfBlockLinksToTheFile() {
+    $markup = myapi_payment_receipts_admin_detail_pdf_markup('http://example.test/system/files/payment_receipts/12/000277.pdf');
+
+    $this->assertStringContainsString('href="http://example.test/system/files/payment_receipts/12/000277.pdf"', $markup);
+  }
+
+  /**
+   * A 'pending' or 'failed' receipt, or a just-voided one whose watermarked
+   * PDF is still in the queue: no link at all.
+   */
+  public function testWithoutAPdfTheBlockSaysSoAndLinksNowhere() {
+    $this->assertSame('PDF no disponible', myapi_payment_receipts_admin_detail_pdf_markup(NULL));
+
+    $build = myapi_payment_receipts_admin_detail_build($this->detail(['pdf_url' => NULL]));
+    $flat = $this->flatten($build);
+    $this->assertStringContainsString('PDF no disponible', $flat);
+    $this->assertStringNotContainsString('system/files/', $flat);
+  }
+
+  public function testThePaymentLinkIsTheEditFormOnlyForWhoMayEdit() {
+    $receipt = $this->receipt();
+
+    $this->assertSame(
+      '<a href="/node/5012/edit">#5012</a>',
+      myapi_payment_receipts_admin_detail_payment_markup($receipt, ['nid' => 5012, 'can_edit' => TRUE])
+    );
+    $this->assertSame(
+      '<a href="/node/5012">#5012</a>',
+      myapi_payment_receipts_admin_detail_payment_markup($receipt, ['nid' => 5012, 'can_edit' => FALSE])
+    );
+    $this->assertSame('Pago eliminado (#5012)', myapi_payment_receipts_admin_detail_payment_markup($receipt, NULL));
+  }
+
+  public function testTheUnitLinkFollowsTheSameRule() {
+    $this->assertSame(
+      '<a href="/node/77/edit">Torre B 302</a>',
+      myapi_payment_receipts_admin_detail_unit_markup(['nid' => 77, 'name' => 'Torre B 302', 'can_edit' => TRUE])
+    );
+    $this->assertSame(
+      '<a href="/node/77">&lt;b&gt;302&lt;/b&gt;</a>',
+      myapi_payment_receipts_admin_detail_unit_markup(['nid' => 77, 'name' => '<b>302</b>', 'can_edit' => FALSE])
+    );
+    $this->assertSame('—', myapi_payment_receipts_admin_detail_unit_markup(NULL));
+  }
+
+  public function testTheUserHasThreeShapes() {
+    $this->assertSame('<a href="/user/8">Ana Peña</a>', myapi_payment_receipts_admin_detail_user_markup(['uid' => 8, 'name' => 'Ana Peña']));
+    $this->assertSame('Usuario eliminado (#8)', myapi_payment_receipts_admin_detail_user_markup(['uid' => 8, 'name' => NULL]));
+    $this->assertSame('Sin usuario', myapi_payment_receipts_admin_detail_user_markup(NULL));
+  }
+
+  public function testTheOtherVersionsLinkToTheirOwnDetail() {
+    $rows = myapi_payment_receipts_admin_detail_version_rows([
+      (object) ['id' => 30, 'version' => 1, 'status' => 'voided', 'created' => mktime(8, 0, 0, 12, 1, 2026), 'pdf_fid' => NULL],
+    ]);
+
+    $this->assertSame([[
+      '<a href="/admin/content/payment-receipts/30">1</a>',
+      'Anulado',
+      '01/12/2026 08:00',
+      'No',
+    ]], $rows);
+  }
+
+  /**
+   * What myapi_payment_receipts_admin_detail_load() answers for a receipt with
+   * everything in place.
+   */
+  private function detail(array $overrides = []) {
+    return $overrides + [
+      'receipt'           => $this->receipt(),
+      'condominium_title' => 'Edificio El Sáuco',
+      'pdf_url'           => 'http://example.test/system/files/payment_receipts/12/000277.pdf',
+      'payment'           => ['nid' => 5012, 'can_edit' => TRUE],
+      'unit'              => ['nid' => 77, 'name' => 'Torre B 302', 'can_edit' => TRUE],
+      'payer'             => ['uid' => 8, 'name' => 'Ana Peña'],
+      'versions'          => [],
+    ];
+  }
+
+  /**
+   * Every piece of markup of a render array, concatenated.
+   */
+  private function flatten(array $build) {
+    $text = '';
+    array_walk_recursive($build, function ($value) use (&$text) {
+      if (is_string($value)) {
+        $text .= $value . "\n";
+      }
+    });
+
+    return $text;
+  }
+
+  public function testTheDetailHasItsBlocksInOrder() {
+    $build = myapi_payment_receipts_admin_detail_build($this->detail());
+
+    $this->assertSame(['back', 'receipt', 'pdf', 'billing', 'related'], array_keys($build));
+    $this->assertSame(
+      ['Pago' => '<a href="/node/5012/edit">#5012</a>', 'Vivienda' => '<a href="/node/77/edit">Torre B 302</a>', 'Usuario' => '<a href="/user/8">Ana Peña</a>'],
+      $this->pairs($build['related']['#rows'])
+    );
+    $this->assertStringContainsString('system/files/payment_receipts/12/000277.pdf', $build['pdf']['#markup']);
+  }
+
+  /**
+   * With one version the block does not exist; with two, the detail of the v2
+   * lists the v1.
+   */
+  public function testTheOtherVersionsBlockExistsOnlyWhenThereAreOtherVersions() {
+    $this->assertArrayNotHasKey('versions', myapi_payment_receipts_admin_detail_build($this->detail()));
+
+    $build = myapi_payment_receipts_admin_detail_build($this->detail([
+      'receipt'  => $this->receipt(['id' => 32, 'version' => 2]),
+      'versions' => [(object) ['id' => 31, 'version' => 1, 'status' => 'voided', 'created' => mktime(8, 0, 0, 12, 1, 2026), 'pdf_fid' => 899]],
+    ]));
+
+    $this->assertSame(['Versión', 'Estado', 'Emitido', 'PDF'], $build['versions']['#header']);
+    $this->assertSame('<a href="/admin/content/payment-receipts/31">1</a>', $build['versions']['#rows'][0][0]);
+    $this->assertSame('Anulado', $build['versions']['#rows'][0][1]);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The detail: what is read.
+   * ---------------------------------------------------------------------- */
+
+  private function seedDetail(array $receipts) {
+    myapi_test_db_seed(['myapi_payment_receipts' => $receipts]);
+    myapi_test_node_seed([
+      12   => ['nid' => 12, 'type' => 'condominio', 'title' => 'Edificio El Sáuco'],
+      5012 => ['nid' => 5012, 'type' => 'pagos', 'title' => 'Pago', 'field_vivienda' => [LANGUAGE_NONE => [['target_id' => 77]]]],
+      77   => ['nid' => 77, 'type' => 'vivienda', 'title' => 'VIV-0302', 'field_nombre_vivienda' => [LANGUAGE_NONE => [['value' => 'Torre B 302']]]],
+    ]);
+    myapi_test_file_seed([900 => ['fid' => 900, 'uri' => 'private://payment_receipts/12/000277.pdf']]);
+    $GLOBALS['myapi_test_users'] = [8 => ['uid' => 8, 'name' => 'apena', 'mail' => 'ana.pena@example.com']];
+    $GLOBALS['myapi_test_profile_fields'] = ['first_name' => 'Ana', 'last_name' => 'Peña'];
+  }
+
+  public function testAnUnknownReceiptLoadsNothing() {
+    $this->seedDetail([$this->receiptRow()]);
+
+    $this->assertNull(myapi_payment_receipts_admin_detail_load(999));
+  }
+
+  public function testTheDetailResolvesEverythingTheReceiptPointsAt() {
+    $this->seedDetail([$this->receiptRow()]);
+
+    $detail = myapi_payment_receipts_admin_detail_load(31);
+
+    $this->assertSame(31, (int) $detail['receipt']->id);
+    $this->assertSame('Edificio El Sáuco', $detail['condominium_title']);
+    $this->assertStringEndsWith('payment_receipts/12/000277.pdf', $detail['pdf_url']);
+    $this->assertSame(['nid' => 5012, 'can_edit' => TRUE], $detail['payment']);
+    $this->assertSame(['nid' => 77, 'name' => 'Torre B 302', 'can_edit' => TRUE], $detail['unit']);
+    $this->assertSame(['uid' => 8, 'name' => 'Ana Peña'], $detail['payer']);
+    $this->assertSame([], $detail['versions']);
+  }
+
+  /**
+   * The links keep respecting node access: a reader who cannot edit the
+   * payment gets its page, not its form.
+   */
+  public function testCanEditIsDrupalsOwnNodeAccess() {
+    $this->seedDetail([$this->receiptRow()]);
+    $GLOBALS['myapi_test_node_access']['update:5012'] = FALSE;
+
+    $detail = myapi_payment_receipts_admin_detail_load(31);
+
+    $this->assertFalse($detail['payment']['can_edit']);
+    $this->assertTrue($detail['unit']['can_edit']);
+    $this->assertSame(
+      '<a href="/node/5012">#5012</a>',
+      myapi_payment_receipts_admin_detail_payment_markup($detail['receipt'], $detail['payment'])
+    );
+  }
+
+  /**
+   * Nothing the receipt points at is required to exist.
+   */
+  public function testAReceiptOutlivesItsPaymentItsFileAndItsPayer() {
+    $this->seedDetail([$this->receiptRow(['payment_nid' => 6000, 'condominium_nid' => 13, 'pdf_fid' => 901, 'payer_uid' => 9])]);
+
+    $detail = myapi_payment_receipts_admin_detail_load(31);
+
+    $this->assertNull($detail['condominium_title']);
+    $this->assertNull($detail['pdf_url']);
+    $this->assertNull($detail['payment']);
+    $this->assertNull($detail['unit']);
+    $this->assertSame(['uid' => 9, 'name' => NULL], $detail['payer']);
+
+    $flat = $this->flatten(myapi_payment_receipts_admin_detail_build($detail));
+    $this->assertStringContainsString('Pago eliminado (#6000)', $flat);
+    $this->assertStringContainsString('Usuario eliminado (#9)', $flat);
+    $this->assertStringContainsString('PDF no disponible', $flat);
+  }
+
+  public function testAReceiptWithoutPayerOrPdf() {
+    $this->seedDetail([$this->receiptRow(['payer_uid' => NULL, 'pdf_fid' => NULL, 'status' => 'pending'])]);
+
+    $detail = myapi_payment_receipts_admin_detail_load(31);
+
+    $this->assertNull($detail['payer']);
+    $this->assertNull($detail['pdf_url']);
+    $this->assertStringContainsString('Sin usuario', $this->flatten(myapi_payment_receipts_admin_detail_build($detail)));
+  }
+
+  /**
+   * The unit falls back to its title, and a payer with an empty profile to
+   * the account name.
+   */
+  public function testTheNamesFallBack() {
+    $this->seedDetail([$this->receiptRow()]);
+    $GLOBALS['myapi_test_nodes'][77]->field_nombre_vivienda = [];
+    unset($GLOBALS['myapi_test_profile_fields']);
+
+    $detail = myapi_payment_receipts_admin_detail_load(31);
+
+    $this->assertSame('VIV-0302', $detail['unit']['name']);
+    $this->assertSame('apena', $detail['payer']['name']);
+  }
+
+  /**
+   * The other versions are the rows of the SAME payment, the receipt itself
+   * left out, highest version first.
+   */
+  public function testTheOtherVersionsAreTheRestOfThePaymentsRows() {
+    $this->seedDetail([
+      $this->receiptRow(['id' => 31, 'version' => 1, 'status' => 'voided']),
+      $this->receiptRow(['id' => 32, 'version' => 2, 'status' => 'voided']),
+      $this->receiptRow(['id' => 33, 'version' => 3]),
+      $this->receiptRow(['id' => 40, 'payment_nid' => 7000]),
+    ]);
+
+    $detail = myapi_payment_receipts_admin_detail_load(33);
+    $this->assertSame([32, 31], array_map('intval', array_column($detail['versions'], 'id')));
+
+    $build = myapi_payment_receipts_admin_detail_build($detail);
+    $this->assertSame('<a href="/admin/content/payment-receipts/32">2</a>', $build['versions']['#rows'][0][0]);
+    $this->assertSame('<a href="/admin/content/payment-receipts/31">1</a>', $build['versions']['#rows'][1][0]);
+
+    $this->assertSame([], myapi_payment_receipts_admin_detail_load(40)['versions']);
   }
 
 }

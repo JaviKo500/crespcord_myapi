@@ -409,6 +409,13 @@ function drupal_set_message(...$arguments) {}
  *
  * @return mixed
  */
+function drupal_set_title(...$arguments) {}
+
+/**
+ * @param mixed ...$arguments
+ *
+ * @return mixed
+ */
 function drupal_static(...$arguments) {}
 
 /**

@@ -4,8 +4,9 @@
  * @file
  * Back-office payment receipts list (SPEC 146).
  *
- * Serves admin/content/payment-receipts: a read-only, server-rendered list of
- * {myapi_payment_receipts}, one row per receipt version, with GET filters. It
+ * Serves admin/content/payment-receipts — a read-only, server-rendered list of
+ * {myapi_payment_receipts}, one row per receipt version, with GET filters — and
+ * admin/content/payment-receipts/%, the read-only detail of one receipt. It
  * is NOT an API endpoint — nothing here returns the JSON envelope, and no
  * resource under resources/ calls into it. Same placement and same division of
  * labour as includes/myapi.payments_admin.inc (SPEC 132), the page it is
@@ -324,6 +325,31 @@ function myapi_payment_receipts_admin_created_text($row) {
  * ------------------------------------------------------------------------ */
 
 /**
+ * The path of a receipt's detail page.
+ *
+ * @param int $receipt_id
+ *   The {myapi_payment_receipts} id.
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_detail_path($receipt_id) {
+  return 'admin/content/payment-receipts/' . (int) $receipt_id;
+}
+
+/**
+ * The number cell: the padded number, linked to the receipt's detail.
+ *
+ * @param object $row
+ *   Row of the list query.
+ *
+ * @return string
+ *   Already escaped; l() escapes the link text.
+ */
+function myapi_payment_receipts_admin_number_link($row) {
+  return l(myapi_payment_receipt_number_label($row->number), myapi_payment_receipts_admin_detail_path($row->id));
+}
+
+/**
  * The table header: the nine columns of SPEC 146, in order.
  *
  * @return array
@@ -346,7 +372,7 @@ function myapi_payment_receipts_admin_table_header() {
  * Builds the table body: the nine cells of SPEC 146, in header order.
  *
  * Every cell is escaped here and falls back to an em dash instead of an empty
- * cell. No cell is a link (decision 7).
+ * cell. The number is the only link, to the receipt's detail (decision 7).
  *
  * @param array $rows
  *   Rows of the list query: id, number, version, status, created, pdf_fid,
@@ -361,7 +387,7 @@ function myapi_payment_receipts_admin_table_rows(array $rows) {
 
   foreach ($rows as $row) {
     $table_rows[] = [
-      check_plain(myapi_payment_receipt_number_label($row->number)),
+      myapi_payment_receipts_admin_number_link($row),
       (string) (int) $row->version,
       myapi_payment_receipts_admin_status_label($row->status),
       check_plain(myapi_payment_receipts_admin_created_text($row)),
@@ -658,4 +684,390 @@ function myapi_payment_receipts_admin_page() {
   ];
 
   return $build;
+}
+
+/* ---------------------------------------------------------------------------
+ * Detail: what is read.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * Loads everything the detail page of one receipt shows.
+ *
+ * The receipt row, plus what it points at, each resolved to the few values
+ * the block helpers need. A target that no longer exists is NULL, never an
+ * error: the receipt outlives its payment, its unit and its payer.
+ *
+ * The payment and the unit carry 'can_edit', Drupal's own
+ * node_access('update'): the links to them keep respecting node access even
+ * though the page itself is granted by role.
+ *
+ * @param int $receipt_id
+ *   The {myapi_payment_receipts} id.
+ *
+ * @return array|null
+ *   NULL when the receipt does not exist. Otherwise:
+ *   - receipt: the row.
+ *   - condominium_title: string|NULL.
+ *   - pdf_url: string|NULL, NULL without pdf_fid or without its file.
+ *   - payment: ['nid' => int, 'can_edit' => bool], or NULL when it is gone.
+ *   - unit: ['nid' => int, 'name' => string, 'can_edit' => bool], or NULL.
+ *   - payer: ['uid' => int, 'name' => string|NULL], name NULL when the
+ *     account is gone; NULL when the receipt has no payer_uid.
+ *   - versions: the other rows of the same payment, highest version first.
+ */
+function myapi_payment_receipts_admin_detail_load($receipt_id) {
+  $receipt = myapi_payment_receipt_load($receipt_id);
+  if (!$receipt) {
+    return NULL;
+  }
+
+  $detail = [
+    'receipt'           => $receipt,
+    'condominium_title' => NULL,
+    'pdf_url'           => NULL,
+    'payment'           => NULL,
+    'unit'              => NULL,
+    'payer'             => NULL,
+    'versions'          => [],
+  ];
+
+  $condominium = node_load((int) $receipt->condominium_nid);
+  if ($condominium && $condominium->type === 'condominio') {
+    $detail['condominium_title'] = $condominium->title;
+  }
+
+  if (!empty($receipt->pdf_fid)) {
+    $file = file_load((int) $receipt->pdf_fid);
+    if ($file && !empty($file->uri)) {
+      $detail['pdf_url'] = file_create_url($file->uri);
+    }
+  }
+
+  $payment = node_load((int) $receipt->payment_nid);
+  if ($payment && $payment->type === 'pagos') {
+    $detail['payment'] = [
+      'nid'      => (int) $payment->nid,
+      'can_edit' => (bool) node_access('update', $payment),
+    ];
+
+    // The unit is read live from the payment (decision 14).
+    $unit_nid = isset($payment->field_vivienda[LANGUAGE_NONE][0]['target_id']) ? (int) $payment->field_vivienda[LANGUAGE_NONE][0]['target_id'] : 0;
+    $unit = $unit_nid > 0 ? node_load($unit_nid) : FALSE;
+    if ($unit && $unit->type === 'vivienda') {
+      $name = isset($unit->field_nombre_vivienda[LANGUAGE_NONE][0]['value']) ? (string) $unit->field_nombre_vivienda[LANGUAGE_NONE][0]['value'] : '';
+      $detail['unit'] = [
+        'nid'      => (int) $unit->nid,
+        'name'     => $name !== '' ? $name : (string) $unit->title,
+        'can_edit' => (bool) node_access('update', $unit),
+      ];
+    }
+  }
+
+  if ($receipt->payer_uid !== NULL) {
+    $uid = (int) $receipt->payer_uid;
+    $detail['payer'] = ['uid' => $uid, 'name' => NULL];
+
+    $account = user_load($uid);
+    if ($account) {
+      module_load_include('inc', 'myapi', 'includes/myapi.user');
+      $profile = myapi_user_fetch_profile_fields($uid);
+      $full_name = trim(($profile['first_name'] ?? '') . ' ' . ($profile['last_name'] ?? ''));
+      $detail['payer']['name'] = $full_name !== '' ? $full_name : (string) $account->name;
+    }
+  }
+
+  $detail['versions'] = db_select('myapi_payment_receipts', 'r')
+    ->fields('r', ['id', 'version', 'status', 'created', 'pdf_fid'])
+    ->condition('r.payment_nid', (int) $receipt->payment_nid)
+    ->condition('r.id', (int) $receipt->id, '<>')
+    ->orderBy('r.version', 'DESC')
+    ->orderBy('r.id', 'DESC')
+    ->execute()
+    ->fetchAll();
+
+  return $detail;
+}
+
+/* ---------------------------------------------------------------------------
+ * Detail: the blocks. Every helper answers ALREADY ESCAPED markup.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * One label/value row of a detail block.
+ *
+ * @param string $label
+ *   Translated label, unescaped.
+ * @param string $value
+ *   Already escaped.
+ *
+ * @return array
+ *   A row for '#theme' => 'table': a header cell and a plain one.
+ */
+function myapi_payment_receipts_admin_detail_row($label, $value) {
+  return [
+    ['data' => check_plain($label), 'header' => TRUE],
+    $value,
+  ];
+}
+
+/**
+ * The "Comprobante" block: number, version, status, code, date, condominium.
+ *
+ * @param object $receipt
+ *   The {myapi_payment_receipts} row.
+ * @param string|null $condominium_title
+ *
+ * @return array
+ *   Rows for '#theme' => 'table'.
+ */
+function myapi_payment_receipts_admin_detail_receipt_rows($receipt, $condominium_title) {
+  return [
+    myapi_payment_receipts_admin_detail_row(t('Número'), check_plain(myapi_payment_receipt_number_label($receipt->number))),
+    myapi_payment_receipts_admin_detail_row(t('Versión'), (string) (int) $receipt->version),
+    myapi_payment_receipts_admin_detail_row(t('Estado'), myapi_payment_receipts_admin_status_label($receipt->status)),
+    myapi_payment_receipts_admin_detail_row(t('Código de seguridad'), myapi_payments_admin_text_label($receipt->security_code)),
+    myapi_payment_receipts_admin_detail_row(t('Fecha de emisión'), check_plain(myapi_payment_receipts_admin_created_text($receipt))),
+    myapi_payment_receipts_admin_detail_row(t('Condominio'), myapi_payments_admin_text_label($condominium_title)),
+  ];
+}
+
+/**
+ * The "PDF" block: a link to the file, or "PDF no disponible".
+ *
+ * The URL is the file's own system/files/… address (decision 18): who may
+ * open it is decided there, by SPEC 143, not by this page.
+ *
+ * @param string|null $url
+ *   file_create_url() of the receipt's PDF, or NULL.
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_detail_pdf_markup($url) {
+  if ($url === NULL || $url === '') {
+    return check_plain(t('PDF no disponible'));
+  }
+
+  return '<a href="' . check_plain($url) . '" target="_blank" rel="noopener">' . check_plain(t('Abrir PDF')) . '</a>';
+}
+
+/**
+ * The "Datos de facturación usados" block: the six snapshot values.
+ *
+ * @param mixed $json
+ *   The billing_snapshot column.
+ *
+ * @return array|null
+ *   Rows for '#theme' => 'table', or NULL when the snapshot cannot be read.
+ */
+function myapi_payment_receipts_admin_detail_billing_rows($json) {
+  $snapshot = myapi_payment_receipts_admin_snapshot($json);
+  if ($snapshot === NULL) {
+    return NULL;
+  }
+
+  $labels = [
+    'first_name'      => t('Nombres'),
+    'last_name'       => t('Apellidos'),
+    'document_number' => t('Cédula o RUC'),
+    'email'           => t('Correo'),
+    'address'         => t('Dirección'),
+    'phone'           => t('Teléfono'),
+  ];
+
+  $rows = [];
+  foreach ($labels as $key => $label) {
+    $rows[] = myapi_payment_receipts_admin_detail_row($label, myapi_payments_admin_text_label($snapshot[$key]));
+  }
+
+  return $rows;
+}
+
+/**
+ * A link to a node: its edit form for who may edit it, its page otherwise.
+ *
+ * @param string $text
+ *   Link text, unescaped.
+ * @param int $nid
+ * @param bool $can_edit
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_detail_node_link($text, $nid, $can_edit) {
+  return l($text, 'node/' . (int) $nid . ($can_edit ? '/edit' : ''));
+}
+
+/**
+ * The payment of the "Relacionados" block.
+ *
+ * @param object $receipt
+ *   The {myapi_payment_receipts} row.
+ * @param array|null $payment
+ *   From myapi_payment_receipts_admin_detail_load().
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_detail_payment_markup($receipt, $payment) {
+  if ($payment === NULL) {
+    return check_plain(t('Pago eliminado (#@nid)', ['@nid' => (int) $receipt->payment_nid]));
+  }
+
+  return myapi_payment_receipts_admin_detail_node_link('#' . (int) $payment['nid'], $payment['nid'], !empty($payment['can_edit']));
+}
+
+/**
+ * The unit of the "Relacionados" block.
+ *
+ * @param array|null $unit
+ *   From myapi_payment_receipts_admin_detail_load().
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_detail_unit_markup($unit) {
+  if ($unit === NULL) {
+    return '—';
+  }
+
+  return myapi_payment_receipts_admin_detail_node_link($unit['name'], $unit['nid'], !empty($unit['can_edit']));
+}
+
+/**
+ * The payer of the "Relacionados" block.
+ *
+ * @param array|null $payer
+ *   From myapi_payment_receipts_admin_detail_load().
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_detail_user_markup($payer) {
+  if ($payer === NULL) {
+    return check_plain(t('Sin usuario'));
+  }
+  if ($payer['name'] === NULL) {
+    return check_plain(t('Usuario eliminado (#@uid)', ['@uid' => (int) $payer['uid']]));
+  }
+
+  return l($payer['name'], 'user/' . (int) $payer['uid']);
+}
+
+/**
+ * The header of the "Otras versiones de este pago" table.
+ *
+ * @return array
+ */
+function myapi_payment_receipts_admin_detail_version_header() {
+  return [t('Versión'), t('Estado'), t('Emitido'), t('PDF')];
+}
+
+/**
+ * The rows of the "Otras versiones de este pago" table.
+ *
+ * @param array $versions
+ *   Rows with id, version, status, created and pdf_fid.
+ *
+ * @return array
+ *   Rows for '#theme' => 'table'; the version links to that row's detail.
+ */
+function myapi_payment_receipts_admin_detail_version_rows(array $versions) {
+  $rows = [];
+
+  foreach ($versions as $version) {
+    $rows[] = [
+      l((string) (int) $version->version, myapi_payment_receipts_admin_detail_path($version->id)),
+      myapi_payment_receipts_admin_status_label($version->status),
+      check_plain(myapi_payment_receipts_admin_created_text($version)),
+      check_plain(myapi_payment_receipts_admin_pdf_text($version)),
+    ];
+  }
+
+  return $rows;
+}
+
+/**
+ * Assembles the detail page from what myapi_payment_receipts_admin_detail_load()
+ * read.
+ *
+ * @param array $detail
+ *
+ * @return array
+ *   A render array. The 'versions' block exists only when the payment has
+ *   other versions.
+ */
+function myapi_payment_receipts_admin_detail_build(array $detail) {
+  $receipt = $detail['receipt'];
+  $build = [];
+
+  $build['back'] = [
+    '#markup' => '<p>' . l(t('← Volver al listado'), 'admin/content/payment-receipts') . '</p>',
+  ];
+
+  $build['receipt'] = [
+    '#theme'  => 'table',
+    '#prefix' => '<h2>' . t('Comprobante') . '</h2>',
+    '#rows'   => myapi_payment_receipts_admin_detail_receipt_rows($receipt, $detail['condominium_title']),
+  ];
+
+  $build['pdf'] = [
+    '#markup' => '<h2>' . t('PDF') . '</h2><p>' . myapi_payment_receipts_admin_detail_pdf_markup($detail['pdf_url']) . '</p>',
+  ];
+
+  $billing_rows = myapi_payment_receipts_admin_detail_billing_rows($receipt->billing_snapshot);
+  if ($billing_rows === NULL) {
+    $build['billing'] = [
+      '#markup' => '<h2>' . t('Datos de facturación usados') . '</h2><p>' . check_plain(t('Datos no disponibles')) . '</p>',
+    ];
+  }
+  else {
+    $build['billing'] = [
+      '#theme'  => 'table',
+      '#prefix' => '<h2>' . t('Datos de facturación usados') . '</h2>',
+      '#rows'   => $billing_rows,
+    ];
+  }
+
+  $build['related'] = [
+    '#theme'  => 'table',
+    '#prefix' => '<h2>' . t('Relacionados') . '</h2>',
+    '#rows'   => [
+      myapi_payment_receipts_admin_detail_row(t('Pago'), myapi_payment_receipts_admin_detail_payment_markup($receipt, $detail['payment'])),
+      myapi_payment_receipts_admin_detail_row(t('Vivienda'), myapi_payment_receipts_admin_detail_unit_markup($detail['unit'])),
+      myapi_payment_receipts_admin_detail_row(t('Usuario'), myapi_payment_receipts_admin_detail_user_markup($detail['payer'])),
+    ],
+  ];
+
+  if ($detail['versions']) {
+    $build['versions'] = [
+      '#theme'  => 'table',
+      '#prefix' => '<h2>' . t('Otras versiones de este pago') . '</h2>',
+      '#header' => myapi_payment_receipts_admin_detail_version_header(),
+      '#rows'   => myapi_payment_receipts_admin_detail_version_rows($detail['versions']),
+    ];
+  }
+
+  return $build;
+}
+
+/**
+ * Page callback of admin/content/payment-receipts/%.
+ *
+ * Read-only. An id that is not a positive integer, or that names no receipt,
+ * is a 404.
+ *
+ * @param string $receipt_id
+ *   The raw path argument.
+ *
+ * @return array|int
+ *   A render array, or MENU_NOT_FOUND.
+ */
+function myapi_payment_receipts_admin_detail_page($receipt_id) {
+  $id = myapi_calendar_positive_int($receipt_id);
+  $detail = $id !== NULL ? myapi_payment_receipts_admin_detail_load($id) : NULL;
+  if ($detail === NULL) {
+    return MENU_NOT_FOUND;
+  }
+
+  drupal_set_title(t('Comprobante de pago @number', [
+    '@number' => myapi_payment_receipt_number_label($detail['receipt']->number),
+  ]));
+
+  return myapi_payment_receipts_admin_detail_build($detail);
 }

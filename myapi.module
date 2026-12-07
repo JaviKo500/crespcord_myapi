@@ -981,6 +981,16 @@ function myapi_menu() {
     'type'             => MENU_NORMAL_ITEM,
     'file'             => 'includes/myapi.payment_receipts_admin.inc',
   ];
+  // The argument is the receipt id, validated by the callback: a value that
+  // is not a positive integer, or names no receipt, is a 404.
+  $items['admin/content/payment-receipts/%'] = [
+    'title'            => 'Comprobante de pago',
+    'page callback'    => 'myapi_payment_receipts_admin_detail_page',
+    'page arguments'   => [3],
+    'access callback'  => 'myapi_payments_admin_access',
+    'type'             => MENU_CALLBACK,
+    'file'             => 'includes/myapi.payment_receipts_admin.inc',
+  ];
 
   // Back-office user manual (SPEC 133): static HTML kept outside the document
   // root and served only to back-office accounts. The segments after the path
