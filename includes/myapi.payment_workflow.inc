@@ -255,6 +255,24 @@ function myapi_payment_is_cancellation_transition($node) {
   if (!empty($node->myapi_skip_cancel_notification)) {
     return FALSE;
   }
+
+  return myapi_payment_is_void_transition($node);
+}
+
+/**
+ * Detects any update that moves a 'pagos' node into "Anulado" (SPEC 145).
+ *
+ * Fires on any update whose incoming field_estado_pago is "Anulado" and whose
+ * previous value was not. Unlike myapi_payment_is_cancellation_transition() it
+ * does NOT look at $node->myapi_skip_cancel_notification: that flag is about
+ * the "Pago anulado" notification, and the receipt of a cancelled payment is
+ * voided whoever cancelled it.
+ *
+ * @param object $node  The 'pagos' node being saved.
+ *
+ * @return bool  TRUE only for a "* -> Anulado" update.
+ */
+function myapi_payment_is_void_transition($node) {
   if (!isset($node->original)) {
     return FALSE;
   }

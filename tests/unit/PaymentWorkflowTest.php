@@ -293,6 +293,32 @@ class PaymentWorkflowTest extends TestCase {
     $this->assertFalse(myapi_payment_is_cancellation_transition($node));
   }
 
+  /**
+   * THE VOID TRANSITION IGNORES THE OPT-OUT (SPEC 145). The flag silences the
+   * "Pago anulado" notification; the receipt of a cancelled payment is voided
+   * whoever cancelled it.
+   */
+  public function testTheVoidTransitionFiresFromEveryStateButCancelledAndIgnoresTheOptOut() {
+    foreach ([MYAPI_PAYMENT_STATUS_PENDING, MYAPI_PAYMENT_STATUS_COMPLETED, MYAPI_PAYMENT_STATUS_TRIGGER, 'Cualquiera', NULL] as $previous) {
+      $node = $this->update($previous, MYAPI_PAYMENT_STATUS_CANCELLED);
+      $this->assertTrue(myapi_payment_is_void_transition($node), json_encode($previous));
+
+      $node->myapi_skip_cancel_notification = TRUE;
+      $this->assertTrue(myapi_payment_is_void_transition($node), json_encode($previous) . ' with the opt-out');
+      $this->assertFalse(myapi_payment_is_cancellation_transition($node), 'the notification still honours the flag');
+    }
+
+    $this->assertFalse(myapi_payment_is_void_transition(
+      $this->update(MYAPI_PAYMENT_STATUS_CANCELLED, MYAPI_PAYMENT_STATUS_CANCELLED)
+    ), 'already cancelled');
+    $this->assertFalse(myapi_payment_is_void_transition(
+      $this->update(MYAPI_PAYMENT_STATUS_PENDING, MYAPI_PAYMENT_STATUS_COMPLETED)
+    ), 'not a cancellation at all');
+    $this->assertFalse(myapi_payment_is_void_transition(
+      $this->payment(MYAPI_PAYMENT_STATUS_CANCELLED)
+    ), 'an insert');
+  }
+
   /* -------------------------------------------------------------------------
    * myapi_payment_apply_verification(): the arithmetic.
    * ---------------------------------------------------------------------- */
