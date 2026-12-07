@@ -26,7 +26,8 @@ const MYAPI_PAYMENT_BILLING_KEYS = ['first_name', 'last_name', 'document_number'
  * - existing payment without a receipt: its row's values, or empty; editable;
  * - existing payment with a receipt, in any status: the snapshot of the
  *   current receipt, disabled, with a note. An issued receipt does not change
- *   (SPEC 142).
+ *   (SPEC 142). An operator who may open the back office receipts list also
+ *   gets a "Ver comprobante" link to that receipt's detail (SPEC 146).
  *
  * The labels and messages are back office strings, in Spanish, and do not go
  * through myapi_t(), which is the API's catalogue.
@@ -41,17 +42,16 @@ function myapi_payment_billing_form_alter(array &$form, array &$form_state) {
   $payment_nid = ($node && !empty($node->nid)) ? (int) $node->nid : 0;
 
   $values = NULL;
-  $locked = FALSE;
+  $receipt = FALSE;
   if ($payment_nid) {
-    $receipt_snapshot = myapi_payment_billing_receipt_snapshot($payment_nid);
-    if ($receipt_snapshot !== NULL) {
-      $values = $receipt_snapshot;
-      $locked = TRUE;
-    }
-    else {
-      $values = myapi_payment_billing_load($payment_nid);
-    }
+    // The current receipt is the row with the highest version (SPEC 145).
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+    $receipt = myapi_payment_receipt_current($payment_nid);
+    $values = $receipt
+      ? myapi_payment_billing_decode_snapshot($receipt->billing_snapshot)
+      : myapi_payment_billing_load($payment_nid);
   }
+  $locked = (bool) $receipt;
 
   $form['myapi_billing'] = [
     '#type'        => 'fieldset',
@@ -75,6 +75,15 @@ function myapi_payment_billing_form_alter(array &$form, array &$form_state) {
   }
 
   if ($locked) {
+    // The way from the payment to its receipt (SPEC 146, decision 17). Same
+    // access as the page it leads to, so the link never ends in a 403.
+    if (myapi_payments_admin_access()) {
+      module_load_include('inc', 'myapi', 'includes/myapi.payment_receipts_admin');
+      $form['myapi_billing']['receipt_link'] = [
+        '#markup' => '<p>' . l('Ver comprobante', myapi_payment_receipts_admin_detail_path($receipt->id)) . '</p>',
+      ];
+    }
+
     return;
   }
 
@@ -427,25 +436,6 @@ function myapi_payment_billing_fields() {
       'invalid'   => 'Teléfono: entre 7 y 20 caracteres, solo dígitos, espacios, + o -.',
     ],
   ];
-}
-
-/**
- * The six billing values of a payment's current receipt.
- *
- * @param int $payment_nid
- *   The payment (pagos) node id.
- *
- * @return array|null
- *   The snapshot keys as strings, or NULL when the payment has no receipt.
- */
-function myapi_payment_billing_receipt_snapshot($payment_nid) {
-  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
-  $receipt = myapi_payment_receipt_current($payment_nid);
-  if (!$receipt) {
-    return NULL;
-  }
-
-  return myapi_payment_billing_decode_snapshot($receipt->billing_snapshot);
 }
 
 /**

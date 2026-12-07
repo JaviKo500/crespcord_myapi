@@ -2,6 +2,7 @@
 
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/../../myapi.module';
 require_once __DIR__ . '/../../includes/myapi.payment_billing.inc';
 
 /**
@@ -322,6 +323,73 @@ class PaymentBillingFormTest extends TestCase {
       $this->assertTrue($form['myapi_billing'][$key]['#disabled'], "$key is disabled");
     }
     $this->assertStringContainsString('ya tiene comprobante', $form['myapi_billing']['#description']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The "Ver comprobante" link (SPEC 146).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * A payment voided and re-issued: two rows, the current one is the v2.
+   */
+  private function seedTwoVersions() {
+    myapi_test_db_seed([
+      'myapi_payment_receipts' => [
+        ['id' => 3, 'payment_nid' => 500, 'version' => 1, 'status' => 'voided', 'billing_snapshot' => json_encode(self::VALUES)],
+        ['id' => 9, 'payment_nid' => 500, 'version' => 2, 'status' => 'generated', 'billing_snapshot' => json_encode(self::VALUES)],
+        ['id' => 12, 'payment_nid' => 501, 'version' => 1, 'status' => 'generated', 'billing_snapshot' => json_encode(self::VALUES)],
+      ],
+    ]);
+  }
+
+  /**
+   * With a receipt and access to the receipts list, the block links to the
+   * detail of the highest version.
+   */
+  public function testTheBlockLinksToTheCurrentReceiptForTheBackOffice() {
+    foreach ([[3 => 'backend'], [4 => 'administrator']] as $roles) {
+      $this->seedTwoVersions();
+      $GLOBALS['user'] = (object) ['uid' => 42, 'roles' => [2 => 'authenticated user'] + $roles];
+
+      $form = $this->buildForm($this->node());
+
+      $this->assertSame(
+        '<p><a href="/admin/content/payment-receipts/9">Ver comprobante</a></p>',
+        $form['myapi_billing']['receipt_link']['#markup']
+      );
+      $this->assertTrue($form['myapi_billing']['first_name']['#disabled'], 'the block stays locked');
+    }
+
+    $this->seedTwoVersions();
+    $GLOBALS['user'] = (object) ['uid' => 1, 'roles' => [2 => 'authenticated user']];
+    $this->assertArrayHasKey('receipt_link', $this->buildForm($this->node())['myapi_billing'], 'uid 1');
+  }
+
+  /**
+   * Without access to the list there is no link: it would end in a 403. The
+   * 'administrador edificio' edits payments but is out of the list (SPEC 146,
+   * decision 2).
+   */
+  public function testTheBlockHasNoLinkWithoutAccessToTheList() {
+    foreach ([[], [5 => 'administrador edificio']] as $roles) {
+      $this->seedTwoVersions();
+      $GLOBALS['user'] = (object) ['uid' => 42, 'roles' => [2 => 'authenticated user'] + $roles];
+
+      $form = $this->buildForm($this->node());
+
+      $this->assertArrayNotHasKey('receipt_link', $form['myapi_billing']);
+      $this->assertTrue($form['myapi_billing']['first_name']['#disabled']);
+    }
+  }
+
+  /**
+   * Without a receipt there is nothing to link to, whoever is looking.
+   */
+  public function testTheBlockHasNoLinkWithoutAReceipt() {
+    $GLOBALS['user'] = (object) ['uid' => 42, 'roles' => [2 => 'authenticated user', 3 => 'backend']];
+
+    $this->assertArrayNotHasKey('receipt_link', $this->buildForm($this->node())['myapi_billing']);
+    $this->assertArrayNotHasKey('receipt_link', $this->buildForm((object) ['type' => 'pagos'])['myapi_billing']);
   }
 
   /* -------------------------------------------------------------------------
