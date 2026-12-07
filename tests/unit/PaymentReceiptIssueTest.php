@@ -499,6 +499,221 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
   }
 
+  /* -------------------------------------------------------------------------
+   * Re-issue after the payment is completed again (SPEC 145).
+   * ---------------------------------------------------------------------- */
+
+  const VOIDED_SNAPSHOT = '{"first_name":"Antes","last_name":"Anulado","document_number":"1","email":"old@example.com","address":"","phone":""}';
+
+  private function voidedRow(array $overrides = []) {
+    return $overrides + [
+      'id'               => 5,
+      'condominium_nid'  => self::CONDOMINIUM,
+      'number'           => 300,
+      'version'          => 1,
+      'payment_nid'      => self::PAYMENT,
+      'billing_data_id'  => NULL,
+      'payer_uid'        => 15,
+      'billing_snapshot' => self::VOIDED_SNAPSHOT,
+      'security_code'    => 'K7M2AAAAAAAAAAAAAAAB',
+      'pdf_fid'          => 77,
+      'status'           => 'voided',
+      'created'          => 1750000000,
+    ];
+  }
+
+  /**
+   * The emission fixture plus the receipts the payment already has.
+   */
+  private function seedReissue(array $receipts) {
+    $this->seedEmission(['status' => 1]);
+    $GLOBALS['myapi_test_db']['myapi_payment_receipts'] = $receipts;
+    $GLOBALS['myapi_test_db']['myapi_notifications'] = [];
+    $GLOBALS['myapi_test_receipt_sequences'] = [self::CONDOMINIUM => 300];
+  }
+
+  private function rowsById() {
+    $rows = [];
+    foreach ($this->receiptRows() as $row) {
+      $row = (array) $row;
+      $rows[(int) $row['id']] = $row;
+    }
+
+    return $rows;
+  }
+
+  public function testAVoidedCurrentReceiptIsReissuedAsTheNextVersionWithTheSameNumber() {
+    $this->seedReissue([$this->voidedRow()]);
+
+    $id = myapi_payment_receipt_issue($this->payment());
+
+    $rows = $this->rowsById();
+    $this->assertCount(2, $rows);
+    $this->assertGreaterThan(0, $id);
+    $new = $rows[$id];
+    $this->assertSame(self::CONDOMINIUM, $new['condominium_nid']);
+    $this->assertSame(300, $new['number'], 'the same number');
+    $this->assertSame(2, $new['version']);
+    $this->assertSame(self::PAYMENT, $new['payment_nid']);
+    $this->assertSame('pending', $new['status']);
+    $this->assertNull($new['pdf_fid']);
+    $this->assertSame(15, $new['payer_uid']);
+    $this->assertMatchesRegularExpression('/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{20}$/', $new['security_code']);
+    $this->assertNotSame('K7M2AAAAAAAAAAAAAAAB', $new['security_code'], 'its own security code');
+    $this->assertSame('Ana', json_decode($new['billing_snapshot'], TRUE)['first_name'], 'a fresh snapshot');
+
+    $this->assertSame($this->voidedRow(), $rows[5], 'the voided version is left as it was');
+
+    $this->assertSame(300, $GLOBALS['myapi_test_receipt_sequences'][self::CONDOMINIUM], 'the counter does not move');
+    $this->assertSame([], $GLOBALS['myapi_test_receipt_sequence_locks']);
+    $this->assertSame(
+      [['receipt_id' => $id, 'attempts' => 0]],
+      array_column(myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE), 'data')
+    );
+    $this->assertSame(0, $GLOBALS['myapi_test_transactions_open']);
+    $this->assertSame([], $GLOBALS['myapi_test_watchdog']);
+  }
+
+  public function testTheReissueFreezesThePaymentBillingRowOfNow() {
+    $this->seedReissue([$this->voidedRow()]);
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [$this->paymentBillingRow()];
+
+    $id = myapi_payment_receipt_issue($this->payment());
+
+    $snapshot = json_decode($this->rowsById()[$id]['billing_snapshot'], TRUE);
+    $this->assertSame(self::PAYMENT_BILLING['first_name'], $snapshot['first_name']);
+    $this->assertSame(self::VOIDED_SNAPSHOT, $this->rowsById()[5]['billing_snapshot']);
+  }
+
+  public function testAReissuedReceiptThatWasVoidedAgainGetsVersionThree() {
+    $this->seedReissue([
+      $this->voidedRow(),
+      $this->voidedRow(['id' => 6, 'version' => 2, 'security_code' => 'K7M2AAAAAAAAAAAAAAAC']),
+    ]);
+
+    $id = myapi_payment_receipt_issue($this->payment());
+
+    $new = $this->rowsById()[$id];
+    $this->assertSame(3, $new['version']);
+    $this->assertSame(300, $new['number']);
+  }
+
+  public function testTheReissueKeepsTheCondominiumOfTheVoidedReceipt() {
+    $this->seedReissue([$this->voidedRow(['condominium_nid' => 55])]);
+
+    $id = myapi_payment_receipt_issue($this->payment());
+
+    $this->assertSame(55, $this->rowsById()[$id]['condominium_nid'], 'the number belongs to that sequence');
+  }
+
+  /** @dataProvider provideLiveStatus */
+  public function testALiveCurrentReceiptStillBlocksTheEmission($status) {
+    $this->seedReissue([$this->voidedRow(['status' => $status])]);
+
+    $this->assertSame(0, myapi_payment_receipt_issue($this->payment()));
+
+    $this->assertCount(1, $this->receiptRows());
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+  }
+
+  public static function provideLiveStatus() {
+    return [
+      'pending'    => ['pending'],
+      'failed'     => ['failed'],
+      'generated'  => ['generated'],
+      'superseded' => ['superseded'],
+    ];
+  }
+
+  public function testALiveNewVersionBlocksEvenWithAnOlderVoidedOne() {
+    $this->seedReissue([
+      $this->voidedRow(),
+      $this->voidedRow(['id' => 6, 'version' => 2, 'status' => 'generated', 'security_code' => 'K7M2AAAAAAAAAAAAAAAC']),
+    ]);
+
+    $this->assertSame(0, myapi_payment_receipt_issue($this->payment()));
+    $this->assertCount(2, $this->receiptRows());
+  }
+
+  public function testTheDirectRecompletionReissuesAVoidedReceipt() {
+    $this->seedReissue([$this->voidedRow()]);
+
+    myapi_node_update($this->paymentNode('Completado', 'Anulado'));
+
+    $rows = $this->rowsById();
+    $this->assertCount(2, $rows);
+    $this->assertSame(2, end($rows)['version']);
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame([], $this->approvedNotifications(), 'no approval notice: the payment was not verified again');
+  }
+
+  public function testTheDirectRecompletionOfAPaymentWithoutReceiptIssuesNothing() {
+    $this->seedReissue([]);
+
+    myapi_node_update($this->paymentNode('Completado', 'Anulado'));
+
+    $this->assertSame([], $this->receiptRows(), 'it never went through the verification');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame([], $GLOBALS['myapi_test_watchdog']);
+  }
+
+  public function testTheDirectRecompletionWithALiveReceiptIssuesNothing() {
+    $this->seedReissue([$this->voidedRow(['status' => 'generated'])]);
+
+    myapi_node_update($this->paymentNode('Completado', 'Anulado'));
+
+    $this->assertCount(1, $this->receiptRows());
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+  }
+
+  public function testAReissueThatCannotReadTheReceiptsDoesNotThrow() {
+    $this->seedReissue([$this->voidedRow()]);
+    myapi_test_db_fail_reads('myapi_payment_receipts');
+
+    $this->assertSame(0, myapi_payment_receipt_reissue($this->paymentNode('Completado', 'Anulado')));
+    $this->assertSame(WATCHDOG_ERROR, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+  }
+
+  public function testTheVerificationOfAPaymentWithAVoidedReceiptReissuesIt() {
+    $this->seedReissue([$this->voidedRow()]);
+    $node = $this->paymentNode('Nuevo', 'Pendiente de verificar');
+
+    myapi_payment_apply_verification($node);
+
+    $this->assertSame('Completado', $node->field_estado_pago[LANGUAGE_NONE][0]['value']);
+    $rows = $this->rowsById();
+    $this->assertCount(2, $rows);
+    $this->assertSame(2, end($rows)['version']);
+    $this->assertSame(300, end($rows)['number']);
+    $this->assertSame(['payment_approved'], $this->approvedNotifications());
+  }
+
+  public function testTheReissuedVersionIsGeneratedAndMailedLikeAnyEmission() {
+    $this->seedPendingReceipt(['status' => 'voided', 'pdf_fid' => 77]);
+    $nodes = $GLOBALS['myapi_test_nodes'];
+    $nodes[self::UNIT] = (object) [
+      'nid'    => self::UNIT,
+      'type'   => 'vivienda',
+      'status' => 1,
+      'field_condominio' => [LANGUAGE_NONE => [['target_id' => self::CONDOMINIUM]]],
+    ];
+    myapi_test_node_seed($nodes);
+    $GLOBALS['myapi_test_db']['myapi_notifications'] = [];
+
+    $id = myapi_payment_receipt_issue($this->payment());
+    $this->assertGreaterThan(0, $id);
+    $this->assertSame(1, $this->cronRun());
+
+    $rows = $this->rowsById();
+    $this->assertSame('generated', $rows[$id]['status']);
+    $this->assertSame(2, $rows[$id]['version']);
+    $this->assertStringEndsWith('/receipt-000277-v2.pdf', $GLOBALS['myapi_test_saved_data'][0]['uri'], 'its own file');
+    $this->assertSame('voided', $rows[self::RECEIPT]['status']);
+    $this->assertSame(77, $rows[self::RECEIPT]['pdf_fid'], 'the voided PDF stays for the back office');
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE));
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE));
+  }
+
   public function testAPaymentWithoutUnitIssuesNothingAndWarns() {
     $this->seedEmission();
 

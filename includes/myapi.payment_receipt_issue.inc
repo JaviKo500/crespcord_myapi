@@ -66,14 +66,21 @@ define('MYAPI_PAYMENT_RECEIPT_MAIL_KEY', 'payment_receipt');
  * payment completes as if no receipt had been attempted.
  *
  * What it does, in order:
- *  - Idempotence: a payment with ANY row in {myapi_payment_receipts} returns
- *    at once. A 'pending' or 'failed' row already holds a number.
+ *  - Decides by the current receipt of the payment, the row with the highest
+ *    version (SPEC 145):
+ *      - no row: version 1 with a new number;
+ *      - 'voided': the payment was cancelled and is "Completado" again. A new
+ *        row with the SAME condominium_nid and number, version + 1. The counter
+ *        does not move and the voided row is left as it is;
+ *      - any other status: returns at once. A 'pending' or 'failed' row
+ *        already holds a number.
  *  - Resolves unit and condominium. Missing either logs a warning and stops.
  *  - Resolves the payer, stores its uid on the row (payer_uid) and freezes its
  *    billing snapshot. The billing data an operator typed for this payment
  *    wins over the payer's own (SPEC 144). The worker mails that stored payer:
  *    it never resolves the payer a second time.
- *  - Reserves the number and inserts the 'pending' row, retrying the security
+ *  - Reserves the number (version 1 only) and inserts the 'pending' row, with
+ *    its own security code, retrying the security
  *    code up to MYAPI_PAYMENT_RECEIPT_SECURITY_CODE_ATTEMPTS times when it
  *    collides with its unique key.
  *  - Enqueues ['receipt_id' => id, 'attempts' => 0].
@@ -97,7 +104,9 @@ function myapi_payment_receipt_issue($node) {
       return 0;
     }
 
-    if (myapi_payment_receipt_issue_exists($payment_nid)) {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
+    $current = myapi_payment_receipt_current($payment_nid);
+    if ($current && (string) $current->status !== MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED) {
       return 0;
     }
 
@@ -107,7 +116,11 @@ function myapi_payment_receipt_issue($node) {
       return 0;
     }
 
-    $condominium_nid = myapi_payment_receipt_issue_condominium_nid($unit_nid);
+    // A new version keeps the condominium of the receipt it replaces: the
+    // number belongs to that condominium's sequence.
+    $condominium_nid = $current
+      ? (int) $current->condominium_nid
+      : myapi_payment_receipt_issue_condominium_nid($unit_nid);
     if ($condominium_nid === NULL) {
       watchdog('myapi', 'Payment receipt not issued for payment @nid: unit @unit has no condominium.', [
         '@nid'  => $payment_nid,
@@ -121,11 +134,13 @@ function myapi_payment_receipt_issue($node) {
 
     $transaction = db_transaction();
     try {
-      $number = myapi_payment_receipt_next_number($condominium_nid);
+      $number = $current
+        ? (int) $current->number
+        : myapi_payment_receipt_next_number($condominium_nid);
       $receipt_id = myapi_payment_receipt_issue_insert([
         'condominium_nid'  => $condominium_nid,
         'number'           => $number,
-        'version'          => 1,
+        'version'          => $current ? (int) $current->version + 1 : 1,
         'payment_nid'      => $payment_nid,
         'billing_data_id'  => $billing['billing_data_id'],
         'payer_uid'        => $payer_uid,
@@ -171,22 +186,43 @@ function myapi_payment_receipt_issue($node) {
 }
 
 /**
- * Whether a payment already has any receipt row, whatever its status.
+ * Re-issues the receipt of a payment that went straight from "Anulado" back
+ * to "Completado" (SPEC 145).
  *
- * @param int $payment_nid
- *   The payment node id.
+ * That jump skips the verification, so it only issues when the payment
+ * already had a receipt and it is 'voided': a cancelled payment that was never
+ * verified must not get a receipt this way. The new version itself is issued
+ * by myapi_payment_receipt_issue().
  *
- * @return bool
+ * Never throws.
+ *
+ * @param object $node
+ *   The saved 'pagos' node (it has a nid).
+ *
+ * @return int
+ *   The id of the inserted receipt, or 0 when nothing was inserted.
  */
-function myapi_payment_receipt_issue_exists($payment_nid) {
-  $id = db_select('myapi_payment_receipts', 'r')
-    ->fields('r', ['id'])
-    ->condition('r.payment_nid', (int) $payment_nid)
-    ->range(0, 1)
-    ->execute()
-    ->fetchField();
+function myapi_payment_receipt_reissue($node) {
+  try {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
 
-  return $id !== FALSE && $id !== NULL;
+    $payment_nid = isset($node->nid) ? (int) $node->nid : 0;
+    $current = $payment_nid > 0 ? myapi_payment_receipt_current($payment_nid) : FALSE;
+    if (!$current || (string) $current->status !== MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED) {
+      return 0;
+    }
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Payment receipt not re-issued for payment @nid: @message', [
+      '@nid'     => isset($node->nid) ? (int) $node->nid : 0,
+      '@message' => $e->getMessage(),
+    ], WATCHDOG_ERROR);
+
+    return 0;
+  }
+
+  return myapi_payment_receipt_issue($node);
 }
 
 /**

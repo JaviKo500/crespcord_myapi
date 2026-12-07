@@ -285,6 +285,29 @@ function myapi_payment_is_void_transition($node) {
 }
 
 /**
+ * Detects an update that moves a 'pagos' node straight from "Anulado" back to
+ * "Completado" (SPEC 145).
+ *
+ * The other way back, "Anulado" -> "Pendiente de verificar" -> "Nuevo", goes
+ * through myapi_payment_apply_verification() and is not this transition.
+ *
+ * @param object $node  The 'pagos' node being saved.
+ *
+ * @return bool  TRUE only for the "Anulado" -> "Completado" update.
+ */
+function myapi_payment_is_recompletion($node) {
+  if (!isset($node->original)) {
+    return FALSE;
+  }
+
+  $previous = myapi_payment_field_value($node->original, 'field_estado_pago');
+  $incoming = myapi_payment_field_value($node, 'field_estado_pago');
+
+  return $previous === MYAPI_PAYMENT_STATUS_CANCELLED
+    && $incoming === MYAPI_PAYMENT_STATUS_COMPLETED;
+}
+
+/**
  * Applies the verification workflow to a 'pagos' node in presave.
  *
  * Validates the preconditions and, only if they all pass, discounts the amount

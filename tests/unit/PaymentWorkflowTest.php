@@ -319,6 +319,89 @@ class PaymentWorkflowTest extends TestCase {
     ), 'an insert');
   }
 
+  /**
+   * The recompletion is exactly "Anulado" -> "Completado" (SPEC 145): the one
+   * jump back that skips the verification.
+   */
+  public function testTheRecompletionIsExactlyItsOwnPair() {
+    $this->assertTrue(myapi_payment_is_recompletion(
+      $this->update(MYAPI_PAYMENT_STATUS_CANCELLED, MYAPI_PAYMENT_STATUS_COMPLETED)
+    ));
+
+    foreach ([
+      'trigger to completed'   => [MYAPI_PAYMENT_STATUS_TRIGGER, MYAPI_PAYMENT_STATUS_COMPLETED],
+      'pending to completed'   => [MYAPI_PAYMENT_STATUS_PENDING, MYAPI_PAYMENT_STATUS_COMPLETED],
+      'completed to completed' => [MYAPI_PAYMENT_STATUS_COMPLETED, MYAPI_PAYMENT_STATUS_COMPLETED],
+      'cancelled to pending'   => [MYAPI_PAYMENT_STATUS_CANCELLED, MYAPI_PAYMENT_STATUS_PENDING],
+      'cancelled to cancelled' => [MYAPI_PAYMENT_STATUS_CANCELLED, MYAPI_PAYMENT_STATUS_CANCELLED],
+    ] as $name => $pair) {
+      $this->assertFalse(myapi_payment_is_recompletion($this->update($pair[0], $pair[1])), $name);
+    }
+
+    $this->assertFalse(myapi_payment_is_recompletion($this->payment(MYAPI_PAYMENT_STATUS_COMPLETED)), 'an insert');
+    $this->assertFalse(myapi_payment_is_rule_completion(
+      $this->update(MYAPI_PAYMENT_STATUS_CANCELLED, MYAPI_PAYMENT_STATUS_COMPLETED)
+    ), 'not the rule completion: no approval notice');
+  }
+
+  /**
+   * "Anulado" -> "Completado" issues a receipt ONLY when the current one is
+   * voided (SPEC 145): a cancelled payment that was never verified gets none.
+   *
+   * @dataProvider provideCurrentReceiptOnRecompletion
+   */
+  public function testTheRecompletionIssuesOnlyWhenTheCurrentReceiptIsVoided($current_status, $expected_rows) {
+    require_once __DIR__ . '/../../myapi.module';
+    require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
+    require_once __DIR__ . '/../../includes/myapi.payment_receipt_issue.inc';
+
+    $this->seedBuilding();
+    $receipts = [];
+    if ($current_status !== NULL) {
+      $receipts[] = [
+        'id'               => 5,
+        'condominium_nid'  => self::CONDOMINIUM,
+        'number'           => 300,
+        'version'          => 1,
+        'payment_nid'      => self::PAYMENT,
+        'billing_data_id'  => NULL,
+        'payer_uid'        => self::UID,
+        'billing_snapshot' => '{}',
+        'security_code'    => 'K7M2AAAAAAAAAAAAAAAB',
+        'pdf_fid'          => 77,
+        'status'           => $current_status,
+        'created'          => 1750000000,
+      ];
+    }
+    myapi_test_db_seed([
+      'myapi_payment_receipts'     => $receipts,
+      'myapi_receipt_billing_data' => [],
+    ]);
+
+    myapi_node_update($this->update(MYAPI_PAYMENT_STATUS_CANCELLED, MYAPI_PAYMENT_STATUS_COMPLETED));
+
+    $rows = $GLOBALS['myapi_test_db']['myapi_payment_receipts'];
+    $this->assertCount($expected_rows, $rows);
+    $this->assertCount($expected_rows - count($receipts), myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    if ($expected_rows > count($receipts)) {
+      $new = (array) end($rows);
+      $this->assertSame(2, $new['version']);
+      $this->assertSame(300, $new['number']);
+      $this->assertSame('pending', $new['status']);
+    }
+    $this->assertSame([], $this->insertedNotifications(), 'the recompletion notifies nobody by itself');
+  }
+
+  public static function provideCurrentReceiptOnRecompletion() {
+    return [
+      'voided'     => ['voided', 2],
+      'no receipt' => [NULL, 0],
+      'generated'  => ['generated', 1],
+      'pending'    => ['pending', 1],
+      'failed'     => ['failed', 1],
+    ];
+  }
+
   /* -------------------------------------------------------------------------
    * myapi_payment_apply_verification(): the arithmetic.
    * ---------------------------------------------------------------------- */
