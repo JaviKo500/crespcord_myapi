@@ -62,7 +62,7 @@ class PaymentReceiptIssueTest extends TestCase {
     $GLOBALS['myapi_test_file_usage'] = [];
     $GLOBALS['myapi_test_prepared_directories'] = [];
     $GLOBALS['myapi_test_saved_data'] = [];
-    unset($GLOBALS['myapi_test_file_prepare_fails'], $GLOBALS['myapi_test_file_save_fails']);
+    unset($GLOBALS['myapi_test_file_prepare_fails'], $GLOBALS['myapi_test_file_save_fails'], $GLOBALS['myapi_test_file_prepare_callback']);
     unset($GLOBALS['myapi_test_profile_fields']);
     $GLOBALS['myapi_test_users'] = [
       15 => ['uid' => 15, 'mail' => 'ana@example.com', 'status' => 1],
@@ -81,7 +81,7 @@ class PaymentReceiptIssueTest extends TestCase {
     myapi_test_file_seed();
     unset($GLOBALS['myapi_test_taxonomy_terms'], $GLOBALS['myapi_test_realpath_map']);
     unset($GLOBALS['myapi_test_file_usage'], $GLOBALS['myapi_test_prepared_directories'], $GLOBALS['myapi_test_saved_data']);
-    unset($GLOBALS['myapi_test_file_prepare_fails'], $GLOBALS['myapi_test_file_save_fails']);
+    unset($GLOBALS['myapi_test_file_prepare_fails'], $GLOBALS['myapi_test_file_save_fails'], $GLOBALS['myapi_test_file_prepare_callback']);
     unset($GLOBALS['myapi_test_receipt_sequences'], $GLOBALS['myapi_test_receipt_sequence_locks']);
     $GLOBALS['myapi_test_transactions_open'] = 0;
     unset($GLOBALS['myapi_test_profile_fields'], $GLOBALS['myapi_test_users']);
@@ -816,6 +816,162 @@ class PaymentReceiptIssueTest extends TestCase {
 
     $this->assertSame(77, $this->receipt()['pdf_fid']);
     $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The voided PDF (SPEC 145).
+   * ---------------------------------------------------------------------- */
+
+  const RECEIPT_URI = 'private://payment_receipts/42/2026/07/receipt-000277-v1.pdf';
+
+  /**
+   * The original PDF of the receipt, already stored with its usage.
+   */
+  private function seedStoredOriginal($fid = 77) {
+    myapi_test_file_seed([$fid => ['fid' => $fid, 'uri' => self::RECEIPT_URI, 'status' => FILE_STATUS_PERMANENT]]);
+    $GLOBALS['myapi_test_file_usage'] = [['op' => 'add', 'fid' => $fid, 'module' => 'myapi', 'type' => 'node', 'id' => self::PAYMENT]];
+  }
+
+  private function assertNothingWasSent() {
+    $this->assertSame([], myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'no mail');
+    $this->assertSame([], myapi_test_db_writes('myapi_notifications'), 'no notification');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE), 'no push');
+  }
+
+  public function testAVoidedRowWithoutPdfGetsItsVoidedPdfOverTheOriginal() {
+    $this->seedPendingReceipt(['status' => 'voided']);
+    $this->seedStoredOriginal();
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status'], 'the row stays voided');
+    $this->assertSame(77, $row['pdf_fid'], 'the file of the original is reused');
+
+    $this->assertCount(1, $GLOBALS['myapi_test_saved_data']);
+    $this->assertSame(self::RECEIPT_URI, $GLOBALS['myapi_test_saved_data'][0]['uri']);
+    $this->assertSame(FILE_EXISTS_REPLACE, $GLOBALS['myapi_test_saved_data'][0]['replace']);
+    $this->assertStringStartsWith('%PDF-', $GLOBALS['myapi_test_saved_data'][0]['data']);
+    $this->assertCount(1, $GLOBALS['myapi_test_file_usage'], 'no second file_usage for the reused file');
+
+    $this->assertNothingWasSent();
+    $this->assertSame([], $this->requeued());
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame([], $GLOBALS['myapi_test_watchdog']);
+  }
+
+  public function testAVoidedRowThatNeverHadAPdfGetsOneToo() {
+    $this->seedPendingReceipt(['status' => 'voided']);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status']);
+    $this->assertSame(1, $row['pdf_fid']);
+    $this->assertSame([['op' => 'add', 'fid' => 1, 'module' => 'myapi', 'type' => 'node', 'id' => self::PAYMENT]], $GLOBALS['myapi_test_file_usage']);
+    $this->assertNothingWasSent();
+  }
+
+  public function testAVoidedRowWithPdfIsIgnored() {
+    $this->seedPendingReceipt(['status' => 'voided', 'pdf_fid' => 77]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('voided', $this->receipt()['status']);
+    $this->assertSame(77, $this->receipt()['pdf_fid']);
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+    $this->assertNothingWasSent();
+  }
+
+  public function testASupersededRowIsIgnored() {
+    $this->seedPendingReceipt(['status' => 'superseded']);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('superseded', $this->receipt()['status']);
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+  }
+
+  public function testARowVoidedDuringTheRenderIsNotGeneratedNorMailedAndIsEnqueuedAgain() {
+    $this->seedPendingReceipt();
+    // The payment is voided after the worker read the row, while the PDF is
+    // being stored.
+    $GLOBALS['myapi_test_file_prepare_callback'] = function () {
+      unset($GLOBALS['myapi_test_file_prepare_callback']);
+      $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0]['status'] = 'voided';
+      $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0]['pdf_fid'] = NULL;
+    };
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status'], 'never overwritten with generated');
+    $this->assertNull($row['pdf_fid'], 'the unmarked file is not served');
+    $this->assertNothingWasSent();
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 0]], array_column(myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE), 'data'));
+    $this->assertSame([], $this->requeued(), 'not a failure: nothing is parked');
+    $this->assertSame([WATCHDOG_INFO], array_column($GLOBALS['myapi_test_watchdog'], 'severity'));
+
+    // The fresh item rebuilds the file for the current status, at the same URI.
+    $this->assertSame(1, $this->cronRun());
+
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status']);
+    $this->assertSame(1, $row['pdf_fid']);
+    $this->assertSame([self::RECEIPT_URI, self::RECEIPT_URI], array_column($GLOBALS['myapi_test_saved_data'], 'uri'));
+    $this->assertCount(1, $GLOBALS['myapi_test_file_usage'], 'the reused file keeps one usage');
+    $this->assertNothingWasSent();
+  }
+
+  public function testAFailedRenderOfAVoidedRowKeepsItVoidedAndParksIt() {
+    $this->seedPendingReceipt(['status' => 'voided', 'billing_snapshot' => 'not json']);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('voided', $this->receipt()['status'], 'never failed');
+    $this->assertNull($this->receipt()['pdf_fid']);
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 1]], $this->requeued());
+    $this->assertSame(WATCHDOG_WARNING, end($GLOBALS['myapi_test_watchdog'])['severity']);
+  }
+
+  public function testAVoidedRowThatAlwaysFailsStaysVoidedWithoutPdfAndLogsAnError() {
+    $this->seedPendingReceipt(['status' => 'voided', 'billing_snapshot' => 'not json']);
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE)->createItem(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->cronRun();
+    $this->cronRun();
+    $this->cronRun();
+
+    $this->assertSame('voided', $this->receipt()['status']);
+    $this->assertNull($this->receipt()['pdf_fid']);
+    $this->assertSame([], $this->requeued());
+    $this->assertSame(0, $this->cronRun());
+    $this->assertSame([WATCHDOG_WARNING, WATCHDOG_WARNING, WATCHDOG_ERROR], array_column($GLOBALS['myapi_test_watchdog'], 'severity'));
+    $this->assertNothingWasSent();
+  }
+
+  public function testARowVoidedDuringAFailedRenderIsNotMarkedFailed() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+    $GLOBALS['myapi_test_file_prepare_callback'] = function () {
+      $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0]['status'] = 'voided';
+    };
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('voided', $this->receipt()['status']);
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 1]], $this->requeued());
+  }
+
+  public function testARetryThatReusesAStoredFileDoesNotAddASecondUsage() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+    $this->seedStoredOriginal();
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 1]);
+
+    $this->assertSame('generated', $this->receipt()['status']);
+    $this->assertSame(77, $this->receipt()['pdf_fid']);
+    $this->assertCount(1, $GLOBALS['myapi_test_file_usage']);
   }
 
   /* -------------------------------------------------------------------------

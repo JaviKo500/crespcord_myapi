@@ -302,13 +302,25 @@ function myapi_payment_receipt_issue_is_code_collision(Exception $e) {
 /**
  * Queue worker of MYAPI_PAYMENT_RECEIPT_QUEUE: renders and stores the PDF.
  *
- * Runs on cron, after the payment's transaction committed. On success the row
- * gets its pdf_fid and moves to 'generated'. On failure it moves to 'failed'
- * and the item, with attempts + 1, is parked in
+ * Runs on cron, after the payment's transaction committed. It processes a row
+ * in two cases (SPEC 145):
+ *  - 'pending' or 'failed': the regular emission. On success the row gets its
+ *    pdf_fid and moves to 'generated', and the mail and the push go out.
+ *  - 'voided' with a NULL pdf_fid: the voided PDF, with its watermark, is
+ *    written over the original at the same URI. The row only gets its pdf_fid:
+ *    it stays 'voided' and nothing is mailed or pushed.
+ * Any other row is left alone.
+ *
+ * The final UPDATE is conditional on the status the row had when the worker
+ * started. When it matches no row, the payment was voided or re-issued during
+ * the render: nothing is sent and the receipt goes back to the queue, so the
+ * file is rebuilt for its current status.
+ *
+ * On failure a 'pending' or 'failed' row moves to 'failed' (a 'voided' one
+ * keeps its status) and the item, with attempts + 1, is parked in
  * MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE until the NEXT cron run, up to
- * MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS; after the last one it stays 'failed'
- * and an error is logged. A retry reuses the number and the security code:
- * only the PDF is rebuilt.
+ * MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS; after the last one an error is logged.
+ * A retry reuses the number and the security code: only the PDF is rebuilt.
  *
  * Never throws: the Queue API would otherwise keep the item claimed and retry
  * it forever, bypassing the attempt counter.
@@ -330,8 +342,15 @@ function myapi_payment_receipt_queue_worker($item) {
   }
 
   $status = (string) $receipt->status;
-  if ($status !== MYAPI_PAYMENT_RECEIPT_STATUS_PENDING && $status !== MYAPI_PAYMENT_RECEIPT_STATUS_FAILED) {
-    // Already generated, or voided/superseded by another spec: nothing to do.
+  $voided = $status === MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED;
+  if ($voided) {
+    if (!empty($receipt->pdf_fid)) {
+      // The voided PDF already exists.
+      return;
+    }
+  }
+  elseif ($status !== MYAPI_PAYMENT_RECEIPT_STATUS_PENDING && $status !== MYAPI_PAYMENT_RECEIPT_STATUS_FAILED) {
+    // Already generated, or superseded: nothing to do.
     return;
   }
 
@@ -339,16 +358,45 @@ function myapi_payment_receipt_queue_worker($item) {
     $pdf = myapi_payment_receipt_pdf_render($receipt_id);
     $file = myapi_payment_receipt_issue_store_pdf($receipt, $pdf);
 
-    db_update('myapi_payment_receipts')
-      ->fields([
-        'pdf_fid' => (int) $file->fid,
-        'status'  => MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED,
-      ])
+    $fields = ['pdf_fid' => (int) $file->fid];
+    if (!$voided) {
+      $fields['status'] = MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED;
+    }
+
+    // Conditional on the status the row started with: a row voided (or
+    // re-issued) during the render must not be overwritten.
+    $updated = db_update('myapi_payment_receipts')
+      ->fields($fields)
       ->condition('id', $receipt_id)
+      ->condition('status', $status)
       ->execute();
   }
   catch (Throwable $e) {
     myapi_payment_receipt_issue_fail($receipt_id, $item, $attempts + 1, $e);
+    return;
+  }
+
+  if (!$updated) {
+    // The status changed under the render: the stored file may not match it.
+    // Nothing is sent; a fresh item rebuilds the file for the current status.
+    try {
+      DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE)->createItem([
+        'receipt_id' => $receipt_id,
+        'attempts'   => 0,
+      ]);
+      watchdog('myapi', 'Payment receipt @id changed status while its PDF was rendered: enqueued again.', ['@id' => $receipt_id], WATCHDOG_INFO);
+    }
+    catch (Throwable $e) {
+      watchdog('myapi', 'Payment receipt @id changed status while its PDF was rendered and could not be enqueued again: @message', [
+        '@id'      => $receipt_id,
+        '@message' => $e->getMessage(),
+      ], WATCHDOG_ERROR);
+    }
+    return;
+  }
+
+  if ($voided) {
+    // A voided PDF is never mailed nor pushed (SPEC 145).
     return;
   }
 
@@ -383,6 +431,9 @@ function myapi_payment_receipt_queue_worker($item) {
  * Marks a receipt 'failed' and parks it for the next cron while attempts
  * remain.
  *
+ * Only a 'pending' or 'failed' row moves to 'failed'. A 'voided' row keeps its
+ * status (SPEC 145), with the same retries and the same limit.
+ *
  * @param int $receipt_id
  *   The receipt id.
  * @param array $item
@@ -397,6 +448,7 @@ function myapi_payment_receipt_issue_fail($receipt_id, array $item, $attempts, T
     db_update('myapi_payment_receipts')
       ->fields(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_FAILED])
       ->condition('id', (int) $receipt_id)
+      ->condition('status', [MYAPI_PAYMENT_RECEIPT_STATUS_PENDING, MYAPI_PAYMENT_RECEIPT_STATUS_FAILED], 'IN')
       ->execute();
   }
   catch (Throwable $update_error) {
@@ -483,8 +535,10 @@ function myapi_payment_receipt_issue_pdf_uri($receipt) {
 /**
  * Stores the PDF bytes as a permanent private managed file of the payment.
  *
- * FILE_EXISTS_REPLACE so a retry after a half-finished run reuses the same
- * URI (and its file_managed row) instead of piling up renamed copies.
+ * FILE_EXISTS_REPLACE so a retry after a half-finished run, and the voided
+ * PDF that overwrites the original (SPEC 145), reuse the same URI (and its
+ * file_managed row) instead of piling up renamed copies. A reused file that
+ * already has its usage does not get a second one.
  *
  * @param object $receipt
  *   The receipt row.
@@ -510,7 +564,11 @@ function myapi_payment_receipt_issue_store_pdf($receipt, $pdf) {
     throw new RuntimeException('The PDF could not be saved to ' . $uri . '.');
   }
 
-  file_usage_add($file, 'myapi', 'node', (int) $receipt->payment_nid);
+  $payment_nid = (int) $receipt->payment_nid;
+  $usage = file_usage_list($file);
+  if (empty($usage['myapi']['node'][$payment_nid])) {
+    file_usage_add($file, 'myapi', 'node', $payment_nid);
+  }
 
   return $file;
 }

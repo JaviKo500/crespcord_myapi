@@ -689,6 +689,13 @@ function file_usage_delete(...$arguments) {}
  *
  * @return mixed
  */
+function file_usage_list(...$arguments) {}
+
+/**
+ * @param mixed ...$arguments
+ *
+ * @return mixed
+ */
 function flood_clear_event(...$arguments) {}
 
 /**

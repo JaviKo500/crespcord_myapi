@@ -3453,6 +3453,32 @@ if (!function_exists('file_usage_add')) {
   }
 }
 
+if (!function_exists('file_usage_list')) {
+  /**
+   * The usage of a file, as core answers it: [module][type][id] => count,
+   * computed from the recorded adds and deletes (SPEC 145).
+   */
+  function file_usage_list($file) {
+    $usage = [];
+    $recorded = isset($GLOBALS['myapi_test_file_usage']) ? $GLOBALS['myapi_test_file_usage'] : [];
+    foreach ($recorded as $entry) {
+      if ((int) $entry['fid'] !== (int) $file->fid) {
+        continue;
+      }
+      $count = isset($usage[$entry['module']][$entry['type']][$entry['id']]) ? $usage[$entry['module']][$entry['type']][$entry['id']] : 0;
+      $count += $entry['op'] === 'add' ? 1 : -1;
+      if ($count > 0) {
+        $usage[$entry['module']][$entry['type']][$entry['id']] = $count;
+      }
+      else {
+        unset($usage[$entry['module']][$entry['type']][$entry['id']]);
+      }
+    }
+
+    return $usage;
+  }
+}
+
 if (!function_exists('file_usage_delete')) {
   function file_usage_delete($file, $module, $type = NULL, $id = NULL, $count = 1) {
     $GLOBALS['myapi_test_file_usage'][] = ['op' => 'delete', 'fid' => $file->fid, 'module' => $module, 'type' => $type, 'id' => $id];
@@ -3591,6 +3617,12 @@ if (!function_exists('file_prepare_directory')) {
    */
   function file_prepare_directory(&$directory, $options = FILE_MODIFY_PERMISSIONS) {
     $GLOBALS['myapi_test_prepared_directories'][] = ['directory' => $directory, 'options' => $options];
+
+    // A test can run code in the middle of a PDF being stored, e.g. to void
+    // the receipt while the worker renders it (SPEC 145).
+    if (isset($GLOBALS['myapi_test_file_prepare_callback'])) {
+      call_user_func($GLOBALS['myapi_test_file_prepare_callback']);
+    }
 
     return empty($GLOBALS['myapi_test_file_prepare_fails']);
   }
