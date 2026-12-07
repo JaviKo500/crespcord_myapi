@@ -33,6 +33,8 @@
  *       'number' => int, 'version' => int,
  *       'security_code' => string (raw, goes in the QR),
  *       'barcode' => string "{condominium_nid}-{number}",
+ *       'status' => string (myapi_payment_receipts.status; 'voided' draws
+ *         the "ANULADO" watermark, SPEC 145),
  *     ],
  *     'condominium' => [
  *       'name' => string, 'ruc' => string, 'phone' => string,
@@ -136,6 +138,7 @@ function myapi_payment_receipt_pdf_data($receipt_id) {
       'version'       => $version,
       'security_code' => myapi_payment_receipt_pdf_text(isset($receipt->security_code) ? $receipt->security_code : ''),
       'barcode'       => $condominium_nid . '-' . $number,
+      'status'        => myapi_payment_receipt_pdf_text(isset($receipt->status) ? $receipt->status : ''),
     ],
     'condominium' => $condominium_data,
     'payer'       => $payer,
@@ -470,6 +473,7 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $version = isset($receipt['version']) ? (int) $receipt['version'] : 1;
   $security_code = myapi_payment_receipt_pdf_text(isset($receipt['security_code']) ? $receipt['security_code'] : '');
   $barcode = myapi_payment_receipt_pdf_text(isset($receipt['barcode']) ? $receipt['barcode'] : '');
+  $status = myapi_payment_receipt_pdf_text(isset($receipt['status']) ? $receipt['status'] : '');
 
   // --- Load TCPDF lazily -------------------------------------------------
   if (!defined('K_PATH_CACHE')) {
@@ -696,7 +700,41 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $pdf->SetXY($left, 280);
   $pdf->Cell($width, 4, 'Comprobante generado electrónicamente · Conserve este documento como respaldo de su pago.', 0, 1, 'C');
 
+  // -------------------------------------------------------------- watermark
+  // Last, so it sits on top of everything else (SPEC 145).
+  if ($status === MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED) {
+    myapi_payment_receipt_pdf_watermark($pdf, 'ANULADO');
+  }
+
   return $pdf->Output('comprobante.pdf', 'S');
+}
+
+/**
+ * Draws a diagonal, translucent red watermark centred on the page.
+ *
+ * TCPDF only (StartTransform, Rotate, setAlpha). The rest of the document is
+ * left untouched: the transform and the alpha are scoped to the watermark.
+ *
+ * @param object $pdf
+ *   The TCPDF instance, with a page already added.
+ * @param string $text
+ *   Watermark text, e.g. "ANULADO".
+ */
+function myapi_payment_receipt_pdf_watermark($pdf, $text) {
+  $center_x = $pdf->getPageWidth() / 2;
+  $center_y = $pdf->getPageHeight() / 2;
+  $height = 40.0;
+
+  $pdf->StartTransform();
+  $pdf->Rotate(45, $center_x, $center_y);
+  $pdf->setAlpha(0.28);
+  $pdf->SetTextColorArray([200, 30, 30]);
+  $pdf->SetFont('dejavusans', 'B', 96);
+  $text_width = $pdf->GetStringWidth($text) + 2;
+  $pdf->SetXY($center_x - $text_width / 2, $center_y - $height / 2);
+  $pdf->Cell($text_width, $height, $text, 0, 0, 'C', FALSE, '', 0, FALSE, 'T', 'M');
+  $pdf->StopTransform();
+  $pdf->setAlpha(1);
 }
 
 /**

@@ -467,4 +467,61 @@ class PaymentReceiptPdfTest extends TestCase {
     $v1 = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => ['version' => 1]]));
     $this->assertStringStartsWith('%PDF-', $v1);
   }
+
+  // --- Watermark (SPEC 145) -----------------------------------------------
+
+  /**
+   * Whether a text is drawn in the page content of a PDF.
+   *
+   * Content streams are Flate-compressed and the text is written as UTF-16BE
+   * (Unicode font), so the raw bytes never contain it: inflate every stream
+   * and look for the encoded string.
+   */
+  private static function pdfDrawsText(string $pdf, string $text): bool {
+    $needle = mb_convert_encoding($text, 'UTF-16BE', 'UTF-8');
+    preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdf, $matches);
+    foreach ($matches[1] as $stream) {
+      $plain = @gzuncompress($stream);
+      if ($plain !== FALSE && strpos($plain, $needle) !== FALSE) {
+        return TRUE;
+      }
+    }
+    return FALSE;
+  }
+
+  public function testDataCarriesReceiptStatus(): void {
+    $id = $this->seedValidScenario(['status' => 'voided']);
+    $data = myapi_payment_receipt_pdf_data($id);
+    $this->assertSame('voided', $data['receipt']['status']);
+  }
+
+  public function testVoidedReceiptDrawsAnuladoWatermark(): void {
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => ['status' => 'voided']]));
+    $this->assertStringStartsWith('%PDF-', $pdf);
+    $this->assertTrue(self::pdfDrawsText($pdf, 'ANULADO'));
+    // Sanity check of the helper itself: regular content is found too.
+    $this->assertTrue(self::pdfDrawsText($pdf, 'VALOR PAGADO'));
+  }
+
+  /** @dataProvider provideNonVoidedStatus */
+  public function testNonVoidedReceiptHasNoWatermark(array $receipt): void {
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => $receipt]));
+    $this->assertTrue(self::pdfDrawsText($pdf, 'VALOR PAGADO'));
+    $this->assertFalse(self::pdfDrawsText($pdf, 'ANULADO'));
+  }
+
+  public static function provideNonVoidedStatus(): array {
+    return [
+      'generated'  => [['status' => 'generated']],
+      'pending'    => [['status' => 'pending']],
+      'superseded' => [['status' => 'superseded']],
+      'no status'  => [[]],
+    ];
+  }
+
+  public function testVoidedReceiptKeepsTheRestOfTheDocument(): void {
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => ['status' => 'voided', 'version' => 2]]));
+    $this->assertStringContainsString('Comprobante de pago 277', $pdf);
+    $this->assertTrue(self::pdfDrawsText($pdf, '42-277'));
+  }
 }
