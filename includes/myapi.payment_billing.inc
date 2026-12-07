@@ -439,7 +439,7 @@ function myapi_payment_billing_fields() {
  *   The snapshot keys as strings, or NULL when the payment has no receipt.
  */
 function myapi_payment_billing_receipt_snapshot($payment_nid) {
-  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
   $receipt = myapi_payment_receipt_current($payment_nid);
   if (!$receipt) {
     return NULL;
@@ -639,7 +639,7 @@ function myapi_payment_billing_owner_uid($payment_nid, $unit_nid) {
  * @return bool
  */
 function myapi_payment_billing_has_receipt($payment_nid) {
-  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
 
   return (bool) myapi_payment_receipt_current((int) $payment_nid);
 }

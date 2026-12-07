@@ -714,8 +714,15 @@ function myapi_mail_payment_admin_html($params) {
  * MyapiHtmlMailSystem hands the whole message to the site's default mail
  * system, params included.
  *
- * When the stored file no longer exists the mail is not sent
- * ($message['send'] = FALSE) and an error is logged.
+ * The mail is not sent ($message['send'] = FALSE) in two cases:
+ *  - the file is no longer the PDF of a 'generated' receipt (SPEC 145): the
+ *    payment was cancelled after the mail was enqueued. Neither the original
+ *    PDF nor the one with the "ANULADO" watermark is mailed as a receipt.
+ *    Logged as a notice, and cancelled on purpose
+ *    ($message['myapi_cancelled'] = TRUE), so the mail queue drops the item
+ *    without retrying it;
+ *  - the receipts cannot be read, or the stored file no longer exists. Logged
+ *    as an error and retried by the mail queue like any failed send.
  *
  * @param array $message  Mail message array, altered by reference.
  * @param array $params   'lang', 'receipt_fid', 'filename', 'number', 'code',
@@ -725,11 +732,27 @@ function myapi_mail_payment_admin_html($params) {
 function myapi_mail_format_payment_receipt(&$message, $params) {
   $lang = isset($params['lang']) && $params['lang'] === 'en' ? 'en' : 'es';
 
-  $pdf = myapi_mail_payment_receipt_pdf(isset($params['receipt_fid']) ? $params['receipt_fid'] : 0);
+  $fid = isset($params['receipt_fid']) ? (int) $params['receipt_fid'] : 0;
+
+  $current = myapi_mail_payment_receipt_is_current($fid);
+  if ($current !== TRUE) {
+    $message['send'] = FALSE;
+    if ($current === FALSE) {
+      // Not a failure: the receipt was voided. The queue must not retry it.
+      $message['myapi_cancelled'] = TRUE;
+      watchdog('myapi', 'Payment receipt mail @number not sent: the file @fid is not the PDF of a generated receipt any more.', [
+        '@number' => isset($params['number']) ? $params['number'] : '',
+        '@fid'    => $fid,
+      ], WATCHDOG_NOTICE);
+    }
+    return;
+  }
+
+  $pdf = myapi_mail_payment_receipt_pdf($fid);
   if ($pdf === NULL) {
     watchdog('myapi', 'Payment receipt mail @number not sent: the PDF file @fid no longer exists.', [
       '@number' => isset($params['number']) ? $params['number'] : '',
-      '@fid'    => isset($params['receipt_fid']) ? (int) $params['receipt_fid'] : 0,
+      '@fid'    => $fid,
     ], WATCHDOG_ERROR);
     $message['send'] = FALSE;
     return;
@@ -744,6 +767,31 @@ function myapi_mail_format_payment_receipt(&$message, $params) {
     'filename'    => $params['filename'],
     'filemime'    => 'application/pdf',
   ];
+}
+
+/**
+ * Whether the file of a receipt mail still belongs to a 'generated' receipt.
+ *
+ * @param int $fid  The file id of the receipt PDF.
+ *
+ * @return bool|null  TRUE or FALSE, or NULL when the receipts cannot be read:
+ *                    a mail that cannot be checked is not sent, and the mail
+ *                    queue retries it.
+ */
+function myapi_mail_payment_receipt_is_current($fid) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
+  try {
+    return myapi_payment_receipt_is_generated_file($fid);
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Payment receipt mail: the receipt of file @fid could not be read: @message', [
+      '@fid'     => (int) $fid,
+      '@message' => $e->getMessage(),
+    ], WATCHDOG_ERROR);
+
+    return NULL;
+  }
 }
 
 /**

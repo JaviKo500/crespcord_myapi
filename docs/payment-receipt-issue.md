@@ -281,6 +281,21 @@ common logo template. It is mapped to `MyapiHtmlMailSystem` by
 - **Missing file:** the mail is not sent (`$message['send'] = FALSE`) and an
   error is logged. The mail queue then retries and drops it like any other
   failed send.
+- **Payment cancelled before the mail left (SPEC 145).** The mail leaves the
+  queue one cron after the PDF was stored, and the payment can be cancelled in
+  between. So the formatter first asks
+  `myapi_payment_receipt_is_generated_file($fid)`: whether a row of
+  `myapi_payment_receipts` has that `pdf_fid` **and** is `generated`. If not,
+  the mail is not sent and a `WATCHDOG_NOTICE` is logged. That covers both
+  moments: a voided row whose PDF is not rebuilt yet has no `pdf_fid`, and one
+  already rebuilt has the same fid with status `voided`. Neither the original
+  PDF of a cancelled payment nor the "ANULADO" one is ever mailed as a
+  receipt. **It is not retried:** the formatter also sets
+  `$message['myapi_cancelled'] = TRUE`, and `myapi_mail_queue_worker()` drops
+  an item cancelled on purpose at once, without its "failed" and "dropped"
+  entries. The notice is the only trace. If the receipts cannot be read, the
+  mail is not sent either, with an error and without that flag, so the queue
+  retries it like a missing file.
 
 Queue item params (all values already escaped):
 
@@ -326,6 +341,46 @@ Queue item params (all values already escaped):
 
 The resident gets two pushes in a row: "Pago aprobado" at once, and "Comprobante
 generado" on the next cron. This is accepted behaviour.
+
+---
+
+## A voided receipt left without its PDF (SPEC 145)
+
+A `voided` row whose render fails `MYAPI_PAYMENT_RECEIPT_MAX_ATTEMPTS` times
+stays `voided` with a `NULL` `pdf_fid`, and nothing retries it again. The same
+happens if the item could not be enqueued when the payment was cancelled, or
+when the worker found the status changed. Nobody is served the original
+meanwhile (the app answers `409`, `system/files/…` finds no row for the file),
+but the unmarked file is still on disk and the payer cannot download the
+voided PDF. There is no automatic recovery: it is fixed by hand.
+
+**Detect it.** In the watchdog (`type = myapi`):
+
+- `Payment receipt @id PDF failed (attempt 3 of 3), giving up: …`
+- `Payment receipt not voided for payment @nid: …`
+- `Payment receipt @id changed status while its PDF was rendered and could not be enqueued again: …`
+
+Or straight from the table: every row it returns is waiting for a PDF. A row
+voided less than a couple of minutes ago is simply still in the queue.
+
+```bash
+drush php-eval 'print_r(db_query("SELECT id, payment_nid, number, version FROM {myapi_payment_receipts} WHERE status = :s AND pdf_fid IS NULL", [":s" => "voided"])->fetchAll());'
+```
+
+**Fix it.** Solve the cause the watchdog names first (a full disk, an
+unwritable private directory, a broken `billing_snapshot`), then enqueue the
+receipt again with a fresh attempt counter and let the queue run:
+
+```bash
+drush php-eval 'DrupalQueue::get("myapi_payment_receipt")->createItem(["receipt_id" => 812, "attempts" => 0]);'
+drush queue-run myapi_payment_receipt
+```
+
+Run drush as the web server's user. The worker ignores the item if the row is
+no longer `voided` without a PDF, so enqueuing it twice is harmless. Locally:
+`scripts/local/drush.sh php-eval '…'` and `make queue`.
+
+A button or an automatic sweep for this is out of scope (SPEC 145).
 
 ---
 
@@ -404,7 +459,8 @@ queue's `queue-run` releases the parked retries first.
   URI, keeps its status, reuses the file without a second `file_usage` and
   sends nothing; a `voided` row with PDF and a `superseded` one are ignored; a
   row voided during the render is not `generated`, not mailed, and enqueued
-  again; a failed render of a `voided` row never makes it `failed`.
+  again, and if that re-enqueue itself fails the worker does not throw and
+  logs an error; a failed render of a `voided` row never makes it `failed`.
 - **No emission:** no unit, or a unit with no condominium.
 - **Payer:** an `administrator` author with occupants 22 and 15 gives the
   payer 15, stored in `payer_uid`.
@@ -421,7 +477,14 @@ queue's `queue-run` releases the parked retries first.
 - **Mail:** the params, the fallback to the account address, the language,
   only the payer, the `es` and `en` texts with their `<html lang>`, the
   anonymous greeting in both languages when the name is empty, the
-  attachment, and a missing file. The mail goes to the stored payer even when
+  attachment, and a missing file. Since SPEC 145 the mail is not sent when
+  its file is not the PDF of a `generated` receipt: voided and not rebuilt
+  yet, voided and already rebuilt, or no row at all (cancelled on purpose,
+  not retried), or the receipts cannot be read (retried); the mail of a
+  re-issued version is sent with its own file. `SharedHelpersTest` covers the
+  worker: a cancelled mail is dropped without retry, and `send = FALSE` alone
+  is still retried. The mail
+  goes to the stored payer even when
   the occupants changed, and a row without `payer_uid` uses the snapshot
   address in Spanish.
 - **Triggers:** each of the three paths issues one receipt, and the

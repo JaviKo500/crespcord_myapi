@@ -80,8 +80,16 @@ function myapi_payment_receipt_download($payment_id) {
   }
 
   // 4. A receipt whose PDF has not been produced yet, or 409.
+  // A voided receipt is ready once its watermarked PDF is stored; any other
+  // receipt, once it is 'generated'.
   $voided = $receipt->status === MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED;
-  if ($voided ? $receipt->pdf_fid === NULL : $receipt->status !== MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED) {
+  if ($voided) {
+    $ready = $receipt->pdf_fid !== NULL;
+  }
+  else {
+    $ready = $receipt->status === MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED;
+  }
+  if (!$ready) {
     myapi_error('receipt_not_ready', 409);
   }
 
@@ -119,8 +127,9 @@ function myapi_payment_receipt_download($payment_id) {
   // the request; nothing after this line runs. The header block is
   // myapi_file_download_headers()'s, which serves application/pdf inline with
   // the stored name (receipt-{number}-v{version}.pdf); a voided receipt's file
-  // is the watermarked PDF that replaced the original at the same URI. 'private, no-store' is
-  // this endpoint's decision, as in the other file endpoints.
+  // is the watermarked PDF that replaced the original at the same URI.
+  // 'private, no-store' is this endpoint's decision, as in the other file
+  // endpoints.
   module_load_include('inc', 'myapi', 'includes/myapi.file_download');
 
   file_transfer($file->uri, myapi_file_download_headers($file, [

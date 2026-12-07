@@ -1138,6 +1138,28 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertNothingWasSent();
   }
 
+  public function testAReenqueueThatFailsDoesNotThrowAndIsLogged() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_file_prepare_callback'] = function () {
+      unset($GLOBALS['myapi_test_file_prepare_callback']);
+      $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0]['status'] = 'voided';
+      $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0]['pdf_fid'] = NULL;
+      $GLOBALS['myapi_test_queue_create_fails'] = [MYAPI_PAYMENT_RECEIPT_QUEUE];
+    };
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status']);
+    $this->assertNull($row['pdf_fid']);
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame([], $this->requeued(), 'not parked either: it is not a render failure');
+    $this->assertNothingWasSent();
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $this->assertSame(WATCHDOG_ERROR, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+    $this->assertStringContainsString('could not be enqueued again', $GLOBALS['myapi_test_watchdog'][0]['text']);
+  }
+
   public function testAFailedRenderOfAVoidedRowKeepsItVoidedAndParksIt() {
     $this->seedPendingReceipt(['status' => 'voided', 'billing_snapshot' => 'not json']);
 
@@ -1316,8 +1338,22 @@ class PaymentReceiptIssueTest extends TestCase {
     file_put_contents($path, "%PDF-1.7 test");
     $GLOBALS['myapi_test_files'][5531] = (object) ['fid' => 5531, 'uri' => 'private://payment_receipts/42/2026/07/receipt-000277-v1.pdf'];
     $GLOBALS['myapi_test_realpath_map']['private://payment_receipts/42/2026/07/receipt-000277-v1.pdf'] = $path;
+    $this->seedMailReceipt();
 
     return $path;
+  }
+
+  /**
+   * The receipt row the mail's file belongs to.
+   */
+  private function seedMailReceipt(array $receipt = []) {
+    $GLOBALS['myapi_test_db']['myapi_payment_receipts'] = [$receipt + [
+      'id'          => self::RECEIPT,
+      'payment_nid' => self::PAYMENT,
+      'version'     => 1,
+      'pdf_fid'     => 5531,
+      'status'      => 'generated',
+    ]];
   }
 
   private function mailParams($lang) {
@@ -1413,13 +1449,91 @@ class PaymentReceiptIssueTest extends TestCase {
     unlink($path);
   }
 
+  public function testTheMailOfAReceiptVoidedAndNotRebuiltYetIsNotSent() {
+    $path = $this->storedPdf();
+    // The payment was cancelled after the mail was enqueued: the row lost its
+    // pdf_fid and the original PDF is still on disk.
+    $this->seedMailReceipt(['status' => 'voided', 'pdf_fid' => NULL]);
+
+    $message = $this->format('es');
+
+    $this->assertFalse($message['send']);
+    $this->assertTrue($message['myapi_cancelled'], 'cancelled on purpose: the mail queue does not retry it');
+    $this->assertArrayNotHasKey('attachments', $message['params'], 'the unmarked original is not mailed');
+    $this->assertSame([], $message['body']);
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $this->assertSame(WATCHDOG_NOTICE, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+    $this->assertStringContainsString('not the PDF of a generated receipt', $GLOBALS['myapi_test_watchdog'][0]['text']);
+
+    unlink($path);
+  }
+
+  public function testTheMailOfAReceiptVoidedAndAlreadyRebuiltIsNotSent() {
+    $path = $this->storedPdf();
+    // The worker already wrote the watermarked PDF over the original: same
+    // fid, status voided.
+    $this->seedMailReceipt(['status' => 'voided']);
+
+    $message = $this->format('en');
+
+    $this->assertFalse($message['send']);
+    $this->assertTrue($message['myapi_cancelled']);
+    $this->assertArrayNotHasKey('attachments', $message['params'], 'the ANULADO PDF is never mailed as a receipt');
+    $this->assertSame(WATCHDOG_NOTICE, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+
+    unlink($path);
+  }
+
+  public function testTheMailOfAFileWithoutAReceiptRowIsNotSent() {
+    $path = $this->storedPdf();
+    $GLOBALS['myapi_test_db']['myapi_payment_receipts'] = [];
+
+    $message = $this->format('es');
+    $this->assertFalse($message['send']);
+    $this->assertTrue($message['myapi_cancelled']);
+
+    unlink($path);
+  }
+
+  public function testTheMailIsNotSentWhenTheReceiptsCannotBeRead() {
+    $path = $this->storedPdf();
+    myapi_test_db_fail_reads('myapi_payment_receipts');
+
+    $message = $this->format('es');
+
+    $this->assertFalse($message['send']);
+    $this->assertArrayNotHasKey('myapi_cancelled', $message, 'a read error is a failure: the queue retries it');
+    $this->assertArrayNotHasKey('attachments', $message['params']);
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $this->assertSame(WATCHDOG_ERROR, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+
+    unlink($path);
+  }
+
+  public function testTheMailOfTheReissuedVersionIsSentWithItsOwnFile() {
+    $path = $this->storedPdf();
+    $GLOBALS['myapi_test_db']['myapi_payment_receipts'] = [
+      ['id' => 1, 'payment_nid' => self::PAYMENT, 'version' => 1, 'pdf_fid' => 77, 'status' => 'voided'],
+      ['id' => 2, 'payment_nid' => self::PAYMENT, 'version' => 2, 'pdf_fid' => 5531, 'status' => 'generated'],
+    ];
+
+    $message = $this->format('es');
+
+    $this->assertTrue($message['send']);
+    $this->assertCount(1, $message['params']['attachments']);
+
+    unlink($path);
+  }
+
   public function testWithoutTheFileTheMailIsNotSentAndAnErrorIsLogged() {
+    $this->seedMailReceipt();
     $GLOBALS['myapi_test_files'][5531] = (object) ['fid' => 5531, 'uri' => 'private://gone.pdf'];
     $GLOBALS['myapi_test_realpath_map']['private://gone.pdf'] = sys_get_temp_dir() . '/myapi-does-not-exist.pdf';
 
     $message = $this->format('es');
 
     $this->assertFalse($message['send']);
+    $this->assertArrayNotHasKey('myapi_cancelled', $message, 'a missing file is a failure, still retried');
     $this->assertArrayNotHasKey('attachments', $message['params']);
     $this->assertSame(WATCHDOG_ERROR, $GLOBALS['myapi_test_watchdog'][0]['severity']);
     $this->assertStringContainsString('no longer exists', $GLOBALS['myapi_test_watchdog'][0]['text']);

@@ -80,6 +80,13 @@ function myapi_mail_queue_enqueue($key, $to, array $params) {
  * MYAPI_MAIL_QUEUE_MAX_ATTEMPTS, and dropped with an error afterwards, so a
  * permanently rejected address can never block the queue.
  *
+ * A mail its formatter cancelled ON PURPOSE is not a failed send: a formatter
+ * that decides the mail must not go out any more sets, besides
+ * $message['send'] = FALSE, $message['myapi_cancelled'] = TRUE. Such an item
+ * is dropped at once, with no retry and no entry here; the formatter logs its
+ * own reason. A formatter that sets only 'send' = FALSE (something it needs
+ * is missing right now) is still retried.
+ *
  * @param array $item  Queue payload: 'key', 'to', 'params', 'attempts'.
  */
 function myapi_mail_queue_worker($item) {
@@ -89,6 +96,10 @@ function myapi_mail_queue_worker($item) {
 
   $params = isset($item['params']) && is_array($item['params']) ? $item['params'] : [];
   $message = drupal_mail('myapi', $item['key'], $item['to'], language_default(), $params);
+
+  if (empty($message['result']) && !empty($message['myapi_cancelled'])) {
+    return;
+  }
 
   if (empty($message['result'])) {
     $attempts = isset($item['attempts']) ? (int) $item['attempts'] + 1 : 1;

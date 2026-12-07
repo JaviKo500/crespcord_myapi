@@ -104,7 +104,6 @@ function myapi_payment_receipt_issue($node) {
       return 0;
     }
 
-    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
     $current = myapi_payment_receipt_current($payment_nid);
     if ($current && (string) $current->status !== MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED) {
       return 0;
@@ -205,7 +204,6 @@ function myapi_payment_receipt_issue($node) {
 function myapi_payment_receipt_reissue($node) {
   try {
     module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
-    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
 
     $payment_nid = isset($node->nid) ? (int) $node->nid : 0;
     $current = $payment_nid > 0 ? myapi_payment_receipt_current($payment_nid) : FALSE;

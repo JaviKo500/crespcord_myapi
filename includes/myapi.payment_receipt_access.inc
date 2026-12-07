@@ -6,34 +6,13 @@
  *
  * myapi.payment_receipt.inc models a receipt and myapi.payment_receipt_issue.inc
  * emits it. This file answers the two questions that come after: which receipt
- * of a payment is the one to show, and who may read its PDF. It is a separate
+ * of a payment a user may see, and who may read its PDF. The current receipt
+ * itself (myapi_payment_receipt_current()) is part of the model, because the
+ * emission, the voiding and the billing form decide by it too. It is a separate
  * include because reading and authorising is a different responsibility from
  * modelling and emitting, and because the file download hook loads it for every
  * private file of the site.
  */
-
-/**
- * The current receipt of a payment: the row with the highest version.
- *
- * A payment has one row until its receipt is voided and re-issued (SPEC 145):
- * then each re-issue adds a version, and the app, the download, the voiding
- * and the emission all decide by the highest one.
- *
- * @param int $payment_nid
- *   The payment (pagos) node id.
- *
- * @return object|false
- *   The {myapi_payment_receipts} row, or FALSE when the payment has none.
- */
-function myapi_payment_receipt_current($payment_nid) {
-  return db_select('myapi_payment_receipts', 'r')
-    ->fields('r')
-    ->condition('r.payment_nid', (int) $payment_nid)
-    ->orderBy('r.version', 'DESC')
-    ->range(0, 1)
-    ->execute()
-    ->fetchObject();
-}
 
 /**
  * The current receipt of a payment, if this user may see it from the app.

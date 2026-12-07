@@ -2772,6 +2772,11 @@ if (!class_exists('MyapiTestQueue')) {
     }
 
     public function createItem($data) {
+      // A test can make a queue refuse new items (SPEC 145).
+      if (in_array($this->name, $GLOBALS['myapi_test_queue_create_fails'] ?? [], TRUE)) {
+        throw new RuntimeException('createItem(' . $this->name . ') failed: the test asked for it.');
+      }
+
       $GLOBALS['myapi_test_queue_items'][] = ['queue' => $this->name, 'data' => $data];
 
       return TRUE;
@@ -2827,6 +2832,7 @@ function myapi_test_queue_items($queue = NULL) {
 
 function myapi_test_queue_reset() {
   $GLOBALS['myapi_test_queue_items'] = [];
+  $GLOBALS['myapi_test_queue_create_fails'] = [];
 }
 
 /**
@@ -3105,7 +3111,11 @@ if (!function_exists('drupal_mail')) {
 
     $result = isset($GLOBALS['myapi_test_mail_result']) ? $GLOBALS['myapi_test_mail_result'] : TRUE;
 
-    return ['result' => $result, 'key' => $key, 'to' => $to];
+    // Core answers the whole message, with whatever hook_mail() left on it. A
+    // test can add keys such as 'send' or 'myapi_cancelled' (SPEC 145).
+    $extra = isset($GLOBALS['myapi_test_mail_message']) ? $GLOBALS['myapi_test_mail_message'] : [];
+
+    return $extra + ['result' => $result, 'key' => $key, 'to' => $to];
   }
 }
 
@@ -3119,6 +3129,7 @@ function myapi_test_mails() {
 function myapi_test_mail_reset($result = TRUE) {
   $GLOBALS['myapi_test_mails'] = [];
   $GLOBALS['myapi_test_mail_result'] = $result;
+  $GLOBALS['myapi_test_mail_message'] = [];
 }
 
 if (!function_exists('drupal_basename')) {

@@ -4,7 +4,6 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../myapi.module';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
-require_once __DIR__ . '/../../includes/myapi.payment_receipt_access.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_void.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_workflow.inc';
 require_once __DIR__ . '/../../includes/myapi.onesignal.inc';

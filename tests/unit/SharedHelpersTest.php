@@ -601,6 +601,50 @@ class SharedHelpersTest extends TestCase {
   }
 
   /**
+   * A MAIL ITS FORMATTER CANCELLED ON PURPOSE IS NOT RETRIED (SPEC 145): it is
+   * dropped at once and the worker logs nothing; the formatter said why.
+   */
+  public function testAMailCancelledOnPurposeIsDroppedWithoutRetry() {
+    myapi_test_mail_reset(FALSE);
+    $GLOBALS['myapi_test_mail_message'] = ['send' => FALSE, 'myapi_cancelled' => TRUE];
+
+    myapi_mail_queue_worker(['key' => 'payment_receipt', 'to' => 'p@example.com', 'params' => [], 'attempts' => 0]);
+
+    $this->assertCount(1, myapi_test_mails(), 'the formatter ran once');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'not requeued');
+    $this->assertSame([], $GLOBALS['myapi_test_watchdog']);
+    myapi_test_mail_reset();
+  }
+
+  /**
+   * 'send' = FALSE ALONE IS STILL A FAILED SEND: something the formatter needs
+   * is missing right now, and the next attempt may find it.
+   */
+  public function testAMailNotSentWithoutTheCancelFlagIsStillRetried() {
+    myapi_test_mail_reset(FALSE);
+    $GLOBALS['myapi_test_mail_message'] = ['send' => FALSE];
+
+    myapi_mail_queue_worker(['key' => 'payment_receipt', 'to' => 'p@example.com', 'params' => [], 'attempts' => 0]);
+
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE));
+    $this->assertSame(WATCHDOG_WARNING, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+    myapi_test_mail_reset();
+  }
+
+  /**
+   * THE FLAG NEVER HIDES A MAIL THAT WAS SENT.
+   */
+  public function testTheCancelFlagOnASentMailChangesNothing() {
+    $GLOBALS['myapi_test_mail_message'] = ['myapi_cancelled' => TRUE];
+
+    myapi_mail_queue_worker(['key' => 'x', 'to' => 'p@example.com', 'params' => [], 'attempts' => 0]);
+
+    $this->assertSame([], myapi_test_queue_items(MYAPI_MAIL_QUEUE));
+    $this->assertSame([], $GLOBALS['myapi_test_watchdog']);
+    myapi_test_mail_reset();
+  }
+
+  /**
    * A SUCCESSFUL SEND REQUEUES NOTHING AND LOGS NOTHING.
    */
   public function testASuccessfulSendIsSilent() {

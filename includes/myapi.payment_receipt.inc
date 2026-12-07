@@ -144,6 +144,60 @@ function myapi_payment_receipt_load($receipt_id) {
 }
 
 /**
+ * The current receipt of a payment: the row with the highest version.
+ *
+ * A payment has one row until its receipt is voided and re-issued (SPEC 145):
+ * then each re-issue adds a version, and the app, the download, the voiding
+ * and the emission all decide by the highest one.
+ *
+ * @param int $payment_nid
+ *   The payment (pagos) node id.
+ *
+ * @return object|false
+ *   The {myapi_payment_receipts} row, or FALSE when the payment has none.
+ */
+function myapi_payment_receipt_current($payment_nid) {
+  return db_select('myapi_payment_receipts', 'r')
+    ->fields('r')
+    ->condition('r.payment_nid', (int) $payment_nid)
+    ->orderBy('r.version', 'DESC')
+    ->range(0, 1)
+    ->execute()
+    ->fetchObject();
+}
+
+/**
+ * Whether a file is the PDF of a receipt that is 'generated' right now.
+ *
+ * Asked by the receipt mail at send time (SPEC 145): the mail leaves the queue
+ * one cron after the PDF was stored, and the payment may have been cancelled
+ * in between. A voided receipt has no pdf_fid until its watermarked PDF is
+ * stored, and afterwards it has the same fid with status 'voided'; neither is
+ * a receipt to mail.
+ *
+ * @param int $fid
+ *   The file id the mail was enqueued with.
+ *
+ * @return bool
+ */
+function myapi_payment_receipt_is_generated_file($fid) {
+  $fid = (int) $fid;
+  if ($fid <= 0) {
+    return FALSE;
+  }
+
+  $id = db_select('myapi_payment_receipts', 'r')
+    ->fields('r', ['id'])
+    ->condition('r.pdf_fid', $fid)
+    ->condition('r.status', MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED)
+    ->range(0, 1)
+    ->execute()
+    ->fetchField();
+
+  return $id !== FALSE && $id !== NULL;
+}
+
+/**
  * The receipt number as people read it: padded to six digits ("000277").
  *
  * One definition for the PDF, the file name, the mail and the push (SPEC 140).

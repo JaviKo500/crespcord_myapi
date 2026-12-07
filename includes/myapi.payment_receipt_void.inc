@@ -46,7 +46,6 @@
 function myapi_payment_receipt_void($node) {
   try {
     module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
-    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
 
     $payment_nid = isset($node->nid) ? (int) $node->nid : 0;
     if ($payment_nid <= 0) {

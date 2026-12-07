@@ -115,7 +115,7 @@ was voided, and that is what the back office must see. That is why a scanned
 old PDF can be recognised as voided instead of looking valid.
 
 **The current receipt** of a payment is the row with the highest `version`
-(`myapi_payment_receipt_current()`). The app, the download, the voiding and
+(`myapi_payment_receipt_current()`, in `includes/myapi.payment_receipt.inc`). The app, the download, the voiding and
 the emission all decide by it.
 
 ### `myapi_receipt_sequences`
