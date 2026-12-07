@@ -141,13 +141,58 @@ one calls `myapi_payment_receipt_issue($node)` right after
 - **It never blocks the payment.** Any error is logged to the watchdog, the
   receipt's own writes are rolled back, and the payment still completes with
   its balances moved.
-- **Idempotent.** A payment that already has a receipt row, in any status,
-  issues nothing. Re-saving a `"Completado"` payment does not fire any trigger
-  anyway.
+- **Idempotent.** A payment whose current receipt is `pending`, `failed` or
+  `generated` issues nothing. Re-saving a `"Completado"` payment does not fire
+  any trigger anyway. A current receipt that is `voided` is re-issued as a new
+  version (next section).
 - A payment with no unit, or with a unit that has no condominium, gets no
   receipt and leaves a warning.
 
 Full description: `docs/payment-receipt-issue.md`.
+
+## Receipt on cancellation and on re-completion (SPEC 145)
+
+Two more transitions of the `pagos` branch of `hook_node_update()` touch the
+receipt. Neither moves a balance.
+
+| Transition | Detector | Call |
+|---|---|---|
+| Any status → `"Anulado"` | `myapi_payment_is_void_transition($node)` | `myapi_payment_receipt_void($node)` (`includes/myapi.payment_receipt_void.inc`) |
+| `"Anulado"` → `"Completado"` | `myapi_payment_is_recompletion($node)` | `myapi_payment_receipt_reissue($node)` (`includes/myapi.payment_receipt_issue.inc`) |
+
+**Cancellation.** The payment's current receipt becomes `voided`, loses its
+`pdf_fid` and is enqueued; the cron queue renders its PDF again with an
+"ANULADO" watermark over the original file. No mail and no push carry that
+PDF. The payer keeps seeing the receipt in the app as `voided`.
+
+- **Independent of `myapi_skip_cancel_notification`.** That flag only decides
+  the "Pago anulado" notification below; the receipt is voided whoever
+  cancelled the payment. `myapi_payment_is_cancellation_transition()` is now
+  "the void transition, unless the flag is set".
+- `PUT /api/v1/payments/%/cancel` only cancels payments that are
+  "Pendiente de verificar", which have no receipt: for them the voiding does
+  nothing.
+- It never blocks the cancellation: a failure is logged to the watchdog.
+
+**Re-completion.** A payment whose current receipt is `voided` gets a new
+version with the same number when it is completed again:
+
+- `"Anulado"` → `"Completado"` directly in the form re-issues **only if** the
+  current receipt is `voided`. A cancelled payment that never had a receipt
+  gets none this way, because it never went through the verification. This
+  jump sends no "Pago aprobado".
+- `"Anulado"` → `"Pendiente de verificar"` → `"Nuevo"` is a regular
+  verification, with its balances, its "Pago aprobado" and its receipt.
+
+**Balances are not reverted on cancellation.** Cancelling a `"Completado"`
+payment does not give the amount back to `field_saldo_actual` nor take it out
+of `field_saldo_caja`. So completing it again through
+"Pendiente de verificar" → "Nuevo" **discounts the amount a second time**;
+the direct `"Anulado"` → `"Completado"` moves no balance. Reverting balances
+is out of scope (SPEC 145, open question 1): today it is the operator's job.
+
+Details: [payment-receipt-model.md](payment-receipt-model.md#voiding-and-re-issue-spec-145)
+and [payment-receipt-issue.md](payment-receipt-issue.md#re-issue-after-a-cancellation-spec-145).
 
 ## Notification on cancellation
 
@@ -157,7 +202,8 @@ When a `pagos` node is **updated** and `field_estado_pago` moves to
 via `myapi_notification_create()`. Detected by
 `myapi_payment_is_cancellation_transition($node)`, hooked in the `pagos`
 branch of `hook_node_update()` (`myapi.module`), as an `elseif` sibling of the
-approval transition above.
+approval transition above. The voiding of the receipt (previous section) runs
+on the same transition but does not depend on this notification.
 
 | Source | Read | Value required to fire |
 |--------|------|------------------------|

@@ -80,6 +80,7 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
     'version'       => 1,                    // int, >=1
     'security_code' => 'K7M2…',              // string, raw 20 chars -> QR
     'barcode'       => '42-277',             // "{condominium_nid}-{number}"
+    'status'        => 'generated',          // myapi_payment_receipts.status; 'voided' draws the watermark
   ],
   'condominium' => [
     'name'      => 'Condominio Galicia',     // node title
@@ -108,6 +109,7 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
 
 - Receipt: `myapi_payment_receipts` (SPEC 138) by `id`.
 - `receipt.barcode` = `condominium_nid` + `-` + `number`.
+- `receipt.status` = the row's `status`, read when the PDF is rendered.
 - Condominium: `condominio` node = `receipt.condominium_nid`; `name`=title,
   `ruc`=`field_ruc`, `phone`=`field_telefono`, `address`=`field_direccion`.
 - Payment: `pagos` node (SPEC 20) = `receipt.payment_nid`;
@@ -139,6 +141,8 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
   document is still generated. Size is fixed in the template; a huge image is
   scaled down.
 - **`version`.** "Versión: N" prints only when `version >= 2`.
+- **`status`.** Only `voided` changes the drawing (the watermark below). Any
+  other value, or none, draws the regular receipt.
 - **Single page.** `setAutoPageBreak(false)`; multi-line cells have a max
   height and truncate excess; nothing spills to a second page.
 - **Long text** in table values (e.g. the address) is truncated to its block.
@@ -190,6 +194,19 @@ One page, drawn with TCPDF primitives (`Rect`, `RoundedRect`, `Line`,
   closing line "Comprobante generado electrónicamente · Conserve este
   documento como respaldo de su pago."
 
+- **Watermark (SPEC 145):** when `receipt.status` is `voided`, the word
+  **"ANULADO"** is drawn last, on top of everything: centred on the page,
+  rotated 45°, bold, red and translucent
+  (`myapi_payment_receipt_pdf_watermark()`, with TCPDF's `StartTransform`,
+  `Rotate` and `setAlpha`; no new dependency). Nothing else changes: same
+  number, version, security code, QR and barcode. There is no date of the
+  voiding.
+
+The voided PDF is a **full re-render**, not a stamp on the original: the payer
+comes from the row's `billing_snapshot`, and the condominium and the payment
+are read at that moment, so they can differ from what the original showed
+(SPEC 138).
+
 Values are plain text (never HTML-escaped). Table values are capped at 2
 lines; the excess is cut, so the receipt always fits on
 one page. **PDF metadata:** title `Comprobante de pago {number}`, creator
@@ -223,7 +240,8 @@ Manual checks: A4 portrait, single page, laid out as in the template above;
 scan QR on a phone → exactly `security_code`; scan Code128 → exactly
 `{condominium_nid}-{number}`; `field_logo` shown / no slot without it; empty
 RUC/phone/address → `—`; tildes; `version=2` → "Versión: 2", `version=1` →
-none.
+none. For the watermark, cancel a completed payment from the back office and
+run `make queue`: the stored PDF shows "ANULADO" across the page.
 
 ---
 
@@ -237,7 +255,10 @@ condominium → `''` never `NULL`; `logo_path` `NULL` no-logo / nonexistent /
 non-PNG-JPEG. Drawing half: output starts `%PDF-` with full and with
 all-optional-empty `$data`; metadata title `Comprobante de pago 277`; creator
 `myapi`; `—`; amount in words; date formats; `version=2`; single page; no `Warning`/`Notice`/`Deprecated`
-(warnings-as-errors). `ModuleContractTest` passes with the new include.
+(warnings-as-errors). Watermark (SPEC 145): `receipt.status` in the data; a
+`voided` PDF draws "ANULADO" and keeps the rest of the document; `generated`,
+`pending`, `superseded` and no status do not. The content streams are
+compressed and the text is UTF-16BE, so the test inflates them to look for it. `ModuleContractTest` passes with the new include.
 PHPStan `lib/` excluded. `make test`, `make stan`.
 
 Not an endpoint: no route, no doc-block template in `docs/<endpoint>.md`

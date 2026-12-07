@@ -40,10 +40,9 @@ Temas que salieron al definir el punto 4 de la hoja de tareas y que no entran, p
 - Listado de comprobantes por vivienda y ruta por id de comprobante.
 - Clave `receipt` en el listado `GET /api/v1/units/%/payments` (aplazado en la SPEC 143, decisión 4).
 - Descarga por el propietario u ocupante que no es el pagador (aplazado en la SPEC 143, decisión 1).
-- Descarga de versiones anteriores (`superseded`) desde la app.
+- Descarga de versiones anteriores (`superseded`, o `voided` tras una reemisión) desde la app.
 - Pantallas o enlaces del back office hacia el PDF. La SPEC 143 solo abre el acceso por `system/files/…`.
 - Límite de descargas por usuario.
 - URL pública de verificación del código de seguridad del QR (aplazado en la SPEC 138).
-- Anulación (`voided`) al anular el pago y regeneración (versión 2 o posterior) (aplazado en la SPEC 140).
 - Backfill de los pagos que ya estaban "Completado" antes del despliegue de la SPEC 140.
 - Reintento manual de un comprobante `failed` desde el back office.

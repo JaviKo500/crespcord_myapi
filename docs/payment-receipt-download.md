@@ -2,12 +2,14 @@
 
 Downloads the PDF of the payment's current receipt (SPEC 143): the internal
 proof of a verified payment that the server issues and emails to the payer
-(SPEC 140). Only the **payer** can download it from the app.
+(SPEC 140). Only the **payer** can download it from the app. When the payment
+was cancelled, the receipt is voided and this endpoint serves the same PDF with
+an "ANULADO" watermark (SPEC 145).
 
 The app learns whether there is something to download from the `receipt` key of
 [`GET /api/v1/payments/{id}`](payment.md#get-apiv1paymentsid): `download_url`
-is this endpoint's absolute URL when `receipt.status` is `"available"`, and
-`null` otherwise.
+is this endpoint's absolute URL when `receipt.status` is `"available"`, or
+`"voided"` with its PDF already produced, and `null` otherwise.
 
 **Authentication:** required (Bearer access token). The user must be the
 **owner or occupant** of the payment's unit (same rule as the payment detail)
@@ -50,8 +52,18 @@ In the JSON envelope, evaluated in this order:
 | 401  | `invalid_token` | Access token invalid, revoked, expired, or its user is missing/blocked. |
 | 404  | `payment_not_found` | `id` is not a positive integer, does not exist, is not a `pagos` node, or the payment is in state `"Nuevo"`. All the same error. |
 | 403  | `unit_access_denied` | The user does not own or occupy the payment's unit. |
-| 404  | `receipt_not_found` | The payment has no receipt, the user is not its payer, or the receipt was voided. All the same error. |
-| 409  | `receipt_not_ready` | The receipt exists but its PDF is not ready yet (being produced, or its production failed and is being retried). Try again later. |
+| 404  | `receipt_not_found` | The payment has no receipt, or the user is not its payer. Both the same error. |
+| 409  | `receipt_not_ready` | The receipt exists but its PDF is not ready yet (being produced, or its production failed and is being retried). Also a voided receipt whose "ANULADO" PDF has not been produced yet. Try again later. |
+
+By the payment's current receipt:
+
+| Current receipt | `receipt.status` | `download_url` | This endpoint |
+|---|---|---|---|
+| none | `receipt: null` | — | `404 receipt_not_found` |
+| `pending` / `failed` | `"pending"` | `null` | `409 receipt_not_ready` |
+| `generated` | `"available"` | URL | `200`, the PDF |
+| `voided` with its PDF | `"voided"` | URL | `200`, the PDF with the "ANULADO" watermark |
+| `voided`, PDF not produced yet | `"voided"` | `null` | `409 receipt_not_ready` |
 
 Notes:
 
@@ -61,13 +73,18 @@ Notes:
   that a receipt exists in somebody else's name. This is a deliberate decision
   (the PDF shows the payer's ID number, phone and address); downloading by the
   other residents is deferred.
-- **Always the current version.** If a receipt is ever regenerated, this
-  endpoint serves the highest version. Earlier versions are not reachable from
-  the app.
+- **A voided receipt is still downloadable** by its payer (SPEC 145). The
+  original PDF is never served once the payment is cancelled: until the
+  watermarked one is stored the answer is `409`.
+- **Always the current version.** When a cancelled payment is completed again
+  its receipt is re-issued as version 2 with the same number, and this
+  endpoint serves that one (`receipt-000008-v2.pdf`). Earlier versions, the
+  voided one included, are not reachable from the app.
 - **Payments completed before SPEC 140** have no receipt: `receipt: null` and
   `404 receipt_not_found`.
-- A receipt marked as generated whose file cannot be read also answers
-  `409 receipt_not_ready`, and the server logs it for the operator.
+- A receipt marked as generated, or a voided one that has a PDF, whose file
+  cannot be read also answers `409 receipt_not_ready`, and the server logs it
+  for the operator.
 - If the payer stops being an owner or occupant of the unit, they get `403`
   here, like in the payment detail. They keep the copy they received by email.
 

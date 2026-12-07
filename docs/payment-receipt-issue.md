@@ -5,7 +5,9 @@ a REST endpoint.** When a payment reaches "Completado", the module reserves its
 receipt number, renders the PDF on cron, stores it as a private file and tells
 the payer: an e-mail with the PDF attached and a push with the receipt code.
 Downloading the receipt and showing it in the app's payment detail are point 4,
-not this spec.
+not this spec. Since SPEC 145 the same worker also renders the voided PDF of a
+cancelled payment, and the emission re-issues the receipt when that payment is
+completed again.
 
 - File: `includes/myapi.payment_receipt_issue.inc`, declared in `myapi.info`.
 - Data model: `docs/payment-receipt-model.md` (SPEC 138).
@@ -53,14 +55,25 @@ exactly when the resident gets that notification.
 A payment that stays "Pendiente de verificar", goes to "Anulado" or is
 re-saved while already "Completado" issues nothing.
 
+A fourth call site exists for a payment that was cancelled (SPEC 145): see
+"Re-issue after a cancellation" below.
+
 ### `myapi_payment_receipt_issue($node)`
 
 Runs inside the payment's transaction and opens its own nested transaction (a
 savepoint).
 
-1. **Idempotence.** A payment with **any** row in `myapi_payment_receipts`,
-   whatever its status, returns at once. A `pending` or `failed` row already
-   holds a number, so emitting again would create a gap or a duplicate.
+1. **Current receipt.** The decision is made by the payment's current
+   receipt, the row with the highest `version`:
+
+   | Current receipt | Effect |
+   |---|---|
+   | None | Version 1 with a new number |
+   | `voided` | A new version with the same number (SPEC 145, below) |
+   | Any other status | Returns at once |
+
+   A `pending` or `failed` row already holds a number, so emitting again would
+   create a gap or a duplicate.
 2. **Unit and condominium.** `field_vivienda` → `field_condominio` of the
    unit. If either is missing, nothing is inserted and a `WATCHDOG_WARNING` is
    logged.
@@ -75,6 +88,36 @@ savepoint).
 5. **Row and queue.** Inserts `status = pending`, `version = 1`, then enqueues
    `['receipt_id' => id, 'attempts' => 0]` in `myapi_payment_receipt`.
 
+### Re-issue after a cancellation (SPEC 145)
+
+When the current receipt is `voided`, `myapi_payment_receipt_issue()` inserts
+a **new version** instead of returning:
+
+- Same `condominium_nid` and `number` as the voided row, `version + 1`,
+  `status = pending`. The condominium is the row's, not the unit's: the number
+  belongs to that condominium's sequence.
+- **The counter does not move**: `myapi_payment_receipt_next_number()` is not
+  called.
+- The payer is resolved again and a **new** `billing_snapshot` is taken, with
+  the same rules as a first emission (steps 2 and 3).
+- Its own `security_code` and its own file, `…-v2.pdf`.
+- From there it is a normal emission: queue, `generated`, mail and push to the
+  payer. The PDF prints "Versión: N".
+- The voided row is not touched: it stays `voided` and keeps its watermarked
+  PDF for the back office.
+
+Two ways lead a cancelled payment back to "Completado":
+
+| Way | Who calls the emission |
+|---|---|
+| "Anulado" → "Completado" directly in the node form | `myapi_node_update()`, when `myapi_payment_is_recompletion()`: `myapi_payment_receipt_reissue($node)`, which issues **only if the current receipt is `voided`** |
+| "Anulado" → "Pendiente de verificar" → "Nuevo" | `myapi_payment_apply_verification()`, as any verification |
+
+A cancelled payment **without** a receipt that jumps straight to "Completado"
+issues nothing: it never went through the verification. The direct jump sends
+no "Pago aprobado" either; the payer hears about it from the receipt's own
+mail and push.
+
 **It never throws.** Any error rolls back the savepoint, so the number is
 given back, and is logged with `WATCHDOG_ERROR`. A deadlock or a lost
 connection is logged the same way and not rethrown. If MySQL already aborted
@@ -86,9 +129,19 @@ Drupal queue lives in the same database.
 
 ### `myapi_payment_receipt_queue_worker($item)`
 
-Registered in `myapi_cron_queue_info()` with `time = 60`. Only rows in
-`pending` or `failed` are processed: a `generated` row is left alone, and a
-`receipt_id` that no longer exists is ignored with a warning.
+Registered in `myapi_cron_queue_info()` with `time = 60`. A row is processed
+in two cases (SPEC 145); a `receipt_id` that no longer exists is ignored with
+a warning:
+
+| Status at the start | After the PDF is stored | Mail and push |
+|---|---|---|
+| `pending` or `failed` | `pdf_fid` and `status = generated` | Yes |
+| `voided` with a `NULL` `pdf_fid` | `pdf_fid` only | No |
+| Anything else | Not processed | — |
+
+The voided PDF carries the "ANULADO" watermark
+([payment-receipt-pdf.md](payment-receipt-pdf.md)) and is written over the
+original at the same URI.
 
 - **Success:** render with `myapi_payment_receipt_pdf_render()`, store the
   file, set `pdf_fid` and move the row to `generated`. Then enqueue the mail
@@ -100,6 +153,16 @@ Registered in `myapi_cron_queue_info()` with `time = 60`. Only rows in
   (`WATCHDOG_WARNING`, "retry on the next cron"). The third failure is final:
   nothing is parked, an error is logged, and no mail or notification is sent.
   A retry reuses the number and the security code; only the PDF is rebuilt.
+  **Only a `pending` or `failed` row moves to `failed`.** A `voided` row keeps
+  its status, with the same retries and the same limit; when they run out it
+  stays `voided` without a PDF, with the error in the watchdog.
+- **Status changed during the render.** The final `UPDATE` is conditional on
+  the status the row had when the worker started. If it matches no row, the
+  payment was cancelled (or its receipt re-issued) meanwhile and the stored
+  file may not match the row. The worker then sends nothing and enqueues
+  `['receipt_id' => id, 'attempts' => 0]` again in `myapi_payment_receipt`
+  (not parked: it is not a failure), so the file is rebuilt for the current
+  status. Logged with `WATCHDOG_INFO`.
 
 The worker never throws, so the Queue API cannot retry an item forever past
 the attempt counter.
@@ -147,8 +210,10 @@ queue` runs are three attempts.
 | `pending` | Number reserved, PDF not built yet. |
 | `generated` | PDF stored, `pdf_fid` set. Mail and push enqueued. |
 | `failed` | The last render or store failed. Retried up to 3 attempts in total. A manual retry from the back office is out of scope. |
+| `voided` | The payment was cancelled (SPEC 145). With a `NULL` `pdf_fid` the worker still owes its watermarked PDF; with a `pdf_fid` there is nothing left to do. Never mailed or pushed. |
 
-`voided` and `superseded` belong to later specs.
+`superseded` is reserved: nothing produces it. The voiding itself is described
+in [payment-receipt-model.md](payment-receipt-model.md#voiding-and-re-issue-spec-145).
 
 ---
 
@@ -161,10 +226,12 @@ private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v{version}
 - `{Y}/{m}` is the emission date (`created` of the row).
 - `{number}` is padded to six digits, as it is printed:
   `receipt-000277-v1.pdf`. The name carries no user data.
-- Saved with `file_save_data(…, FILE_EXISTS_REPLACE)`, so a retry reuses the
-  same URI. It becomes a permanent `file_managed` row (`status = 1`), and
-  `file_usage_add($file, 'myapi', 'node', $payment_nid)` keeps cron from
-  deleting it.
+- Saved with `file_save_data(…, FILE_EXISTS_REPLACE)`, so a retry, and the
+  voided PDF that replaces the original, reuse the same URI and the same
+  `file_managed` row. It becomes a permanent `file_managed` row
+  (`status = 1`), and `file_usage_add($file, 'myapi', 'node', $payment_nid)`
+  keeps cron from deleting it. A reused file that already has that usage
+  (`file_usage_list()`) does not get a second one.
 - **Served since SPEC 143** to the payer through
   `GET /api/v1/payments/{id}/receipt`, and to the back office through
   `system/files/payment_receipts/…`. See
@@ -326,6 +393,18 @@ queue's `queue-run` releases the parked retries first.
 - **Emission:** one `pending` row with `version = 1`, the condominium's number
   and a 20-character code, enqueued under a transaction lock.
 - **Idempotence:** repeated calls and a `failed` row issue nothing.
+- **Re-issue (SPEC 145):** with a `voided` current receipt, version + 1 with
+  the same number and condominium, another code, a fresh snapshot, `pending`,
+  the counter untouched and the voided row intact; version 3 after a second
+  voiding; a `pending`, `failed`, `generated` or `superseded` current receipt
+  still blocks. The direct "Anulado" → "Completado" re-issues only a voided
+  receipt, the verification path re-issues too, and the new version is
+  generated and mailed with its own `…-v2.pdf`.
+- **Voided PDF (SPEC 145):** a `voided` row without PDF is stored at the same
+  URI, keeps its status, reuses the file without a second `file_usage` and
+  sends nothing; a `voided` row with PDF and a `superseded` one are ignored; a
+  row voided during the render is not `generated`, not mailed, and enqueued
+  again; a failed render of a `voided` row never makes it `failed`.
 - **No emission:** no unit, or a unit with no condominium.
 - **Payer:** an `administrator` author with occupants 22 and 15 gives the
   payer 15, stored in `payer_uid`.
@@ -361,5 +440,8 @@ queue's `queue-run` releases the parked retries first.
 - **Notification:** the inbox row against the data model, every recipient,
   the push through the real OneSignal worker, and no `security_code`
   anywhere.
+
+`tests/unit/PaymentReceiptVoidTest.php` covers `myapi_payment_receipt_void()`
+and its call from `hook_node_update()` (SPEC 145).
 
 `ModuleContractTest` covers the include and the queue's worker.

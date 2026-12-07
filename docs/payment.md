@@ -510,20 +510,36 @@ this object:
 | Key | Type | Notes |
 |-----|------|-------|
 | `number` | string | Receipt number, six digits (`"000008"`). |
-| `status` | string | `"pending"` while the PDF is being produced (or its production failed and is being retried), `"available"` once it can be downloaded. |
+| `status` | string | `"pending"` while the PDF is being produced (or its production failed and is being retried), `"available"` once it can be downloaded, `"voided"` when the payment was cancelled and its receipt with it (SPEC 145). |
 | `issued` | string | When the receipt was issued, ISO 8601 without offset (`Y-m-d\TH:i:s`, site time). |
-| `download_url` | string\|null | Absolute URL of [`GET /api/v1/payments/{id}/receipt`](payment-receipt-download.md). `null` while `status` is not `"available"`. It needs the same `Authorization: Bearer` header as the rest of the API. |
+| `download_url` | string\|null | Absolute URL of [`GET /api/v1/payments/{id}/receipt`](payment-receipt-download.md). `null` while `status` is `"pending"`, and while a `"voided"` receipt's PDF with the "ANULADO" watermark has not been produced yet. It needs the same `Authorization: Bearer` header as the rest of the API. |
 
 `receipt` is `null` when:
 
 - the payment has no receipt (it is not verified yet, or it was verified before
   receipts existed);
 - the authenticated user is not the **payer** of the receipt — another owner or
-  occupant of the same unit sees the payment, but `receipt: null`;
-- the receipt was voided.
+  occupant of the same unit sees the payment, but `receipt: null`.
+
+A **voided** receipt is not `null` (SPEC 145): the payer keeps seeing it, with
+`status: "voided"`, and downloads the PDF with the "ANULADO" watermark:
+
+```json
+"receipt": {
+  "number": "000008",
+  "status": "voided",
+  "issued": "2026-12-01T10:15:00",
+  "download_url": "https://host/api/v1/payments/87/receipt"
+}
+```
+
+`"voided"` is a third value of `receipt.status`: a client that models it as a
+strict enum must know it before this is deployed.
 
 Only the current version of the receipt is described; earlier versions are not
-exposed to the app.
+exposed to the app. If a cancelled payment is completed again, its receipt is
+re-issued as a new version with the same `number` and `receipt` goes back to
+`"pending"` and then `"available"`.
 
 **Possible errors**
 | Code | `error_code` | When |

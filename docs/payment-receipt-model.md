@@ -107,9 +107,16 @@ Index: `condominium_status (condominium_nid, status)`.
 
 **Versions share the number.** All versions of the same payment have the same
 `number`; each version has its own `security_code`, its own PDF and its own
-snapshot of the payer data. When a receipt is regenerated, the previous version
-moves to `superseded` and a new row is inserted with `version + 1`. That is why
-a scanned old PDF can be recognised as superseded instead of looking valid.
+snapshot of the payer data. The only regeneration that exists today is the
+re-issue after a cancellation (SPEC 145): the payment's receipt was voided, the
+payment is "Completado" again, and a new row is inserted with `version + 1`.
+The previous version **stays `voided`**, it does not move to `superseded`: it
+was voided, and that is what the back office must see. That is why a scanned
+old PDF can be recognised as voided instead of looking valid.
+
+**The current receipt** of a payment is the row with the highest `version`
+(`myapi_payment_receipt_current()`). The app, the download, the voiding and
+the emission all decide by it.
 
 ### `myapi_receipt_sequences`
 
@@ -165,16 +172,54 @@ selected". The emission flow reads only the `active` row, so neither
 | `pending` | The row exists but the PDF has not been produced yet. |
 | `generated` | The PDF was produced and stored. |
 | `failed` | The PDF could not be produced. The number is kept so a retry reuses it. |
-| `voided` | The receipt was voided on purpose. Its security code no longer verifies. |
-| `superseded` | A newer version of the same payment replaced this one. |
+| `voided` | The payment was cancelled ("Anulado") and its receipt with it (SPEC 145). Its security code no longer verifies. `pdf_fid` is `NULL` until the PDF with the "ANULADO" watermark is stored. |
+| `superseded` | A newer version of the same payment replaced this one. Reserved: no code produces it today. |
 
 Constants: `MYAPI_PAYMENT_RECEIPT_STATUS_PENDING`, `_GENERATED`, `_FAILED`,
 `_VOIDED` and `_SUPERSEDED`.
 
 The normal flow is `pending` → `generated`; a failed generation leaves
-`failed` and keeps the number for the retry. A regeneration inserts a new
-version and moves the previous one to `superseded`; `voided` is a deliberate
-business decision, not a technical failure.
+`failed` and keeps the number for the retry. `voided` is a deliberate business
+decision, not a technical failure.
+
+### Voiding and re-issue (SPEC 145)
+
+```
+ payment → "Anulado"                       payment → "Completado" again
+ ───────────────────                       ────────────────────────────
+ current row pending/failed/generated      current row voided
+   status  = voided                          INSERT same condominium_nid + number
+   pdf_fid = NULL                                   version + 1, status = pending
+   enqueue {receipt_id, attempts: 0}                new security_code + snapshot
+        │                                    enqueue → generated, mail and push
+        ▼                                    (the voided row is left as it is)
+ worker renders the PDF again with the
+ "ANULADO" watermark, over the original
+ file, and fills pdf_fid. No mail, no push.
+```
+
+- **Voiding** is `myapi_payment_receipt_void($node)` in
+  `includes/myapi.payment_receipt_void.inc`, called from `hook_node_update()`
+  on any `* → "Anulado"` update (see
+  [payment-workflow.md](payment-workflow.md#receipt-on-cancellation-and-on-re-completion-spec-145)).
+  A payment without a receipt, or whose current receipt is already `voided`
+  or `superseded`, is left alone. It never throws: a failure is logged and the
+  payment is cancelled anyway.
+- **The number is not given back** to the counter and is never reused for
+  another payment.
+- **`pdf_fid = NULL` means "the voided PDF does not exist yet".** While it
+  lasts nobody downloads the original, neither the app (`409`) nor the back
+  office (`system/files/…` finds no row for the file). The original file is
+  not deleted: the worker overwrites it at the same URI, so no copy without
+  the watermark is left on the server. The copy the payer received by e-mail
+  is theirs to keep.
+- **Every voided receipt gets a PDF**, also one that was still `pending` or
+  `failed`.
+- **Re-issue** is the `voided` branch of `myapi_payment_receipt_issue()`: see
+  [payment-receipt-issue.md](payment-receipt-issue.md#re-issue-after-a-cancellation-spec-145).
+  A re-issued receipt can be voided again; it is always the current row that
+  is voided.
+- There is no date or operator of the voiding, on the row or on the PDF.
 
 ---
 
@@ -288,7 +333,7 @@ Added by SPEC 143. The PDF lives in
 
 | Way | Who | Which version | Decided in |
 |-----|-----|---------------|------------|
-| `GET /api/v1/payments/{id}/receipt` with a Bearer token ([doc](payment-receipt-download.md)) | The **payer** (`payer_uid` of the row), while they own or occupy the payment's unit | The current one (highest `version`), when it is `generated` | `resources/payment_receipt.resource.inc` |
+| `GET /api/v1/payments/{id}/receipt` with a Bearer token ([doc](payment-receipt-download.md)) | The **payer** (`payer_uid` of the row), while they own or occupy the payment's unit | The current one (highest `version`), when it is `generated`, or `voided` with its watermarked PDF | `resources/payment_receipt.resource.inc` |
 | `system/files/payment_receipts/…` with a back-office session | uid 1, `administrator` and `backend`: every receipt. `administrador edificio`: the receipts whose `condominium_nid` is one of their assigned condominiums | Any version and any status, as long as the row has a `pdf_fid` | `myapi_file_download()` → `includes/myapi.payment_receipt_access.inc` |
 
 Why two:
@@ -302,6 +347,9 @@ Why two:
   resident of the unit sees `receipt: null` and gets a `404`.
 - **The back office sees everything that was issued**, superseded and voided
   versions included, because that is what it has to answer questions about.
+  After a re-issue it still opens the voided `…-v1.pdf`, which the app no
+  longer reaches. A voided row whose watermarked PDF is not stored yet has no
+  `pdf_fid`, so its original file is denied to everyone meanwhile.
   The roles are the ones that read claim files (SPEC 49 and 65), from the same
   list.
 
