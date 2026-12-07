@@ -1,6 +1,6 @@
 # SPEC 146 — Listado y detalle de comprobantes de pago en el back office
 
-> **Estado:** Draft · **Depende de:** SPEC 47 (patrón de página back-office sin AJAX y sus helpers de filtros), SPEC 131 (molde de listado y reglas comunes), SPEC 132 (reporte de pagos, `myapi_payments_admin_access()` y su CSV), SPEC 138 (tabla `myapi_payment_receipts` y `billing_snapshot`), SPEC 140 (emisión y `payer_uid`), SPEC 143 (acceso del back office al PDF por `system/files/…`), SPEC 144 (bloque "Datos de facturación" del formulario de pago), SPEC 145 (estado `voided` y versiones reemitidas) · **Fecha:** 2026-12-07
+> **Estado:** Aprobado · **Depende de:** SPEC 47 (patrón de página back-office sin AJAX y sus helpers de filtros), SPEC 131 (molde de listado y reglas comunes), SPEC 132 (reporte de pagos, `myapi_payments_admin_access()` y su CSV), SPEC 138 (tabla `myapi_payment_receipts` y `billing_snapshot`), SPEC 140 (emisión y `payer_uid`), SPEC 143 (acceso del back office al PDF por `system/files/…`), SPEC 144 (bloque "Datos de facturación" del formulario de pago), SPEC 145 (estado `voided` y versiones reemitidas) · **Fecha:** 2026-12-07
 >
 > **Objetivo:** Añadir al back office una página de solo lectura en `admin/content/payment-receipts` que liste los comprobantes de pago, una fila por versión, con filtros por pago, número, condominio, vivienda, usuario, estado y fecha de emisión, y una página de detalle por comprobante con sus datos, los datos de facturación usados y enlaces al PDF, al pago, a la vivienda y al usuario.
 
