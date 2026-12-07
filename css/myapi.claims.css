@@ -14,7 +14,8 @@
  * one of them is touched. Each page keeps its own class — .myapi-claims-filters,
  * .myapi-service-requests-filters, .myapi-reservations-filters,
  * .myapi-providers-filters, .myapi-service-offers-filters,
- * .myapi-service-ratings-filters, .myapi-payments-filters — so a rule can still be given to one alone
+ * .myapi-service-ratings-filters, .myapi-payments-filters,
+ * .myapi-payment-receipts-filters — so a rule can still be given to one alone
  * the day they stop being identical.
  *
  * Everything is namespaced under .myapi-* so it cannot leak into the admin
@@ -37,7 +38,8 @@
 .myapi-providers-filters,
 .myapi-service-offers-filters,
 .myapi-service-ratings-filters,
-.myapi-payments-filters {
+.myapi-payments-filters,
+.myapi-payment-receipts-filters {
   margin: 1em 0 0.5em;
   padding: 12px 14px;
   border: 1px solid #e0e0e0;
@@ -54,7 +56,8 @@
 .myapi-providers-filters > div,
 .myapi-service-offers-filters > div,
 .myapi-service-ratings-filters > div,
-.myapi-payments-filters > div {
+.myapi-payments-filters > div,
+.myapi-payment-receipts-filters > div {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -66,7 +69,8 @@
 .myapi-providers-filters .form-item,
 .myapi-service-offers-filters .form-item,
 .myapi-service-ratings-filters .form-item,
-.myapi-payments-filters .form-item {
+.myapi-payments-filters .form-item,
+.myapi-payment-receipts-filters .form-item {
   margin: 0 14px 0 0;
   padding: 0;
 }
@@ -77,7 +81,8 @@
 .myapi-providers-filters label,
 .myapi-service-offers-filters label,
 .myapi-service-ratings-filters label,
-.myapi-payments-filters label {
+.myapi-payments-filters label,
+.myapi-payment-receipts-filters label {
   display: block;
   margin-bottom: 3px;
   font-size: 0.82em;

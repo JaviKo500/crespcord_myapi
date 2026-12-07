@@ -971,6 +971,17 @@ function myapi_menu() {
     'file'             => 'includes/myapi.payments_admin.inc',
   ];
 
+  // Back-office payment receipts list (SPEC 146): read-only, one row per
+  // receipt version. Same access as the payments report: the question is
+  // again "may this account see the financial back office?".
+  $items['admin/content/payment-receipts'] = [
+    'title'            => 'Comprobantes de pago',
+    'page callback'    => 'myapi_payment_receipts_admin_page',
+    'access callback'  => 'myapi_payments_admin_access',
+    'type'             => MENU_NORMAL_ITEM,
+    'file'             => 'includes/myapi.payment_receipts_admin.inc',
+  ];
+
   // Back-office user manual (SPEC 133): static HTML kept outside the document
   // root and served only to back-office accounts. The segments after the path
   // (a page slug, or img/<file>.png) reach the page callback as arguments.

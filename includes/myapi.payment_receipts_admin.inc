@@ -377,3 +377,285 @@ function myapi_payment_receipts_admin_table_rows(array $rows) {
 
   return $table_rows;
 }
+
+/* ---------------------------------------------------------------------------
+ * The query.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * The filtered receipts query: joins and WHERE, no projection, no order.
+ *
+ * THE ONE PLACE THE FILTERS BECOME SQL. The page starts here and adds only
+ * what is its own: the projection, the order and the pager.
+ *
+ * NO 'node_access' TAG (decision 15): the base table is not {node}, and the
+ * two roles that reach the page see every condominium.
+ *
+ * EVERY JOIN IS LEFT (decision 19): a receipt whose payment, unit or payer was
+ * deleted keeps its row. No join can multiply rows: every field joined has
+ * cardinality 1, and node.nid and users.uid are primary keys.
+ *
+ * The condominium is the receipt's own column, frozen at emission; the unit is
+ * read live through the payment (decision 14).
+ *
+ * @param array $filters
+ *   From myapi_payment_receipts_admin_list_filters().
+ *
+ * @return SelectQuery
+ */
+function myapi_payment_receipts_admin_build_query(array $filters) {
+  $query = db_select('myapi_payment_receipts', 'r');
+
+  $query->leftJoin('node', 'nc', "nc.nid = r.condominium_nid AND nc.type = 'condominio'");
+
+  // The payment, its reference and, through it, the unit and its name.
+  $query->leftJoin('node', 'np', "np.nid = r.payment_nid AND np.type = 'pagos'");
+  $query->leftJoin('field_data_field_referencia', 'fre', "fre.entity_id = np.nid AND fre.entity_type = 'node' AND fre.deleted = 0");
+  $query->leftJoin('field_data_field_vivienda', 'fv', "fv.entity_id = np.nid AND fv.entity_type = 'node' AND fv.deleted = 0");
+  $query->leftJoin('node', 'nv', "nv.nid = fv.field_vivienda_target_id AND nv.type = 'vivienda'");
+  $query->leftJoin('field_data_field_nombre_vivienda', 'fnv', "fnv.entity_id = nv.nid AND fnv.entity_type = 'node' AND fnv.deleted = 0");
+
+  // The payer's account and profile: read only by the user filter.
+  $query->leftJoin('users', 'u', 'u.uid = r.payer_uid');
+  $query->leftJoin('field_data_field_nombre', 'un', "un.entity_id = u.uid AND un.entity_type = 'user' AND un.deleted = 0");
+  $query->leftJoin('field_data_field_apellidos', 'ua', "ua.entity_id = u.uid AND ua.entity_type = 'user' AND ua.deleted = 0");
+  $query->leftJoin('field_data_field_cedula', 'uc', "uc.entity_id = u.uid AND uc.entity_type = 'user' AND uc.deleted = 0");
+
+  // Optional filters, ANDed.
+  if ($filters['payment'] !== NULL) {
+    $payment = db_or()->condition('fre.field_referencia_value', myapi_payment_receipts_admin_like($filters['payment']), 'LIKE');
+    $payment_nid = myapi_payment_receipts_admin_payment_nid($filters['payment']);
+    if ($payment_nid !== NULL) {
+      $payment->condition('r.payment_nid', $payment_nid);
+    }
+    $query->condition($payment);
+  }
+  if ($filters['number'] !== NULL) {
+    $query->condition('r.number', $filters['number']);
+  }
+  if ($filters['condominium'] !== NULL) {
+    $query->condition('r.condominium_nid', $filters['condominium']);
+  }
+  // The operator does not know whether the name on screen is the title or
+  // field_nombre_vivienda, so both are searched, as in SPEC 132. With a
+  // condominium chosen, the AND of the two conditions is what keeps a unit of
+  // the same name in another condominium out.
+  if ($filters['unit'] !== NULL) {
+    $needle = myapi_payment_receipts_admin_like($filters['unit']);
+    $query->condition(db_or()
+      ->condition('nv.title', $needle, 'LIKE')
+      ->condition('fnv.field_nombre_vivienda_value', $needle, 'LIKE'));
+  }
+  // Two searches in one box (decision 10). The snapshot holds what was printed
+  // on the receipt and covers residents with no account; it is matched as
+  // stored, so accents and accented capitals must be typed as they are. The
+  // payer's account is matched under the columns' collation, which ignores
+  // both.
+  if ($filters['user'] !== NULL) {
+    $needle = myapi_payment_receipts_admin_like($filters['user']);
+    $query->condition(db_or()
+      ->condition('r.billing_snapshot', myapi_payment_receipts_admin_like(myapi_payment_receipts_admin_snapshot_needle($filters['user'])), 'LIKE')
+      ->condition('u.name', $needle, 'LIKE')
+      ->condition('u.mail', $needle, 'LIKE')
+      ->condition('un.field_nombre_value', $needle, 'LIKE')
+      ->condition('ua.field_apellidos_value', $needle, 'LIKE')
+      ->condition('uc.field_cedula_value', $needle, 'LIKE'));
+  }
+  if ($filters['status'] !== NULL) {
+    $query->condition('r.status', $filters['status']);
+  }
+  // r.created is a timestamp: each bound covers its whole day, in the site's
+  // timezone, and the two are independent.
+  if ($filters['date_from'] !== NULL) {
+    $query->condition('r.created', strtotime($filters['date_from'] . ' 00:00:00'), '>=');
+  }
+  if ($filters['date_to'] !== NULL) {
+    $query->condition('r.created', strtotime($filters['date_to'] . ' 23:59:59'), '<=');
+  }
+
+  return $query;
+}
+
+/**
+ * Projects the columns the table reads, under the names the row helpers
+ * expect.
+ *
+ * The security code is not projected: the list does not show it.
+ *
+ * @param SelectQuery $query
+ *   From myapi_payment_receipts_admin_build_query().
+ */
+function myapi_payment_receipts_admin_add_fields($query) {
+  foreach (['id', 'number', 'version', 'status', 'created', 'pdf_fid', 'payment_nid', 'billing_snapshot'] as $column) {
+    $query->addField('r', $column, $column);
+  }
+
+  $query->addField('nc', 'title', 'condominium_title');
+  $query->addField('np', 'nid', 'payment_id');
+  $query->addField('fre', 'field_referencia_value', 'reference');
+  $query->addField('nv', 'title', 'unit_title');
+  $query->addField('fnv', 'field_nombre_vivienda_value', 'unit_name');
+}
+
+/**
+ * The list's order: the latest receipt first, the higher id on a tie.
+ *
+ * The id tiebreak makes the order TOTAL, which is what lets a ranged read walk
+ * the set without skipping or repeating a row.
+ *
+ * @param SelectQuery $query
+ */
+function myapi_payment_receipts_admin_add_order($query) {
+  $query->orderBy('r.created', 'DESC');
+  $query->orderBy('r.id', 'DESC');
+}
+
+/**
+ * One page of the list: 20 rows, through Drupal's pager.
+ *
+ * @param array $filters
+ *
+ * @return array
+ *   Row objects.
+ */
+function myapi_payment_receipts_admin_fetch_page(array $filters) {
+  $query = myapi_payment_receipts_admin_build_query($filters);
+  myapi_payment_receipts_admin_add_fields($query);
+  myapi_payment_receipts_admin_add_order($query);
+
+  return $query->extend('PagerDefault')->limit(20)->execute()->fetchAll();
+}
+
+/* ---------------------------------------------------------------------------
+ * Filter form.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * Builds the filter form of the receipts list.
+ *
+ * #method = 'get' and no token, same as every back-office listing; Drupal's
+ * own hidden fields are dropped by the calendar's generic after-build.
+ *
+ * @param array $form
+ * @param array $form_state
+ * @param array $filters
+ *   Validated filters, used as defaults.
+ * @param array $condominium_options
+ *   nid => title.
+ */
+function myapi_payment_receipts_admin_filter_form($form, &$form_state, $filters, $condominium_options) {
+  $form['#method'] = 'get';
+  $form['#attributes']['class'][] = 'myapi-payment-receipts-filters';
+  $form['#token'] = FALSE;
+  $form['#after_build'][] = 'myapi_reservation_calendar_filter_form_after_build';
+  $form['#action'] = url('admin/content/payment-receipts');
+
+  // With clean URLs off the path travels in ?q=, which a GET form would
+  // otherwise drop — see myapi_reservation_calendar_filter_form().
+  if (!variable_get('clean_url', 0)) {
+    $form['q'] = [
+      '#type'  => 'hidden',
+      '#value' => 'admin/content/payment-receipts',
+    ];
+  }
+
+  $form['payment'] = [
+    '#type'          => 'textfield',
+    '#title'         => t('Pago (ID o referencia)'),
+    '#size'          => 15,
+    '#maxlength'     => MYAPI_PAYMENT_RECEIPTS_ADMIN_TEXT_MAX,
+    '#default_value' => (string) $filters['payment'],
+  ];
+
+  $form['number'] = [
+    '#type'          => 'textfield',
+    '#title'         => t('Número'),
+    '#size'          => 8,
+    '#maxlength'     => 10,
+    '#default_value' => $filters['number'] === NULL ? '' : (string) $filters['number'],
+  ];
+
+  $form['condominium'] = [
+    '#type'          => 'select',
+    '#title'         => t('Condominio'),
+    '#options'       => ['' => t('- Todos -')] + $condominium_options,
+    '#default_value' => $filters['condominium'] === NULL ? '' : $filters['condominium'],
+  ];
+
+  $form['unit'] = [
+    '#type'          => 'textfield',
+    '#title'         => t('Vivienda'),
+    '#size'          => 15,
+    '#maxlength'     => MYAPI_PAYMENT_RECEIPTS_ADMIN_TEXT_MAX,
+    '#default_value' => (string) $filters['unit'],
+  ];
+
+  $form['user'] = [
+    '#type'          => 'textfield',
+    '#title'         => t('Usuario'),
+    '#size'          => 15,
+    '#maxlength'     => MYAPI_PAYMENT_RECEIPTS_ADMIN_TEXT_MAX,
+    '#default_value' => (string) $filters['user'],
+  ];
+
+  $form['status'] = [
+    '#type'          => 'select',
+    '#title'         => t('Estado'),
+    '#options'       => ['' => t('- Todos -')] + myapi_payment_receipts_admin_status_options(),
+    '#default_value' => $filters['status'] === NULL ? '' : $filters['status'],
+  ];
+
+  // Native HTML5 date inputs, written by hand: theme_textfield() forces
+  // type="text".
+  $form['date_from'] = [
+    '#type'   => 'item',
+    '#title'  => t('Emitido desde'),
+    '#markup' => '<input type="date" name="date_from" value="' . check_plain((string) $filters['date_from']) . '" />',
+  ];
+  $form['date_to'] = [
+    '#type'   => 'item',
+    '#title'  => t('Emitido hasta'),
+    '#markup' => '<input type="date" name="date_to" value="' . check_plain((string) $filters['date_to']) . '" />',
+  ];
+
+  $form['submit'] = [
+    '#type'  => 'submit',
+    '#value' => t('Filtrar'),
+  ];
+
+  return $form;
+}
+
+/* ---------------------------------------------------------------------------
+ * Page.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * Page callback of admin/content/payment-receipts.
+ *
+ * Read-only from end to end: the filter form, one paginated table and the
+ * pager.
+ */
+function myapi_payment_receipts_admin_page() {
+  drupal_add_css(drupal_get_path('module', 'myapi') . '/css/myapi.claims.css');
+
+  $condominium_options = myapi_calendar_condominium_options();
+  $filters = myapi_payment_receipts_admin_list_filters($condominium_options);
+
+  $build = [];
+
+  $build['filters'] = drupal_get_form('myapi_payment_receipts_admin_filter_form', $filters, $condominium_options);
+
+  $build['table'] = [
+    '#theme'  => 'table',
+    '#header' => myapi_payment_receipts_admin_table_header(),
+    '#rows'   => myapi_payment_receipts_admin_table_rows(myapi_payment_receipts_admin_fetch_page($filters)),
+    '#empty'  => t('No hay resultados para los filtros seleccionados.'),
+  ];
+
+  $build['pager'] = [
+    '#markup' => theme('pager'),
+  ];
+
+  return $build;
+}

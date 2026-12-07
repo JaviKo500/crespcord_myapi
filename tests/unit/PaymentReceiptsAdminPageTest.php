@@ -412,4 +412,227 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     }
   }
 
+  /* -------------------------------------------------------------------------
+   * The query.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * A {myapi_payment_receipts} fixture row. The columns a filter reads through
+   * a join are seeded under their QUALIFIED names; the rest under the alias
+   * the row helpers read.
+   */
+  private function receiptRow(array $overrides = []) {
+    return $overrides + [
+      'id'               => 31,
+      'number'           => 277,
+      'version'          => 1,
+      'status'           => 'generated',
+      'created'          => mktime(9, 5, 0, 12, 3, 2026),
+      'pdf_fid'          => 900,
+      'payment_nid'      => 5012,
+      'condominium_nid'  => 12,
+      'payer_uid'        => 8,
+      'security_code'    => 'ABCDEFGHJKLMNPQRSTUV',
+      'billing_snapshot' => drupal_json_encode([
+        'first_name'      => 'María',
+        'last_name'       => 'Muñoz',
+        'document_number' => '0102030405',
+        'email'           => 'maria@example.com',
+        'address'         => 'Av. Solano 1-23',
+        'phone'           => '0991234567',
+      ]),
+      'condominium_title' => 'Edificio El Sáuco',
+      'payment_id'        => 5012,
+      'fre.field_referencia_value'      => 'ABC-9',
+      'nv.title'                        => 'VIV-0302',
+      'fnv.field_nombre_vivienda_value' => 'Torre B 302',
+      'u.name'                          => 'apena',
+      'u.mail'                          => 'ana.pena@example.com',
+      'un.field_nombre_value'           => 'Ana',
+      'ua.field_apellidos_value'        => 'Peña',
+      'uc.field_cedula_value'           => '0908070605',
+    ];
+  }
+
+  private function noFilters(array $overrides = []) {
+    return $overrides + [
+      'payment'     => NULL,
+      'number'      => NULL,
+      'condominium' => NULL,
+      'unit'        => NULL,
+      'user'        => NULL,
+      'status'      => NULL,
+      'date_from'   => NULL,
+      'date_to'     => NULL,
+    ];
+  }
+
+  private function pageIds(array $filters) {
+    return array_map('intval', array_column(myapi_payment_receipts_admin_fetch_page($this->noFilters($filters)), 'id'));
+  }
+
+  /**
+   * The base table is not {node} and both roles see every condominium, so the
+   * query carries no node_access tag (decision 15).
+   */
+  public function testThePageQueryHasThePagerAndNoNodeAccessTag() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow()]]);
+
+    myapi_payment_receipts_admin_fetch_page($this->noFilters());
+
+    $query = myapi_test_db_queries('myapi_payment_receipts')[0];
+    $this->assertSame([], $query['tags']);
+    $this->assertSame(['PagerDefault'], $query['extenders']);
+    $this->assertSame(['start' => 0, 'length' => 20], $query['range']);
+  }
+
+  public function testEveryJoinIsLeft() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow()]]);
+
+    myapi_payment_receipts_admin_fetch_page($this->noFilters());
+
+    $types = array_unique(array_column(myapi_test_db_queries('myapi_payment_receipts')[0]['joins'], 'type'));
+    $this->assertSame(['LEFT'], array_values($types));
+  }
+
+  /**
+   * The list never reads the security code.
+   */
+  public function testTheSecurityCodeIsNotProjected() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow()]]);
+
+    myapi_payment_receipts_admin_fetch_page($this->noFilters());
+
+    $query = myapi_test_db_queries('myapi_payment_receipts')[0];
+    $this->assertFalse($query['select_all']);
+    $this->assertNotContains('security_code', $query['fields']);
+  }
+
+  /**
+   * One row per version, the latest first; on a tie, the higher id.
+   */
+  public function testTheOrderIsCreatedThenIdDescending() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [
+      $this->receiptRow(['id' => 31, 'created' => mktime(9, 0, 0, 12, 3, 2026), 'status' => 'voided']),
+      $this->receiptRow(['id' => 32, 'created' => mktime(9, 0, 0, 12, 1, 2026)]),
+      $this->receiptRow(['id' => 33, 'created' => mktime(9, 0, 0, 12, 3, 2026), 'version' => 2]),
+    ]]);
+
+    $this->assertSame([33, 31, 32], $this->pageIds([]));
+  }
+
+  /**
+   * The fetched rows are the ones the table helpers read.
+   */
+  public function testAFetchedRowFeedsTheTable() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow()]]);
+
+    $cells = myapi_payment_receipts_admin_table_rows(myapi_payment_receipts_admin_fetch_page($this->noFilters()))[0];
+
+    $this->assertSame('000277', $cells[0]);
+    $this->assertSame('Torre B 302', $cells[5]);
+    $this->assertSame('#5012 · ABC-9', $cells[6]);
+    $this->assertSame('María Muñoz (0102030405)', $cells[7]);
+  }
+
+  /**
+   * payment=123 is a nid AND a reference; payment=ABC-9 only a reference.
+   */
+  public function testThePaymentFilterSearchesByNidAndByReference() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [
+      $this->receiptRow(['id' => 1, 'payment_nid' => 123, 'fre.field_referencia_value' => 'ABC-9']),
+      $this->receiptRow(['id' => 2, 'payment_nid' => 456, 'fre.field_referencia_value' => 'TRX-00123-B']),
+      $this->receiptRow(['id' => 3, 'payment_nid' => 789, 'fre.field_referencia_value' => NULL]),
+    ]]);
+
+    $this->assertSame([2, 1], $this->pageIds(['payment' => '123']));
+    $group = myapi_test_db_queries('myapi_payment_receipts')[0]['conditions'][0]['group'];
+    $this->assertSame('OR', $group->conjunction());
+    $this->assertSame(
+      ['fre.field_referencia_value', 'r.payment_nid'],
+      array_column($group->conditions(), 'field')
+    );
+
+    myapi_test_db_seed($GLOBALS['myapi_test_db']);
+    $this->assertSame([1], $this->pageIds(['payment' => 'ABC-9']));
+    $group = myapi_test_db_queries('myapi_payment_receipts')[0]['conditions'][0]['group'];
+    $this->assertSame(['fre.field_referencia_value'], array_column($group->conditions(), 'field'));
+  }
+
+  public function testTheNumberCondominiumAndStatusFiltersAreExact() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [
+      $this->receiptRow(['id' => 1]),
+      $this->receiptRow(['id' => 2, 'number' => 278, 'condominium_nid' => 14, 'status' => 'voided']),
+    ]]);
+
+    $this->assertSame([2], $this->pageIds(['number' => 278]));
+    $this->assertSame([2], $this->pageIds(['condominium' => 14]));
+    $this->assertSame([2], $this->pageIds(['status' => 'voided']));
+    $this->assertSame([1], $this->pageIds(['number' => 277, 'condominium' => 12, 'status' => 'generated']));
+    $this->assertSame([], $this->pageIds(['number' => 277, 'status' => 'voided']));
+  }
+
+  /**
+   * The unit is searched in its title and in its name; with a condominium
+   * chosen, a unit of the same name elsewhere stays out.
+   */
+  public function testTheUnitFilterIsBoundedByTheCondominium() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [
+      $this->receiptRow(['id' => 1]),
+      $this->receiptRow(['id' => 2, 'condominium_nid' => 14]),
+      $this->receiptRow(['id' => 3, 'nv.title' => 'VIV-0101', 'fnv.field_nombre_vivienda_value' => 'Torre A 101']),
+    ]]);
+
+    $this->assertSame([2, 1], $this->pageIds(['unit' => '302']));
+    $this->assertSame([3], $this->pageIds(['unit' => 'VIV-0101']));
+    $this->assertSame([1], $this->pageIds(['unit' => '302', 'condominium' => 12]));
+  }
+
+  /**
+   * The user filter is an OR of the snapshot and the payer's account
+   * (decision 10).
+   */
+  public function testTheUserFilterSearchesTheSnapshotAndThePayerAccount() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [
+      // Billed to María Muñoz, paid by the account of Ana Peña.
+      $this->receiptRow(['id' => 1]),
+      // A back-office payment whose holder has no account.
+      $this->receiptRow([
+        'id'               => 2,
+        'payer_uid'        => NULL,
+        'billing_snapshot' => drupal_json_encode(['first_name' => 'José', 'last_name' => 'Ordóñez', 'document_number' => '1717171717', 'email' => '', 'address' => '', 'phone' => '']),
+        'u.name' => NULL, 'u.mail' => NULL, 'un.field_nombre_value' => NULL, 'ua.field_apellidos_value' => NULL, 'uc.field_cedula_value' => NULL,
+      ]),
+    ]]);
+
+    $this->assertSame([1], $this->pageIds(['user' => 'Muñoz']), 'the snapshot, with its accent');
+    $this->assertSame([2], $this->pageIds(['user' => 'Ordóñez']), 'a holder with no account');
+    $this->assertSame([1], $this->pageIds(['user' => 'ana.pena@example.com']), 'the account mail');
+    $this->assertSame([1], $this->pageIds(['user' => '0908070605']), 'the profile document');
+    $this->assertSame([2], $this->pageIds(['user' => '1717171717']), 'the snapshot document');
+    $this->assertSame([], $this->pageIds(['user' => 'Zambrano']));
+
+    $group = myapi_test_db_queries('myapi_payment_receipts')[0]['conditions'][0]['group'];
+    $this->assertSame('OR', $group->conjunction());
+    $this->assertSame(
+      ['r.billing_snapshot', 'u.name', 'u.mail', 'un.field_nombre_value', 'ua.field_apellidos_value', 'uc.field_cedula_value'],
+      array_column($group->conditions(), 'field')
+    );
+  }
+
+  /**
+   * Each bound covers its whole day and works alone.
+   */
+  public function testTheDateRangeCoversWholeDays() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [
+      $this->receiptRow(['id' => 1, 'created' => mktime(0, 0, 0, 12, 1, 2026)]),
+      $this->receiptRow(['id' => 2, 'created' => mktime(23, 59, 59, 12, 2, 2026)]),
+      $this->receiptRow(['id' => 3, 'created' => mktime(0, 0, 0, 12, 3, 2026)]),
+    ]]);
+
+    $this->assertSame([2, 1], $this->pageIds(['date_from' => '2026-12-01', 'date_to' => '2026-12-02']));
+    $this->assertSame([3, 2], $this->pageIds(['date_from' => '2026-12-02']));
+    $this->assertSame([1], $this->pageIds(['date_to' => '2026-12-01']));
+  }
+
 }
