@@ -6,7 +6,8 @@
  *
  * Serves admin/content/payment-receipts — a read-only, server-rendered list of
  * {myapi_payment_receipts}, one row per receipt version, with GET filters — and
- * admin/content/payment-receipts/%, the read-only detail of one receipt. It
+ * admin/content/payment-receipts/%, the read-only detail of one receipt, plus
+ * admin/content/payment-receipts/csv, the filtered list as a download. It
  * is NOT an API endpoint — nothing here returns the JSON envelope, and no
  * resource under resources/ calls into it. Same placement and same division of
  * labour as includes/myapi.payments_admin.inc (SPEC 132), the page it is
@@ -20,7 +21,8 @@
  *   and myapi_reservation_valid_date(), as every back-office listing.
  * - myapi_payments_admin_effective_condominium(), _option_label() and
  *   _text_label() (includes/myapi.payments_admin.inc): the same rules, not a
- *   second spelling of them.
+ *   second spelling of them. And, for the CSV, its formula escape
+ *   myapi_payments_admin_csv_cell() and its batch size (decision 23).
  * - The five status constants and myapi_payment_receipt_number_label()
  *   (includes/myapi.payment_receipt.inc).
  * - MYAPI_PAYMENT_BILLING_KEYS and myapi_payment_billing_decode_snapshot()
@@ -411,8 +413,9 @@ function myapi_payment_receipts_admin_table_rows(array $rows) {
 /**
  * The filtered receipts query: joins and WHERE, no projection, no order.
  *
- * THE ONE PLACE THE FILTERS BECOME SQL. The page starts here and adds only
- * what is its own: the projection, the order and the pager.
+ * THE ONE PLACE THE FILTERS BECOME SQL (decision 21). The page and the CSV
+ * each start here and add only what is theirs: the projection and the order,
+ * then the pager or the batch range.
  *
  * NO 'node_access' TAG (decision 15): the base table is not {node}, and the
  * two roles that reach the page see every condominium.
@@ -503,10 +506,11 @@ function myapi_payment_receipts_admin_build_query(array $filters) {
 }
 
 /**
- * Projects the columns the table reads, under the names the row helpers
- * expect.
+ * Projects the columns the table and the CSV read, under the names the row
+ * helpers expect.
  *
- * The security code is not projected: the list does not show it.
+ * The security code is not projected: the list does not show it and the CSV
+ * must not carry it (decision 22).
  *
  * @param SelectQuery $query
  *   From myapi_payment_receipts_admin_build_query().
@@ -550,6 +554,124 @@ function myapi_payment_receipts_admin_fetch_page(array $filters) {
   myapi_payment_receipts_admin_add_order($query);
 
   return $query->extend('PagerDefault')->limit(20)->execute()->fetchAll();
+}
+
+/**
+ * One batch of the CSV: the same ordered query, ranged.
+ *
+ * @param array $filters
+ * @param int $offset
+ * @param int $length
+ *
+ * @return array
+ *   Row objects; fewer than $length means this was the last batch.
+ */
+function myapi_payment_receipts_admin_fetch_batch(array $filters, $offset, $length) {
+  $query = myapi_payment_receipts_admin_build_query($filters);
+  myapi_payment_receipts_admin_add_fields($query);
+  myapi_payment_receipts_admin_add_order($query);
+  $query->range($offset, $length);
+
+  return $query->execute()->fetchAll();
+}
+
+/* ---------------------------------------------------------------------------
+ * CSV.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * The CSV header row: the fifteen columns of SPEC 146, in order.
+ *
+ * @return array
+ */
+function myapi_payment_receipts_admin_csv_header() {
+  return [
+    t('Número'),
+    t('Versión'),
+    t('Estado'),
+    t('Emitido'),
+    t('Condominio'),
+    t('Vivienda'),
+    t('Pago'),
+    t('Referencia'),
+    t('Nombres'),
+    t('Apellidos'),
+    t('Cédula o RUC'),
+    t('Correo'),
+    t('Dirección'),
+    t('Teléfono'),
+    t('PDF'),
+  ];
+}
+
+/**
+ * One CSV row: fifteen RAW values, every one through the formula escape.
+ *
+ * Raw means unescaped text, the bare number and nid, and an empty cell —
+ * never the screen's em dash — for a missing value. A snapshot that cannot be
+ * read is six empty cells. The security code is never a cell (decision 22).
+ *
+ * @param object $row
+ *   Row of the list query.
+ *
+ * @return array
+ */
+function myapi_payment_receipts_admin_csv_row($row) {
+  $snapshot = myapi_payment_receipts_admin_snapshot($row->billing_snapshot);
+
+  $cells = [
+    (int) $row->number,
+    (int) $row->version,
+    myapi_payments_admin_option_label(myapi_payment_receipts_admin_status_options(), $row->status),
+    myapi_payment_receipts_admin_created_text($row),
+    $row->condominium_title,
+    myapi_payment_receipts_admin_unit_name($row),
+    (int) $row->payment_nid,
+    $row->reference,
+  ];
+  foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
+    $cells[] = $snapshot === NULL ? NULL : $snapshot[$key];
+  }
+  $cells[] = myapi_payment_receipts_admin_pdf_text($row);
+
+  return array_map('myapi_payments_admin_csv_cell', $cells);
+}
+
+/**
+ * The download's file name: 'comprobantes-YYYYmmdd-HHii.csv'.
+ *
+ * @param int $now
+ *   REQUEST_TIME.
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_csv_filename($now) {
+  return 'comprobantes-' . format_date($now, 'custom', 'Ymd-Hi') . '.csv';
+}
+
+/**
+ * The query string of the 'Descargar CSV' button.
+ *
+ * The CSV callback re-reads its filters from its own URL, so this sends the
+ * ones the table is using. An unset filter is left out: with no default date
+ * range, absent and empty mean the same here.
+ *
+ * @param array $filters
+ *   From myapi_payment_receipts_admin_list_filters().
+ *
+ * @return array
+ *   Ready for url()'s 'query' option.
+ */
+function myapi_payment_receipts_admin_csv_query(array $filters) {
+  $query = [];
+
+  foreach ($filters as $key => $value) {
+    if ($value !== NULL) {
+      $query[$key] = (string) $value;
+    }
+  }
+
+  return $query;
 }
 
 /* ---------------------------------------------------------------------------
@@ -659,8 +781,8 @@ function myapi_payment_receipts_admin_filter_form($form, &$form_state, $filters,
 /**
  * Page callback of admin/content/payment-receipts.
  *
- * Read-only from end to end: the filter form, one paginated table and the
- * pager.
+ * Read-only from end to end: the filter form, a 'Descargar CSV' button that
+ * carries the active filters, one paginated table and the pager.
  */
 function myapi_payment_receipts_admin_page() {
   drupal_add_css(drupal_get_path('module', 'myapi') . '/css/myapi.claims.css');
@@ -671,6 +793,15 @@ function myapi_payment_receipts_admin_page() {
   $build = [];
 
   $build['filters'] = drupal_get_form('myapi_payment_receipts_admin_filter_form', $filters, $condominium_options);
+
+  // The button reuses the payments report's two classes: same place, same
+  // look, no new CSS.
+  $build['csv'] = [
+    '#markup' => '<div class="myapi-payments-actions">' . l(t('Descargar CSV'), 'admin/content/payment-receipts/csv', [
+      'query'      => myapi_payment_receipts_admin_csv_query($filters),
+      'attributes' => ['class' => ['button', 'myapi-payments-csv']],
+    ]) . '</div>',
+  ];
 
   $build['table'] = [
     '#theme'  => 'table',
@@ -684,6 +815,64 @@ function myapi_payment_receipts_admin_page() {
   ];
 
   return $build;
+}
+
+/* ---------------------------------------------------------------------------
+ * CSV download.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * Page callback of admin/content/payment-receipts/csv.
+ *
+ * Reads its filters from its own URL exactly as the page does and streams the
+ * result.
+ */
+function myapi_payment_receipts_admin_csv() {
+  $filters = myapi_payment_receipts_admin_list_filters(myapi_calendar_condominium_options());
+
+  myapi_payment_receipts_admin_csv_send($filters, REQUEST_TIME);
+}
+
+/**
+ * Streams the filtered receipts as a CSV attachment and ends the request.
+ *
+ * The rules of myapi_payments_admin_csv_send() (SPEC 132), one by one: not
+ * through myapi_respond(), UTF-8 with a BOM so a spreadsheet shows accents,
+ * comma-separated, one header row, then every filtered receipt — no row limit
+ * — read in batches over the same ordered query the page pages. fputcsv() gets
+ * an EMPTY escape character, which keeps it RFC 4180.
+ *
+ * The file carries names, ID numbers, addresses and phones; it is never
+ * cached.
+ *
+ * @param array $filters
+ *   From myapi_payment_receipts_admin_list_filters().
+ * @param int $now
+ *   REQUEST_TIME, for the file name.
+ */
+function myapi_payment_receipts_admin_csv_send(array $filters, $now) {
+  drupal_add_http_header('Content-Type', 'text/csv; charset=utf-8');
+  drupal_add_http_header('Content-Disposition', 'attachment; filename="' . myapi_payment_receipts_admin_csv_filename($now) . '"');
+  drupal_add_http_header('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+  drupal_add_http_header('Pragma', 'no-cache');
+  drupal_add_http_header('Expires', '0');
+  drupal_add_http_header('X-Content-Type-Options', 'nosniff');
+
+  $handle = fopen('php://output', 'w');
+  fwrite($handle, "\xEF\xBB\xBF");
+  fputcsv($handle, myapi_payment_receipts_admin_csv_header(), ',', '"', '');
+
+  $offset = 0;
+  do {
+    $rows = myapi_payment_receipts_admin_fetch_batch($filters, $offset, MYAPI_PAYMENTS_ADMIN_CSV_BATCH);
+    foreach ($rows as $row) {
+      fputcsv($handle, myapi_payment_receipts_admin_csv_row($row), ',', '"', '');
+    }
+    $offset += MYAPI_PAYMENTS_ADMIN_CSV_BATCH;
+  } while (count($rows) === MYAPI_PAYMENTS_ADMIN_CSV_BATCH);
+
+  fclose($handle);
+  drupal_exit();
 }
 
 /* ---------------------------------------------------------------------------

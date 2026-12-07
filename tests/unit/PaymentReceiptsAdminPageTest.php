@@ -965,4 +965,227 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     $this->assertSame([], myapi_payment_receipts_admin_detail_load(40)['versions']);
   }
 
+  /* -------------------------------------------------------------------------
+   * The CSV.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * 2026-12-07 12:00:00, for the file name.
+   */
+  private function now() {
+    return mktime(12, 0, 0, 12, 7, 2026);
+  }
+
+  /**
+   * Splits a captured download into rows of cells, checking the BOM on the
+   * way. No fixture value holds a line break, so one line is one row.
+   */
+  private function parseCsv($output) {
+    $this->assertSame("\xEF\xBB\xBF", substr($output, 0, 3), 'UTF-8 BOM first');
+
+    $lines = array_filter(explode("\n", substr($output, 3)), 'strlen');
+
+    return array_values(array_map(function ($line) {
+      return str_getcsv($line, ',', '"', '');
+    }, $lines));
+  }
+
+  public function testTheCsvHeaderIsTheFifteenColumnsInOrder() {
+    $this->assertSame([
+      'Número', 'Versión', 'Estado', 'Emitido', 'Condominio', 'Vivienda', 'Pago', 'Referencia',
+      'Nombres', 'Apellidos', 'Cédula o RUC', 'Correo', 'Dirección', 'Teléfono', 'PDF',
+    ], myapi_payment_receipts_admin_csv_header());
+  }
+
+  /**
+   * Raw values: the bare number and nid, and the six snapshot values each in
+   * its own cell.
+   */
+  public function testACsvRowCarriesTheSnapshotInSixCells() {
+    $this->assertSame([
+      '277', '1', 'Generado', '03/12/2026 09:05', 'Edificio El Sáuco', 'Torre B 302', '5012', 'ABC-9',
+      'María', 'Muñoz', '0102030405', 'maria@example.com', 'Av. Solano 1-23', '0991234567', 'Sí',
+    ], myapi_payment_receipts_admin_csv_row($this->row()));
+  }
+
+  /**
+   * A missing value is an empty cell, never the screen's dash — and a broken
+   * snapshot is six of them.
+   */
+  public function testAMissingCsvValueIsAnEmptyCell() {
+    $cells = myapi_payment_receipts_admin_csv_row($this->row([
+      'condominium_title' => NULL,
+      'payment_id'        => NULL,
+      'reference'         => NULL,
+      'unit_name'         => NULL,
+      'unit_title'        => NULL,
+      'pdf_fid'           => NULL,
+      'billing_snapshot'  => '{broken',
+    ]));
+
+    $this->assertCount(15, $cells);
+    $this->assertSame(['', ''], array_slice($cells, 4, 2));
+    $this->assertSame('5012', $cells[6], 'the nid survives the payment');
+    $this->assertSame(['', '', '', '', '', '', ''], array_slice($cells, 7, 7));
+    $this->assertSame('No', $cells[14]);
+    $this->assertNotContains('—', $cells);
+  }
+
+  public function testACsvRowIsNotHtmlEscaped() {
+    $cells = myapi_payment_receipts_admin_csv_row($this->row([
+      'reference'        => 'A & B <x>',
+      'status'           => 'archived',
+      'billing_snapshot' => json_encode(['last_name' => "O'Brien"]),
+    ]));
+
+    $this->assertSame('A & B <x>', $cells[7]);
+    $this->assertSame('archived', $cells[2], 'an unknown status prints raw');
+    $this->assertSame("O'Brien", $cells[9]);
+  }
+
+  /**
+   * The snapshot and the reference come from residents: a cell that a
+   * spreadsheet would run as a formula gets a leading apostrophe.
+   */
+  public function testFormulaTriggersAreNeutralised() {
+    $cells = myapi_payment_receipts_admin_csv_row($this->row([
+      'reference'        => '=HYPERLINK("http://x")',
+      'unit_name'        => '@unit',
+      'billing_snapshot' => json_encode(['first_name' => '+1+1', 'last_name' => '-2', 'address' => "\tx", 'phone' => '0991234567']),
+    ]));
+
+    $this->assertSame("'=HYPERLINK(\"http://x\")", $cells[7]);
+    $this->assertSame("'@unit", $cells[5]);
+    $this->assertSame("'+1+1", $cells[8]);
+    $this->assertSame("'-2", $cells[9]);
+    $this->assertSame("'\tx", $cells[12]);
+    $this->assertSame('0991234567', $cells[13]);
+  }
+
+  public function testTheCsvFilenameCarriesTheMinute() {
+    $this->assertSame('comprobantes-20261207-1200.csv', myapi_payment_receipts_admin_csv_filename($this->now()));
+  }
+
+  /**
+   * The download: its headers, the BOM, the header row and one row per
+   * filtered receipt, in the list's order, and it ends the request.
+   */
+  public function testTheCsvDownloadStreamsTheFilteredReceipts() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [
+      $this->receiptRow(['id' => 31, 'status' => 'voided']),
+      $this->receiptRow(['id' => 32, 'version' => 2]),
+      $this->receiptRow(['id' => 33, 'number' => 300, 'status' => 'voided', 'created' => mktime(9, 0, 0, 12, 4, 2026)]),
+    ]]);
+
+    $result = myapi_test_capture(function () {
+      myapi_payment_receipts_admin_csv_send($this->noFilters(['status' => 'voided']), $this->now());
+    });
+
+    $this->assertTrue($result['exited']);
+    $this->assertSame('text/csv; charset=utf-8', $result['headers']['Content-Type']);
+    $this->assertSame('attachment; filename="comprobantes-20261207-1200.csv"', $result['headers']['Content-Disposition']);
+    $this->assertStringContainsString('no-store', $result['headers']['Cache-Control']);
+
+    $rows = $this->parseCsv($result['output']);
+    $this->assertCount(3, $rows, 'header + the two voided receipts');
+    $this->assertSame(myapi_payment_receipts_admin_csv_header(), $rows[0]);
+    $this->assertSame(['300', '277'], [$rows[1][0], $rows[2][0]]);
+    $this->assertSame('Muñoz', $rows[2][9]);
+  }
+
+  /**
+   * The security code verifies a receipt: it must not circulate in
+   * spreadsheets (decision 22). Neither as a column nor as a value.
+   */
+  public function testTheCsvNeverCarriesTheSecurityCode() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow()]]);
+
+    $result = myapi_test_capture(function () {
+      myapi_payment_receipts_admin_csv_send($this->noFilters(), $this->now());
+    });
+
+    $this->assertStringNotContainsString('ABCDEFGHJKLMNPQRSTUV', $result['output']);
+    $this->assertStringNotContainsStringIgnoringCase('seguridad', $result['output']);
+    $this->assertNotContains('security_code', myapi_test_db_queries('myapi_payment_receipts')[0]['fields']);
+  }
+
+  /**
+   * Commas, quotes and a backslash before a quote survive the round trip.
+   */
+  public function testTheCsvQuotesAwkwardValues() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow(['fre.field_referencia_value' => 'a,b "c" d\\"e'])]]);
+
+    $result = myapi_test_capture(function () {
+      myapi_payment_receipts_admin_csv_send($this->noFilters(), $this->now());
+    });
+
+    $this->assertSame('a,b "c" d\\"e', $this->parseCsv($result['output'])[1][7]);
+  }
+
+  /**
+   * Every version is exported, by ranged reads of 500 and with no pager.
+   */
+  public function testTheCsvReadsEveryReceiptInBatchesOfFiveHundred() {
+    $rows = [];
+    for ($id = 1; $id <= 501; $id++) {
+      $rows[] = $this->receiptRow(['id' => $id, 'number' => $id]);
+    }
+    myapi_test_db_seed(['myapi_payment_receipts' => $rows]);
+
+    $result = myapi_test_capture(function () {
+      myapi_payment_receipts_admin_csv_send($this->noFilters(), $this->now());
+    });
+
+    $csv = $this->parseCsv($result['output']);
+    $this->assertCount(502, $csv);
+    $this->assertSame('501', $csv[1][0]);
+    $this->assertSame('1', $csv[501][0]);
+
+    $queries = myapi_test_db_queries('myapi_payment_receipts');
+    $this->assertSame([['start' => 0, 'length' => 500], ['start' => 500, 'length' => 500]], array_column($queries, 'range'));
+    $this->assertSame([], $queries[0]['extenders']);
+  }
+
+  public function testAnEmptyCsvHasOnlyTheHeaderRow() {
+    $result = myapi_test_capture(function () {
+      myapi_payment_receipts_admin_csv_send($this->noFilters(), $this->now());
+    });
+
+    $this->assertSame([myapi_payment_receipts_admin_csv_header()], $this->parseCsv($result['output']));
+  }
+
+  /**
+   * The button sends the active filters and leaves the unset ones out.
+   */
+  public function testTheCsvLinkCarriesOnlyTheActiveFilters() {
+    $this->assertSame([], myapi_payment_receipts_admin_csv_query($this->noFilters()));
+
+    $_GET = ['status' => 'voided', 'number' => '277', 'user' => 'xyz', 'condominium' => '99'];
+    $this->assertSame(
+      ['number' => '277', 'user' => 'xyz', 'status' => 'voided'],
+      myapi_payment_receipts_admin_csv_query(myapi_payment_receipts_admin_list_filters($this->options))
+    );
+  }
+
+  /**
+   * Every filter survives the round trip through the CSV link, so the file
+   * and the screen answer the same set.
+   */
+  public function testEveryFilterSurvivesTheCsvRoundTrip() {
+    $_GET = [
+      'payment'     => '123',
+      'number'      => '277',
+      'condominium' => '12',
+      'unit'        => 'Torre',
+      'user'        => 'Muñoz',
+      'status'      => 'generated',
+      'date_from'   => '2026-01-01',
+      'date_to'     => '2026-12-31',
+    ];
+    $filters = myapi_payment_receipts_admin_list_filters($this->options);
+
+    $_GET = myapi_payment_receipts_admin_csv_query($filters);
+    $this->assertSame($filters, myapi_payment_receipts_admin_list_filters($this->options));
+  }
+
 }

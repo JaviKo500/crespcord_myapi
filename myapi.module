@@ -991,6 +991,15 @@ function myapi_menu() {
     'type'             => MENU_CALLBACK,
     'file'             => 'includes/myapi.payment_receipts_admin.inc',
   ];
+  // A literal segment outranks the wildcard above, so 'csv' never reaches the
+  // detail callback.
+  $items['admin/content/payment-receipts/csv'] = [
+    'title'            => 'Comprobantes de pago (CSV)',
+    'page callback'    => 'myapi_payment_receipts_admin_csv',
+    'access callback'  => 'myapi_payments_admin_access',
+    'type'             => MENU_CALLBACK,
+    'file'             => 'includes/myapi.payment_receipts_admin.inc',
+  ];
 
   // Back-office user manual (SPEC 133): static HTML kept outside the document
   // root and served only to back-office accounts. The segments after the path
