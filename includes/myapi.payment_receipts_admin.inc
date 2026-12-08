@@ -86,7 +86,8 @@ function myapi_payment_receipts_admin_status_label($value) {
  *
  * Counted in characters, not bytes, so an 'ñ' costs one. A longer value is
  * dropped, not truncated: half a search term would answer a different
- * question than the one asked.
+ * question than the one asked. Text that is not valid UTF-8 is dropped too:
+ * it can name nothing stored, and it cannot be encoded for the user filter.
  *
  * @param mixed $value
  *   Raw query-string value.
@@ -100,6 +101,9 @@ function myapi_payment_receipts_admin_text_filter($value) {
   }
 
   $value = trim((string) $value);
+  if (preg_match('//u', $value) !== 1) {
+    return NULL;
+  }
   $length = drupal_strlen($value);
 
   return ($length >= 1 && $length <= MYAPI_PAYMENT_RECEIPTS_ADMIN_TEXT_MAX) ? $value : NULL;
@@ -186,18 +190,60 @@ function myapi_payment_receipts_admin_list_filters(array $condominium_options) {
  *   The validated 'user' filter.
  *
  * @return string
- *   The JSON-encoded text, without its surrounding quotes.
+ *   The JSON-encoded text, without its surrounding quotes. '' when the text
+ *   cannot be encoded (invalid UTF-8).
  */
 function myapi_payment_receipts_admin_snapshot_needle($text) {
-  return substr(drupal_json_encode((string) $text), 1, -1);
+  $json = drupal_json_encode((string) $text);
+
+  return is_string($json) ? (string) substr($json, 1, -1) : '';
+}
+
+/**
+ * The REGEXP that finds the user filter INSIDE A VALUE of billing_snapshot.
+ *
+ * A plain LIKE over the column also matches what surrounds the values: the
+ * six keys ('name', 'email', 'phone'… are in every row), the punctuation, and
+ * the inside of the \uXXXX escapes ('u00' is in every accent). Any of those
+ * returned the whole list, and the whole CSV with it.
+ *
+ * The pattern starts at the ':"' that opens a value and walks WHOLE JSON
+ * characters up to the needle:
+ *
+ *   :"  ( [^"\] | \uXXXX | \<any but u> )*  needle
+ *
+ * - ':"' only ever opens a value: drupal_json_encode() writes a quote inside
+ *   a string as \u0022, so no value holds a raw one, and a key is followed
+ *   by '":', not preceded by ':"'.
+ * - Because a quote cannot be walked over, the match cannot leave the value.
+ * - Because an escape is consumed whole, the needle cannot start in the
+ *   middle of one.
+ *
+ * The needle is matched literally (preg_quote(): MariaDB's REGEXP is PCRE),
+ * and under the column's collation, which ignores case.
+ *
+ * @param string $text
+ *   The validated 'user' filter.
+ *
+ * @return string|null
+ *   The pattern, or NULL when there is nothing to search for.
+ */
+function myapi_payment_receipts_admin_snapshot_pattern($text) {
+  $needle = myapi_payment_receipts_admin_snapshot_needle($text);
+  if ($needle === '') {
+    return NULL;
+  }
+
+  // Four backslashes in PHP source are two in the pattern: one escaped
+  // backslash for the regex engine.
+  return ':"([^"\\\\]|\\\\u[0-9a-fA-F]{4}|\\\\[^u])*' . preg_quote($needle);
 }
 
 /**
  * A "contains" LIKE pattern in which the text is matched literally.
  *
  * db_like() escapes '%', '_' and the backslash, so a typed wildcard is
- * searched as the character it is — and the backslashes of a snapshot needle
- * reach the column as backslashes.
+ * searched as the character it is.
  *
  * @param string $text
  *   The text to search for.
@@ -232,6 +278,25 @@ function myapi_payment_receipts_admin_snapshot($json) {
   }
 
   return myapi_payment_billing_decode_snapshot($json);
+}
+
+/**
+ * The labels of the six billing values, in MYAPI_PAYMENT_BILLING_KEYS order.
+ *
+ * One definition for the detail block and the CSV columns.
+ *
+ * @return array
+ *   Snapshot key => label.
+ */
+function myapi_payment_receipts_admin_billing_labels() {
+  return [
+    'first_name'      => t('Nombres'),
+    'last_name'       => t('Apellidos'),
+    'document_number' => t('Cédula o RUC'),
+    'email'           => t('Correo'),
+    'address'         => t('Dirección'),
+    'phone'           => t('Teléfono'),
+  ];
 }
 
 /**
@@ -477,13 +542,18 @@ function myapi_payment_receipts_admin_build_query(array $filters) {
   }
   // Two searches in one box (decision 10). The snapshot holds what was printed
   // on the receipt and covers residents with no account; it is matched as
-  // stored, so accents and accented capitals must be typed as they are. The
-  // payer's account is matched under the columns' collation, which ignores
-  // both.
+  // stored, inside its values only, so accents and accented capitals must be
+  // typed as they are. The payer's account is matched under the columns'
+  // collation, which ignores both. Text that cannot be encoded has no
+  // snapshot pattern and searches the account alone.
   if ($filters['user'] !== NULL) {
+    $user = db_or();
+    $pattern = myapi_payment_receipts_admin_snapshot_pattern($filters['user']);
+    if ($pattern !== NULL) {
+      $user->condition('r.billing_snapshot', $pattern, 'REGEXP');
+    }
     $needle = myapi_payment_receipts_admin_like($filters['user']);
-    $query->condition(db_or()
-      ->condition('r.billing_snapshot', myapi_payment_receipts_admin_like(myapi_payment_receipts_admin_snapshot_needle($filters['user'])), 'LIKE')
+    $query->condition($user
       ->condition('u.name', $needle, 'LIKE')
       ->condition('u.mail', $needle, 'LIKE')
       ->condition('un.field_nombre_value', $needle, 'LIKE')
@@ -585,23 +655,20 @@ function myapi_payment_receipts_admin_fetch_batch(array $filters, $offset, $leng
  * @return array
  */
 function myapi_payment_receipts_admin_csv_header() {
-  return [
-    t('Número'),
-    t('Versión'),
-    t('Estado'),
-    t('Emitido'),
-    t('Condominio'),
-    t('Vivienda'),
-    t('Pago'),
-    t('Referencia'),
-    t('Nombres'),
-    t('Apellidos'),
-    t('Cédula o RUC'),
-    t('Correo'),
-    t('Dirección'),
-    t('Teléfono'),
-    t('PDF'),
-  ];
+  return array_merge(
+    [
+      t('Número'),
+      t('Versión'),
+      t('Estado'),
+      t('Emitido'),
+      t('Condominio'),
+      t('Vivienda'),
+      t('Pago'),
+      t('Referencia'),
+    ],
+    array_values(myapi_payment_receipts_admin_billing_labels()),
+    [t('PDF')]
+  );
 }
 
 /**
@@ -1054,17 +1121,8 @@ function myapi_payment_receipts_admin_detail_billing_rows($json) {
     return NULL;
   }
 
-  $labels = [
-    'first_name'      => t('Nombres'),
-    'last_name'       => t('Apellidos'),
-    'document_number' => t('Cédula o RUC'),
-    'email'           => t('Correo'),
-    'address'         => t('Dirección'),
-    'phone'           => t('Teléfono'),
-  ];
-
   $rows = [];
-  foreach ($labels as $key => $label) {
+  foreach (myapi_payment_receipts_admin_billing_labels() as $key => $label) {
     $rows[] = myapi_payment_receipts_admin_detail_row($label, myapi_payments_admin_text_label($snapshot[$key]));
   }
 

@@ -1845,6 +1845,12 @@ class MyapiTestSelectQuery implements IteratorAggregate {
       case 'NOT LIKE':
         return !$this->like($actual, $expected);
 
+      // MariaDB's REGEXP is PCRE, and on the module's case-insensitive
+      // columns it ignores case (SPEC 146). A NULL column never matches.
+      case 'REGEXP':
+        return $actual !== NULL
+          && preg_match('~' . str_replace('~', '\\~', (string) $expected) . '~i', (string) $actual) === 1;
+
       case 'IS NULL':
         return $actual === NULL;
 

@@ -268,12 +268,55 @@ class PaymentReceiptsAdminPageTest extends TestCase {
   }
 
   /**
-   * A typed '%' or '_' is searched as itself, and the needle's backslash
-   * reaches the column as a backslash.
+   * A typed '%' or '_' is searched as itself.
    */
   public function testTypedWildcardsAreSearchedLiterally() {
     $this->assertSame('%50\%\_x%', myapi_payment_receipts_admin_like('50%_x'));
-    $this->assertSame('%Mu\\\\u00f1oz%', myapi_payment_receipts_admin_like(myapi_payment_receipts_admin_snapshot_needle('Muñoz')));
+  }
+
+  /**
+   * The snapshot is searched with a pattern that can only match INSIDE A
+   * VALUE: it starts at the ':"' that opens one and walks whole JSON
+   * characters up to the needle, which is matched literally.
+   */
+  public function testTheSnapshotPatternIsAnchoredToAValue() {
+    $json = drupal_json_encode(['first_name' => 'María', 'last_name' => 'Muñoz', 'address' => 'Av. 10 de Agosto (N1-23)']);
+    $matches = function ($text) use ($json) {
+      return preg_match('~' . myapi_payment_receipts_admin_snapshot_pattern($text) . '~i', $json) === 1;
+    };
+
+    foreach (['Muñoz', 'muñoz', 'Mar', 'ría', 'Agosto', '(N1-23)', 'Av.', '10'] as $text) {
+      $this->assertTrue($matches($text), $text);
+    }
+    // The keys, the punctuation of the JSON and the inside of a \uXXXX escape
+    // are not values.
+    foreach (['name', 'first', 'last_name', 'address', 'u00', '00f1', 'f1o', '":"', ',', 'Av*', 'Av.1'] as $text) {
+      $this->assertFalse($matches($text), $text);
+    }
+  }
+
+  /**
+   * Text that cannot be encoded has no pattern, instead of one that matches
+   * every row.
+   */
+  public function testInvalidUtf8HasNoSnapshotPattern() {
+    $this->assertSame('', myapi_payment_receipts_admin_snapshot_needle("\xFF"));
+    $this->assertNull(myapi_payment_receipts_admin_snapshot_pattern("\xFF"));
+    $this->assertNull(myapi_payment_receipts_admin_snapshot_pattern(''));
+  }
+
+  /**
+   * And it never gets that far from the URL: invalid UTF-8 is no filter.
+   */
+  public function testInvalidUtf8IsNoFilter() {
+    $this->assertNull(myapi_payment_receipts_admin_text_filter("\xFF"));
+    $this->assertNull(myapi_payment_receipts_admin_text_filter("Mu\xF1oz"));
+
+    $_GET = ['payment' => "\xFF", 'unit' => "a\xC3", 'user' => "\xFF\xFE"];
+    $filters = myapi_payment_receipts_admin_list_filters($this->options);
+    $this->assertNull($filters['payment']);
+    $this->assertNull($filters['unit']);
+    $this->assertNull($filters['user']);
   }
 
   /* -------------------------------------------------------------------------
@@ -630,6 +673,43 @@ class PaymentReceiptsAdminPageTest extends TestCase {
       ['r.billing_snapshot', 'u.name', 'u.mail', 'un.field_nombre_value', 'ua.field_apellidos_value', 'uc.field_cedula_value'],
       array_column($group->conditions(), 'field')
     );
+    $this->assertSame('REGEXP', $group->conditions()[0]['operator']);
+  }
+
+  /**
+   * The snapshot is JSON: its six keys, its punctuation and the \uXXXX
+   * escapes of its accents are in every row. A search for 'name', 'email' or
+   * 'u00' must not return the whole list — and with it the whole CSV.
+   */
+  public function testTheUserFilterDoesNotMatchTheJsonAroundTheValues() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [
+      $this->receiptRow(['id' => 1]),
+      $this->receiptRow(['id' => 2, 'billing_snapshot' => drupal_json_encode(['first_name' => 'José', 'last_name' => 'Ordóñez', 'document_number' => '1717171717', 'email' => 'jose@correo.ec', 'address' => 'Calle Larga 4-12', 'phone' => '072888000'])]),
+    ]]);
+
+    foreach (['name', 'first_name', 'email', 'phone', 'address', 'men', 'u00', '00f', '":"'] as $text) {
+      $this->assertSame([], $this->pageIds(['user' => $text]), $text);
+    }
+
+    // The values are still searched, whole or in part, in any of the six.
+    $this->assertSame([2], $this->pageIds(['user' => 'Larga']));
+    $this->assertSame([2], $this->pageIds(['user' => '888000']));
+    $this->assertSame([1], $this->pageIds(['user' => 'maria@example']));
+    // Row 1 holds 'Mar\u00eda Mu\u00f1oz' and no '00' in any value.
+    $this->assertSame([2], $this->pageIds(['user' => '00']), 'the phone of row 2, not the escapes of row 1');
+  }
+
+  /**
+   * A filter that reaches the query with text that cannot be encoded searches
+   * the payer's account only: it does not turn into "every snapshot".
+   */
+  public function testAnUnencodableUserFilterDoesNotMatchEverySnapshot() {
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow()]]);
+
+    $this->assertSame([], $this->pageIds(['user' => "\xFF"]));
+
+    $group = myapi_test_db_queries('myapi_payment_receipts')[0]['conditions'][0]['group'];
+    $this->assertNotContains('r.billing_snapshot', array_column($group->conditions(), 'field'));
   }
 
   /**
@@ -988,6 +1068,14 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     return array_values(array_map(function ($line) {
       return str_getcsv($line, ',', '"', '');
     }, $lines));
+  }
+
+  /**
+   * The six labels follow the snapshot keys, so a CSV column can never sit
+   * over another key's value.
+   */
+  public function testTheBillingLabelsFollowTheSnapshotKeys() {
+    $this->assertSame(MYAPI_PAYMENT_BILLING_KEYS, array_keys(myapi_payment_receipts_admin_billing_labels()));
   }
 
   public function testTheCsvHeaderIsTheFifteenColumnsInOrder() {

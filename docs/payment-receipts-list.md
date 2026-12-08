@@ -73,7 +73,8 @@ never an error or a message.
 | `date_from` / `date_to` | `Y-m-d`, a real date | `created` from `00:00:00` of the first day to `23:59:59` of the last, in the site's timezone; each bound works alone |
 
 - **No default date range.** A first load lists every receipt.
-- A text longer than 64 characters is dropped, not truncated.
+- A text longer than 64 characters is dropped, not truncated. So is text that
+  is not valid UTF-8.
 - The payment nid is matched exactly: `payment=538` does not find payment
   `538375`. The reference is matched by "contains".
 - With `condominium` and `unit` together, the unit is searched only inside that
@@ -86,9 +87,11 @@ never an error or a message.
 
 An OR of two searches:
 
-1. **In `billing_snapshot`.** The text is encoded with `drupal_json_encode()`
-   and its quotes are dropped, because that is how the column stores it:
-   `Muñoz` is searched as `Mu\u00f1oz`.
+1. **In the values of `billing_snapshot`.** The text is encoded with
+   `drupal_json_encode()` and its quotes are dropped, because that is how the
+   column stores it: `Muñoz` is searched as `Mu\u00f1oz`. It is matched with a
+   `REGEXP` that can only match **inside a value**
+   (`myapi_payment_receipts_admin_snapshot_pattern()`).
 2. **In the payer's account** (`payer_uid`): `users.name`, `users.mail`,
    `field_nombre`, `field_apellidos` and `field_cedula`.
 
@@ -103,6 +106,26 @@ An OR of two searches:
   included**, and the account search matches the payer, who may not be the
   person billed. A row can therefore appear whose "Facturado a" does not show
   the text.
+
+Why a `REGEXP` and not a `LIKE` over the column: the snapshot is JSON, and a
+`LIKE` also matches what surrounds the values. Its six keys are in every row
+(`name`, `email`, `phone`, and fragments such as `men` or `one`), and so is
+`u00` wherever there is an accent, because of the `\uXXXX` escapes. Any of
+those returned the whole list, and the whole CSV with it. The pattern is
+
+```
+:"([^"\\]|\\u[0-9a-fA-F]{4}|\\[^u])*<needle>
+```
+
+- `:"` only ever opens a value: `drupal_json_encode()` writes a quote inside a
+  string as `\u0022`, and a key is followed by `":`, not preceded by `:"`.
+- A quote cannot be walked over, so the match cannot leave the value.
+- An escape is consumed whole, so the needle cannot start in the middle of one.
+- The needle is escaped with `preg_quote()`: a typed `.`, `*` or `(` is that
+  character.
+
+MariaDB's `REGEXP` is PCRE (since 10.0.5) and follows the column's collation,
+so the match ignores case. The pattern was checked on MariaDB 10.6.
 
 ---
 
@@ -231,7 +254,7 @@ cached, `fputcsv()` with an empty escape character. File name:
 - **The CSV takes personal data out of the system**: ID numbers, e-mails,
   addresses and phones. Only `administrator` and `backend` download it, and
   they already see that data on screen.
-- **`LIKE` on `billing_snapshot`** (a `text` column with no index) scans the
+- **`REGEXP` on `billing_snapshot`** (a `text` column with no index) scans the
   table. There is one receipt per verified payment, so the volume is low; if it
   grows, search columns belong to another spec.
 - **The user filter can return rows the operator does not expect** (see "The
@@ -246,7 +269,9 @@ cached, `fputcsv()` with an empty escape character. File name:
   - the status catalogue and its labels;
   - every GET filter: valid, malformed, arrays, the 64-character limit, the
     payment box as nid and reference;
-  - the user filter's needle and the literal `LIKE` pattern;
+  - the user filter's needle, the literal `LIKE` pattern, and the snapshot
+    pattern: it matches inside values and never the keys, the punctuation or
+    the inside of an escape; invalid UTF-8 is no filter;
   - the snapshot reader and the "Facturado a" text;
   - the table: the nine cells, the fallbacks, escaping, the number as the only
     link;
