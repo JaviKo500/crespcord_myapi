@@ -40,7 +40,7 @@ class PaymentReceiptPdfTest extends TestCase {
     myapi_test_node_seed();
     myapi_test_file_seed();
     myapi_test_db_seed();
-    unset($GLOBALS['myapi_test_realpath_map'], $GLOBALS['myapi_test_taxonomy_terms']);
+    unset($GLOBALS['myapi_test_realpath_map'], $GLOBALS['myapi_test_taxonomy_terms'], $GLOBALS['myapi_test_variables']);
   }
 
   /**
@@ -524,4 +524,70 @@ class PaymentReceiptPdfTest extends TestCase {
     $this->assertStringContainsString('Comprobante de pago 277', $pdf);
     $this->assertTrue(self::pdfDrawsText($pdf, '42-277'));
   }
+
+  // --- QR content (SPEC 147) ------------------------------------------------
+
+  public function testQrContentIsTheVerificationUrlOfTheSecurityCode(): void {
+    unset($GLOBALS['myapi_test_variables']);
+
+    $this->assertSame(
+      'https://sistema.crespcord.com/verificar/K7M2AAAAAAAAAAAAAAAB',
+      myapi_payment_receipt_pdf_qr_content('K7M2AAAAAAAAAAAAAAAB')
+    );
+  }
+
+  public function testQrContentOfARowIsTheUrlOfItsOwnCode(): void {
+    $GLOBALS['myapi_test_variables'] = ['myapi_receipt_verify_base_url' => 'http://localhost:8080'];
+    $data = myapi_payment_receipt_pdf_data($this->seedValidScenario());
+
+    $this->assertSame(
+      myapi_payment_receipt_verify_url('K7M2AAAAAAAAAAAAAAAB'),
+      myapi_payment_receipt_pdf_qr_content($data['receipt']['security_code'])
+    );
+    $this->assertSame(
+      'http://localhost:8080/verificar/K7M2AAAAAAAAAAAAAAAB',
+      myapi_payment_receipt_pdf_qr_content($data['receipt']['security_code'])
+    );
+  }
+
+  public function testQrContentIsEmptyWithoutASecurityCode(): void {
+    $this->assertSame('', myapi_payment_receipt_pdf_qr_content(''));
+    $this->assertSame('', myapi_payment_receipt_pdf_qr_content(NULL));
+
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => ['security_code' => '']]));
+    $this->assertStringStartsWith('%PDF-', $pdf);
+  }
+
+  /**
+   * The builder draws what myapi_payment_receipt_pdf_qr_content() returns.
+   *
+   * The QR is vector rectangles inside a compressed stream, so its content
+   * cannot be read back out of the PDF here; what can be pinned is that the
+   * drawing call takes the URL and no longer the raw code.
+   */
+  public function testBuilderDrawsTheQrContentAndNotTheRawCode(): void {
+    $source = file_get_contents(__DIR__ . '/../../includes/myapi.payment_receipt_pdf.inc');
+
+    $this->assertStringContainsString("write2DBarcode(\$qr_content, 'QRCODE,M'", $source);
+    $this->assertStringNotContainsString('write2DBarcode($security_code', $source);
+  }
+
+  /**
+   * The production URL fits a version 4 QR at level M: 33 modules a side.
+   *
+   * The printed size stays at 22 mm, so the version is what decides whether a
+   * phone still reads it on paper.
+   */
+  public function testProductionUrlFitsAVersion4QrAtLevelM(): void {
+    unset($GLOBALS['myapi_test_variables']);
+    myapi_payment_receipt_pdf_build($this->completeData());
+    require_once dirname(myapi_payment_receipt_pdf_tcpdf_path()) . '/tcpdf_barcodes_2d.php';
+
+    $qr = new TCPDF2DBarcode(myapi_payment_receipt_pdf_qr_content('K7M2AAAAAAAAAAAAAAAB'), 'QRCODE,M');
+    $matrix = $qr->getBarcodeArray();
+
+    $this->assertSame(33, (int) $matrix['num_rows']);
+    $this->assertSame(33, (int) $matrix['num_cols']);
+  }
+
 }

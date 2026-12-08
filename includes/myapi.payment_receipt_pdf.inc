@@ -31,7 +31,8 @@
  *   [
  *     'receipt' => [
  *       'number' => int, 'version' => int,
- *       'security_code' => string (raw, goes in the QR),
+ *       'security_code' => string (raw; the QR carries its verification
+ *         URL, SPEC 147),
  *       'barcode' => string "{condominium_nid}-{number}",
  *       'status' => string (myapi_payment_receipts.status; 'voided' draws
  *         the "ANULADO" watermark, SPEC 145),
@@ -657,12 +658,14 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $foot_y = 244.0;
   $pdf->Line($left, $foot_y, $right, $foot_y, ['width' => 0.25, 'color' => $c['line']]);
 
-  // QR of the raw security code, level M. The code itself is not printed.
+  // QR of the public verification URL of the security code (SPEC 147), level
+  // M. Neither the code nor the address is printed as text.
   $qr_size = 22.0;
   $qr_y = $foot_y + 6;
-  if ($security_code !== '') {
+  $qr_content = myapi_payment_receipt_pdf_qr_content($security_code);
+  if ($qr_content !== '') {
     try {
-      $pdf->write2DBarcode($security_code, 'QRCODE,M', $left, $qr_y, $qr_size, $qr_size, ['fgcolor' => $c['text']], 'N');
+      $pdf->write2DBarcode($qr_content, 'QRCODE,M', $left, $qr_y, $qr_size, $qr_size, ['fgcolor' => $c['text']], 'N');
     }
     catch (Exception $e) {
       // A QR that cannot be drawn must not fail the whole document.
@@ -707,6 +710,25 @@ function myapi_payment_receipt_pdf_build(array $data) {
   }
 
   return $pdf->Output('comprobante.pdf', 'S');
+}
+
+/**
+ * What the QR of a receipt encodes: its public verification URL (SPEC 147).
+ *
+ * Until SPEC 147 the QR carried the raw security code, which a phone camera
+ * shows as a text that leads nowhere. Receipts issued before keep that QR and
+ * are verified by typing the code into the page.
+ *
+ * @param string $security_code
+ *   The security code of the receipt version.
+ *
+ * @return string
+ *   {base}/verificar/{security_code}, or '' for an empty code: no QR is drawn.
+ */
+function myapi_payment_receipt_pdf_qr_content($security_code) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
+  return myapi_payment_receipt_verify_url(myapi_payment_receipt_pdf_text($security_code));
 }
 
 /**

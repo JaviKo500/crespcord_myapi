@@ -126,6 +126,10 @@ ini_set('session.cookie_lifetime', 2000000);
 // Bot endpoints (n8n): a key that only exists on this machine.
 \$conf['myapi_bot_api_key'] = '$(php_quote "${LOCAL_BOT_API_KEY:-local-bot-api-key}")';
 
+// Receipt verification URL printed in the QR (SPEC 147): the local site, so a
+// test receipt never points at production.
+\$conf['myapi_receipt_verify_base_url'] = '$(php_quote "$LOCAL_BASE_URL")';
+
 // Safety net for anything else that calls out with drupal_http_request()
 // (update status, feeds, a contrib module): requests to hosts outside the
 // exceptions are sent to a proxy that does not exist and fail at once.
