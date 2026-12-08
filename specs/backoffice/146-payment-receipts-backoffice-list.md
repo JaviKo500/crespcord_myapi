@@ -113,12 +113,13 @@ Se combinan con AND y sobreviven al paginador. Basura en un parámetro → sin e
 
 Un OR de dos búsquedas:
 
-1. **En el `billing_snapshot`**: `r.billing_snapshot LIKE %aguja%`, donde la aguja es el texto codificado con `drupal_json_encode()` y sin sus comillas. Así "Muñoz" se busca como `Muñoz`, que es como está guardado.
+1. **En los valores del `billing_snapshot`**: `r.billing_snapshot REGEXP patrón`, donde el patrón solo puede coincidir dentro de un valor (`:"` + caracteres JSON completos + aguja) y la aguja es el texto codificado con `drupal_json_encode()`, sin sus comillas y escapado para regex. Así "Muñoz" se busca como `Mu\u00f1oz`, que es como está guardado. *(Corregido en la revisión del 2026-12-07: el `LIKE %aguja%` original coincidía también con las claves del JSON y con el interior de los escapes `\uXXXX`, y devolvía el listado entero.)*
 2. **En la cuenta del pagador**: `LIKE %texto%` sobre `u.name`, `u.mail`, `field_nombre`, `field_apellidos` y `field_cedula`.
 
 - La primera encuentra a residentes sin cuenta (SPEC 144) y busca los datos impresos en el comprobante.
 - La segunda ignora tildes y mayúsculas, y busca los datos actuales del perfil.
-- La primera puede coincidir con cualquiera de los seis valores del snapshot, también dirección y teléfono.
+- La primera puede coincidir con cualquiera de los seis valores del snapshot, también dirección y teléfono; nunca con las claves ni con la puntuación del JSON.
+- Un texto que no es UTF-8 válido es basura: sin ese filtro.
 
 ### Página de detalle
 
@@ -207,44 +208,44 @@ Cada paso sigue el orden de la SPEC 131: test en rojo → helpers puros → cons
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] `PaymentReceiptsAdminPageTest`: las cinco claves de estado tienen etiqueta; un valor fuera de catálogo se muestra crudo.
-- [ ] `PaymentReceiptsAdminPageTest`: `status=xyz`, `number=-1`, `number=abc`, `condominium` ajeno a las opciones, `date_from=2026-02-30` y parámetros en forma de array se ignoran sin error.
-- [ ] `PaymentReceiptsAdminPageTest`: `payment=123` produce la condición por nid y por referencia; `payment=ABC-9` solo por referencia.
-- [ ] `PaymentReceiptsAdminPageTest`: los filtros de texto se recortan, y a 64 caracteres como máximo.
-- [ ] `PaymentReceiptsAdminPageTest`: la aguja de `user=Muñoz` es `Muñoz`, y un `%` o un `_` tecleados se buscan como literales.
-- [ ] `PaymentReceiptsAdminPageTest`: una fila con `billing_snapshot` no válido muestra `—` en "Facturado a" y no lanza.
-- [ ] `PaymentReceiptsAdminPageTest`: una fila sin pago muestra `Pago eliminado (#nid)`; sin vivienda o sin condominio, `—`.
-- [ ] `PaymentReceiptsAdminPageTest`: el número de cada fila enlaza a `admin/content/payment-receipts/<id>`, y ninguna otra celda lleva enlace.
-- [ ] `PaymentReceiptsAdminPageTest`: en el detalle, un `<script>` dentro del snapshot sale escapado.
-- [ ] `PaymentReceiptsAdminPageTest`: el detalle sin `pdf_fid` muestra "PDF no disponible" y ningún enlace a `system/files/`.
-- [ ] `PaymentReceiptsAdminPageTest`: el enlace del pago es `node/<nid>/edit` con permiso de edición y `node/<nid>` sin él.
-- [ ] `PaymentReceiptsAdminPageTest`: `payer_uid` nulo da `Sin usuario`; un uid sin cuenta, `Usuario eliminado (#uid)`.
-- [ ] `PaymentReceiptsAdminPageTest`: con dos versiones, el detalle de la v2 lista la v1 en "Otras versiones"; con una sola, el bloque no existe.
-- [ ] `PaymentReceiptsAdminPageTest`: la cabecera del CSV tiene las 15 columnas en el orden de la spec.
-- [ ] `PaymentReceiptsAdminPageTest`: una fila del CSV lleva los seis valores del snapshot, y celdas vacías cuando el JSON no es válido.
-- [ ] `PaymentReceiptsAdminPageTest`: una celda que empieza por `=`, `+`, `-` o `@` sale neutralizada.
-- [ ] `PaymentReceiptsAdminPageTest`: el CSV no contiene el código de seguridad.
-- [ ] `PaymentBillingFormTest`: el bloque del formulario lleva "Ver comprobante" hacia la versión más alta cuando hay comprobante y acceso; no lo lleva sin comprobante ni sin acceso.
-- [ ] `ModuleContractTest` pasa con el include nuevo. PHPStan sin errores nuevos.
+- [x] `PaymentReceiptsAdminPageTest`: las cinco claves de estado tienen etiqueta; un valor fuera de catálogo se muestra crudo.
+- [x] `PaymentReceiptsAdminPageTest`: `status=xyz`, `number=-1`, `number=abc`, `condominium` ajeno a las opciones, `date_from=2026-02-30` y parámetros en forma de array se ignoran sin error.
+- [x] `PaymentReceiptsAdminPageTest`: `payment=123` produce la condición por nid y por referencia; `payment=ABC-9` solo por referencia.
+- [x] `PaymentReceiptsAdminPageTest`: los filtros de texto se recortan, y a 64 caracteres como máximo.
+- [x] `PaymentReceiptsAdminPageTest`: la aguja de `user=Muñoz` es `Muñoz`, y un `%` o un `_` tecleados se buscan como literales.
+- [x] `PaymentReceiptsAdminPageTest`: una fila con `billing_snapshot` no válido muestra `—` en "Facturado a" y no lanza.
+- [x] `PaymentReceiptsAdminPageTest`: una fila sin pago muestra `Pago eliminado (#nid)`; sin vivienda o sin condominio, `—`.
+- [x] `PaymentReceiptsAdminPageTest`: el número de cada fila enlaza a `admin/content/payment-receipts/<id>`, y ninguna otra celda lleva enlace.
+- [x] `PaymentReceiptsAdminPageTest`: en el detalle, un `<script>` dentro del snapshot sale escapado.
+- [x] `PaymentReceiptsAdminPageTest`: el detalle sin `pdf_fid` muestra "PDF no disponible" y ningún enlace a `system/files/`.
+- [x] `PaymentReceiptsAdminPageTest`: el enlace del pago es `node/<nid>/edit` con permiso de edición y `node/<nid>` sin él.
+- [x] `PaymentReceiptsAdminPageTest`: `payer_uid` nulo da `Sin usuario`; un uid sin cuenta, `Usuario eliminado (#uid)`.
+- [x] `PaymentReceiptsAdminPageTest`: con dos versiones, el detalle de la v2 lista la v1 en "Otras versiones"; con una sola, el bloque no existe.
+- [x] `PaymentReceiptsAdminPageTest`: la cabecera del CSV tiene las 15 columnas en el orden de la spec.
+- [x] `PaymentReceiptsAdminPageTest`: una fila del CSV lleva los seis valores del snapshot, y celdas vacías cuando el JSON no es válido.
+- [x] `PaymentReceiptsAdminPageTest`: una celda que empieza por `=`, `+`, `-` o `@` sale neutralizada.
+- [x] `PaymentReceiptsAdminPageTest`: el CSV no contiene el código de seguridad.
+- [x] `PaymentBillingFormTest`: el bloque del formulario lleva "Ver comprobante" hacia la versión más alta cuando hay comprobante y acceso; no lo lleva sin comprobante ni sin acceso.
+- [x] `ModuleContractTest` pasa con el include nuevo. PHPStan sin errores nuevos.
 
 Manuales en local (`make up`):
 
-- [ ] `admin/content/payment-receipts` responde 200 para `administrator`, `backend` y `uid 1`; 403 para `administrador edificio` y para un autenticado sin roles.
-- [ ] `admin/content/payment-receipts/<id>` responde igual; un id inexistente o `abc` responde 404.
-- [ ] `admin/content/payment-receipts/csv` responde 403 a `administrador edificio` y a un autenticado sin roles.
-- [ ] Un pago anulado y reemitido aparece en dos filas: v1 "Anulado" y v2 "Generado", con el mismo número.
-- [ ] Cada filtro por separado reduce el listado a lo esperado: nid del pago, referencia, número, condominio, vivienda, usuario, estado y rango de fechas.
-- [ ] Con un condominio elegido, el filtro de vivienda no devuelve viviendas del mismo nombre de otro condominio.
-- [ ] El filtro de usuario encuentra un comprobante por el nombre con tilde de su snapshot, y otro por el correo de la cuenta del pagador.
-- [ ] El filtro de usuario encuentra el comprobante de un pago del back office cuyo titular no tiene cuenta.
-- [ ] Los filtros sobreviven al pasar de página.
-- [ ] Con filtros activos, el CSV tiene exactamente las filas del listado sumando todas sus páginas; sin filtros, todas las versiones.
+- [x] `admin/content/payment-receipts` responde 200 para `administrator`, `backend` y `uid 1`; 403 para `administrador edificio` y para un autenticado sin roles.
+- [x] `admin/content/payment-receipts/<id>` responde igual; un id inexistente o `abc` responde 404.
+- [x] `admin/content/payment-receipts/csv` responde 403 a `administrador edificio` y a un autenticado sin roles.
+- [x] Un pago anulado y reemitido aparece en dos filas: v1 "Anulado" y v2 "Generado", con el mismo número.
+- [x] Cada filtro por separado reduce el listado a lo esperado: nid del pago, referencia, número, condominio, vivienda, usuario, estado y rango de fechas.
+- [x] Con un condominio elegido, el filtro de vivienda no devuelve viviendas del mismo nombre de otro condominio.
+- [x] El filtro de usuario encuentra un comprobante por el nombre con tilde de su snapshot, y otro por el correo de la cuenta del pagador.
+- [x] El filtro de usuario encuentra el comprobante de un pago del back office cuyo titular no tiene cuenta.
+- [x] Los filtros sobreviven al pasar de página.
+- [x] Con filtros activos, el CSV tiene exactamente las filas del listado sumando todas sus páginas; sin filtros, todas las versiones.
 - [ ] El CSV se abre en una hoja de cálculo con las tildes correctas.
-- [ ] El enlace al PDF del detalle abre el archivo; en un `voided` abre el PDF con la marca "ANULADO".
-- [ ] Los enlaces al pago, a la vivienda y al usuario abren la página correcta.
+- [x] El enlace al PDF del detalle abre el archivo; en un `voided` abre el PDF con la marca "ANULADO".
+- [x] Los enlaces al pago, a la vivienda y al usuario abren la página correcta.
 - [ ] Tras crear el enlace del menú, *Comprobantes de pago* aparece debajo de *Reporte de pagos* para `backend`, y no para `administrador edificio`.
-- [ ] `git diff main -- resources/ myapi.install` está vacío.
-- [ ] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] `git diff cbaccde -- resources/ myapi.install` está vacío. (`cbaccde` es el commit de `rama-dev` del que parte la rama; contra `main` no puede estarlo, porque `rama-dev` lleva sin fusionar las SPEC 138–145.)
+- [x] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
 
 ---
 
@@ -260,7 +261,7 @@ Manuales en local (`make up`):
 8. **Sí: el filtro de pago acepta nid y referencia en un solo campo.** Decisión del usuario. Un valor numérico se busca de las dos formas.
 9. **Sí: vivienda por texto libre, acotada por el condominio elegido; no: un selector dependiente.** Decisión del usuario. Evita AJAX y sigue el filtro de vivienda de la SPEC 132.
 10. **Sí: el filtro de usuario busca en el snapshot y en la cuenta del pagador, con OR.** Decisión del usuario. El snapshot cubre a los residentes sin cuenta; la cuenta cubre la búsqueda sin tildes ni mayúsculas.
-11. **Sí: la aguja del snapshot se codifica con `drupal_json_encode()`; no: una columna de búsqueda nueva.** El JSON guarda los no ASCII escapados. Codificar la aguja lo resuelve sin tocar el schema.
+11. **Sí: la aguja del snapshot se codifica con `drupal_json_encode()`; no: una columna de búsqueda nueva.** El JSON guarda los no ASCII escapados. Codificar la aguja lo resuelve sin tocar el schema. La aguja se busca con un `REGEXP` acotado a los valores, no con un `LIKE` sobre todo el JSON (revisión del 2026-12-07).
 12. **Sí: filtro por número de comprobante.** Decisión del usuario. Es el dato que el residente tiene en la mano.
 13. **Sí: sin rango de fechas por defecto.** Decisión del usuario. El operador suele llegar buscando un comprobante concreto.
 14. **Sí: el condominio es el de la fila (`condominium_nid`); la vivienda se lee en vivo del pago.** El condominio quedó congelado al emitir (SPEC 138). La tabla no guarda la vivienda.
@@ -281,7 +282,7 @@ Manuales en local (`make up`):
 | Riesgo | Mitigación |
 |---|---|
 | El filtro de usuario sobre el snapshot no iguala tildes ni mayúsculas acentuadas: "jose" no encuentra "José". | La búsqueda en la cuenta del pagador sí las ignora (decisión 10). La limitación queda escrita en `docs/payment-receipts-list.md`. |
-| `LIKE` sobre `billing_snapshot` (columna `text`, sin índice) recorre la tabla entera. | Hay un comprobante por pago verificado: el volumen es bajo. Si crece, se añaden columnas de búsqueda en otra spec. |
+| `REGEXP` sobre `billing_snapshot` (columna `text`, sin índice) recorre la tabla entera. | Hay un comprobante por pago verificado: el volumen es bajo. Si crece, se añaden columnas de búsqueda en otra spec. |
 | El filtro de usuario coincide con la dirección o el teléfono del snapshot y devuelve filas que el operador no espera. | Comportamiento documentado. La columna "Facturado a" deja ver por qué aparece cada fila. |
 | El CSV saca del sistema cédulas, correos, direcciones y teléfonos. | Solo lo descargan `administrator` y `backend`, que ya ven esos datos en pantalla. No lleva el código de seguridad. |
 | La vivienda se lee en vivo: si el pago cambia de vivienda, el listado muestra la nueva, no la del PDF. | El condominio sí es el congelado al emitir. Queda documentado; el PDF es la referencia. |
