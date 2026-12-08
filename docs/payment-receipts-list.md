@@ -73,6 +73,10 @@ never an error or a message.
 | `date_from` / `date_to` | `Y-m-d`, a real date | `created` from `00:00:00` of the first day to `23:59:59` of the last, in the site's timezone; each bound works alone |
 
 - **No default date range.** A first load lists every receipt.
+- **Clearing the filters.** The *Limpiar* link next to the *Filtrar* button
+  goes to the list with no query string
+  (`myapi_payment_receipts_admin_clear_link()`). No JavaScript: the filters
+  live in the URL.
 - A text longer than 64 characters is dropped, not truncated. So is text that
   is not valid UTF-8.
 - The payment nid is matched exactly: `payment=538` does not find payment
@@ -272,6 +276,7 @@ cached, `fputcsv()` with an empty escape character. File name:
   - the user filter's needle, the literal `LIKE` pattern, and the snapshot
     pattern: it matches inside values and never the keys, the punctuation or
     the inside of an escape; invalid UTF-8 is no filter;
+  - the *Limpiar* link, which carries no query string;
   - the snapshot reader and the "Facturado a" text;
   - the table: the nine cells, the fallbacks, escaping, the number as the only
     link;

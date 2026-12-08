@@ -1256,6 +1256,18 @@ class PaymentReceiptsAdminPageTest extends TestCase {
   }
 
   /**
+   * 'Limpiar' links to the bare list: no query string, whatever is filtered.
+   */
+  public function testTheClearLinkGoesToTheListWithoutFilters() {
+    $_GET = ['status' => 'voided', 'user' => 'xyz', 'unit' => '302'];
+
+    $this->assertSame(
+      '<a href="/admin/content/payment-receipts">Limpiar</a>',
+      myapi_payment_receipts_admin_clear_link()
+    );
+  }
+
+  /**
    * Every filter survives the round trip through the CSV link, so the file
    * and the screen answer the same set.
    */

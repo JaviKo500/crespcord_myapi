@@ -91,6 +91,15 @@
   white-space: nowrap;
 }
 
+/* ---- Clear link of the receipts list (SPEC 146) ----
+ *
+ * 'Limpiar' sits after the 'Filtrar' button, on the row's baseline. */
+
+.myapi-payment-receipts-clear {
+  margin: 0 0 0.5em 0.5em;
+  white-space: nowrap;
+}
+
 /* ---- Provider situation (SPEC 131) ----
  *
  * The 'Situación' cell of admin/content/providers. A pill per situation so a

@@ -21,6 +21,7 @@
 - **Listado**, una fila por versión de comprobante, de solo lectura:
   - Filtros por GET: pago (nid o referencia), número de comprobante, condominio, vivienda, usuario, estado y rango de fecha de emisión.
   - Sin rango de fechas por defecto. Orden: el comprobante más reciente arriba.
+  - Enlace *Limpiar* junto al botón *Filtrar*, que vuelve al listado sin filtros.
   - La única columna enlazada es el número del comprobante, que lleva al detalle.
 - **Detalle** de un comprobante, de solo lectura:
   - Datos del comprobante: número, versión, estado, código de seguridad y fecha de emisión.
@@ -34,7 +35,7 @@
   - Formato, escape de celdas, lectura por lotes y nombre de archivo con la fecha: las mismas reglas que `myapi_payments_admin_csv_send()` (SPEC 132).
   - El escape de celdas reutiliza `myapi_payments_admin_csv_cell()`, cargando `includes/myapi.payments_admin.inc`. No se mueve ni se duplica.
 - **`includes/myapi.payment_billing.inc`** (modificar): enlace "Ver comprobante" en el bloque "Datos de facturación" del formulario de pago, cuando el pago tiene comprobante y el operador tiene acceso al listado.
-- **`css/myapi.claims.css`** (modificar): `.myapi-payment-receipts-filters` se suma al selector de la fila de filtros.
+- **`css/myapi.claims.css`** (modificar): `.myapi-payment-receipts-filters` se suma al selector de la fila de filtros, y `.myapi-payment-receipts-clear` da el margen del enlace *Limpiar*.
 - **`myapi.info`** (modificar): un `files[]`.
 - **Tests**: `tests/unit/PaymentReceiptsAdminPageTest.php` (nuevo) y ajustes de `PaymentBillingFormTest` y `ModuleContractTest`.
 - **Docs**: `docs/payment-receipts-list.md` (nuevo); `docs/payment-billing-form.md` y `docs/payment-receipt-download.md` (actualizar).
@@ -108,6 +109,7 @@ Se combinan con AND y sobreviven al paginador. Basura en un parámetro → sin e
 
 - Con `condominium` y `unit` a la vez, la vivienda se busca solo dentro de ese condominio: es el AND de las dos condiciones.
 - Sin rango de fechas por defecto.
+- *Limpiar* es un enlace a `admin/content/payment-receipts` sin parámetros, junto al botón *Filtrar*. Como no hay rango por defecto, la página sin parámetros es el listado completo. *(Añadido el 2026-12-08, a pedido del usuario.)*
 
 ### Filtro de usuario
 
@@ -225,6 +227,7 @@ Automáticos (`make test`, `make stan`):
 - [x] `PaymentReceiptsAdminPageTest`: una fila del CSV lleva los seis valores del snapshot, y celdas vacías cuando el JSON no es válido.
 - [x] `PaymentReceiptsAdminPageTest`: una celda que empieza por `=`, `+`, `-` o `@` sale neutralizada.
 - [x] `PaymentReceiptsAdminPageTest`: el CSV no contiene el código de seguridad.
+- [x] `PaymentReceiptsAdminPageTest`: el enlace *Limpiar* apunta a `admin/content/payment-receipts` sin parámetros, aunque haya filtros activos.
 - [x] `PaymentBillingFormTest`: el bloque del formulario lleva "Ver comprobante" hacia la versión más alta cuando hay comprobante y acceso; no lo lleva sin comprobante ni sin acceso.
 - [x] `ModuleContractTest` pasa con el include nuevo. PHPStan sin errores nuevos.
 
@@ -239,6 +242,7 @@ Manuales en local (`make up`):
 - [x] El filtro de usuario encuentra un comprobante por el nombre con tilde de su snapshot, y otro por el correo de la cuenta del pagador.
 - [x] El filtro de usuario encuentra el comprobante de un pago del back office cuyo titular no tiene cuenta.
 - [x] Los filtros sobreviven al pasar de página.
+- [ ] Con filtros de usuario y vivienda activos, *Limpiar* vuelve al listado completo y deja los campos vacíos.
 - [x] Con filtros activos, el CSV tiene exactamente las filas del listado sumando todas sus páginas; sin filtros, todas las versiones.
 - [ ] El CSV se abre en una hoja de cálculo con las tildes correctas.
 - [x] El enlace al PDF del detalle abre el archivo; en un `voided` abre el PDF con la marca "ANULADO".
@@ -274,6 +278,7 @@ Manuales en local (`make up`):
 21. **Sí: el CSV sigue las reglas del de la SPEC 132 y comparte la consulta con la página.** Un solo criterio de filtros para pantalla y archivo.
 22. **Sí: el CSV lleva los seis datos de facturación; no: el código de seguridad.** Decisión del usuario. Los datos son lo que el operador necesita cruzar. El código sirve para verificar un comprobante y no debe circular en hojas de cálculo.
 23. **Sí: reutilizar `myapi_payments_admin_csv_cell()` cargando su include; no: moverlo ni duplicarlo.** Decisión del usuario. Es un helper de `includes/`, no de un recurso.
+24. **Sí: enlace *Limpiar* en este listado; no: en los demás listados del back office.** Decisión del usuario (2026-12-08). Con ocho filtros combinados con AND es fácil dejar uno activo sin verlo. Es un enlace a la página sin parámetros, sin JavaScript. Los otros listados siguen sin él; llevarlo a todos va en otra spec.
 
 ---
 
@@ -299,6 +304,7 @@ Manuales en local (`make up`):
 - Origen de los datos de facturación.
 - Comprobante en el reporte de pagos.
 - Ordenación por columnas y acciones masivas.
+- Enlace *Limpiar* en los demás listados del back office.
 - Cambios de schema, endpoints de la API y Views.
 
 Cada una de estas cosas, cuando llegue, va en su propia spec.

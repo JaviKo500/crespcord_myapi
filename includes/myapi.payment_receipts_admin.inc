@@ -838,7 +838,27 @@ function myapi_payment_receipts_admin_filter_form($form, &$form_state, $filters,
     '#value' => t('Filtrar'),
   ];
 
+  $form['clear'] = [
+    '#markup' => myapi_payment_receipts_admin_clear_link(),
+  ];
+
   return $form;
+}
+
+/**
+ * The 'Limpiar' link next to the 'Filtrar' button.
+ *
+ * The filters live in the URL, so clearing them is a link to the list with no
+ * query string: no JavaScript and nothing to submit. With no default date
+ * range (decision 13), the bare page is the unfiltered list.
+ *
+ * @return string
+ *   Already escaped; l() escapes the link text.
+ */
+function myapi_payment_receipts_admin_clear_link() {
+  return l(t('Limpiar'), 'admin/content/payment-receipts', [
+    'attributes' => ['class' => ['myapi-payment-receipts-clear']],
+  ]);
 }
 
 /* ---------------------------------------------------------------------------
