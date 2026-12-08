@@ -4,6 +4,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../includes/myapi.i18n.inc';
 require_once __DIR__ . '/../../includes/myapi.flood.inc';
+require_once __DIR__ . '/../../includes/myapi.request.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_pdf.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_verify.inc';
@@ -93,6 +94,7 @@ class PaymentReceiptVerifyTest extends TestCase {
         'type'        => 'pagos',
         'title'       => 'Pago 5123',
         'field_valor' => [LANGUAGE_NONE => [['value' => '125.5']]],
+        'field_fecha_de_pago' => [LANGUAGE_NONE => [['value' => '2026-07-03 00:00:00']]],
       ],
       self::CONDOMINIUM => [
         'nid'   => self::CONDOMINIUM,
@@ -250,11 +252,11 @@ class PaymentReceiptVerifyTest extends TestCase {
    * The six data of the result.
    * ---------------------------------------------------------------------- */
 
-  public function testResultHasExactlyTheSixKeys() {
+  public function testResultHasExactlyTheSevenKeys() {
     $this->seedReceipts($this->receiptRow());
 
     $this->assertSame(
-      ['result', 'number', 'version', 'issued', 'amount', 'condominium'],
+      ['result', 'number', 'paid', 'version', 'issued', 'amount', 'condominium'],
       array_keys(myapi_payment_receipt_verify_lookup(self::CODE))
     );
   }
@@ -266,6 +268,7 @@ class PaymentReceiptVerifyTest extends TestCase {
       [
         'result'      => 'valid',
         'number'      => '000277',
+        'paid'        => '03/07/2026',
         'version'     => 2,
         'issued'      => 1796120100,
         'amount'      => '$125.50',
@@ -282,6 +285,7 @@ class PaymentReceiptVerifyTest extends TestCase {
     $found = myapi_payment_receipt_verify_lookup(self::CODE);
 
     $this->assertSame('—', $found['amount']);
+    $this->assertSame('—', $found['paid']);
     $this->assertSame('voided', $found['result']);
     $this->assertSame('Conjunto Los Álamos', $found['condominium']);
   }
@@ -304,7 +308,10 @@ class PaymentReceiptVerifyTest extends TestCase {
       self::CONDOMINIUM => ['nid' => self::CONDOMINIUM, 'type' => 'condominio', 'title' => 'Conjunto Los Álamos'],
     ]);
 
-    $this->assertSame('—', myapi_payment_receipt_verify_lookup(self::CODE)['amount']);
+    $found = myapi_payment_receipt_verify_lookup(self::CODE);
+
+    $this->assertSame('—', $found['amount']);
+    $this->assertSame('—', $found['paid'], 'a payment without date leaves a dash too');
   }
 
   public function testResultCarriesNothingFromTheBillingSnapshotNorTheCode() {
@@ -352,9 +359,14 @@ class PaymentReceiptVerifyTest extends TestCase {
 
     $this->assertTrue($response['exited']);
     $this->assertSame(200, $response['status']);
-    foreach (['Comprobante válido', '000277', '$125.50', 'Conjunto Los Álamos', date('d/m/Y', 1796120100)] as $text) {
+    foreach (['Comprobante válido', '000277', '03/07/2026', '$125.50', 'Conjunto Los Álamos', date('d/m/Y', 1796120100)] as $text) {
       $this->assertStringContainsString($text, $response['output']);
     }
+    $this->assertStringContainsString(
+      '<dd>000277</dd></div><div class="row"><dt>Fecha de pago</dt><dd>03/07/2026</dd></div><div class="row"><dt>Versión</dt>',
+      $response['output'],
+      'the payment date sits between the number and the version'
+    );
     $this->assertStringContainsString('<dt>Versión</dt><dd>2</dd>', $response['output']);
   }
 
@@ -422,6 +434,9 @@ class PaymentReceiptVerifyTest extends TestCase {
       $this->assertSame('no-referrer', $response['headers']['Referrer-Policy']);
       $this->assertSame('noindex, nofollow', $response['headers']['X-Robots-Tag']);
       $this->assertSame('text/html; charset=utf-8', $response['headers']['Content-Type']);
+      $this->assertSame('DENY', $response['headers']['X-Frame-Options']);
+      $this->assertStringContainsString("frame-ancestors 'none'", $response['headers']['Content-Security-Policy']);
+      $this->assertStringContainsString("default-src 'none'", $response['headers']['Content-Security-Policy']);
     }
   }
 
@@ -462,6 +477,26 @@ class PaymentReceiptVerifyTest extends TestCase {
 
     $this->assertStringContainsString('&lt;b&gt;Álamos&lt;/b&gt; &amp; Co', $html);
     $this->assertStringNotContainsString('<b>', $html);
+  }
+
+  public function testExtraPathSegmentsAreTheSameNotFound() {
+    $this->seedReceipts($this->receiptRow());
+    $unknown = $this->verify('AAAAAAAAAAAAAAAAAAAA');
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow()]]);
+    $GLOBALS['myapi_test_flood_calls'] = [];
+
+    $response = myapi_test_capture(function () {
+      myapi_payment_receipt_verify_page(self::CODE, 'anything', 'else');
+    });
+
+    $this->assertSame(404, $response['status']);
+    $this->assertSame($unknown['output'], $response['output']);
+    $this->assertSame([], myapi_test_db_queries(), 'the receipt is not even looked up');
+    $this->assertSame(
+      ['is_allowed', 'register'],
+      array_column($GLOBALS['myapi_test_flood_calls'], 'call'),
+      'it counts towards the attempt limit like any other miss'
+    );
   }
 
   public function testResultPageRejectsAWriteMethod() {

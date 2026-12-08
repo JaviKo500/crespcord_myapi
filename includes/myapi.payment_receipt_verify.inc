@@ -11,7 +11,8 @@
  *
  * NOTHING FROM THE BILLING SNAPSHOT EVER LEAVES THIS FILE. The URL is opened
  * by whoever holds a photo of the QR, so the result is the receipt number, its
- * version, its date, the amount and the condominium, and nothing else.
+ * payment date, its version, its issue date, the amount and the condominium,
+ * and nothing else.
  */
 
 /**
@@ -73,8 +74,8 @@ function myapi_payment_receipt_verify_code_is_valid($code) {
  * A malformed code returns before any query: the database is never asked
  * about a value that cannot be a code.
  *
- * The amount and the condominium are read live, from the payment node and the
- * condominium node: the receipt row does not store them. When either node is
+ * The payment date, the amount and the condominium are read live, from the
+ * payment node and the condominium node: the receipt row does not store them. When either node is
  * gone its datum is MYAPI_PAYMENT_RECEIPT_VERIFY_MISSING and the result does
  * not change.
  *
@@ -85,6 +86,8 @@ function myapi_payment_receipt_verify_code_is_valid($code) {
  *   NULL when not found, or exactly these keys:
  *   - result: 'valid', 'voided' or 'superseded'.
  *   - number: the receipt number label.
+ *   - paid: field_fecha_de_pago of the payment as the PDF prints it
+ *     ("03/07/2026"): the one date that is on the paper.
  *   - version: the version of the row, int.
  *   - issued: the 'created' timestamp of the row, int.
  *   - amount: field_valor of the payment as the PDF prints it ("$125.50").
@@ -121,6 +124,7 @@ function myapi_payment_receipt_verify_lookup($code) {
   return [
     'result'      => $results[$status],
     'number'      => myapi_payment_receipt_number_label($row->number),
+    'paid'        => myapi_payment_receipt_verify_payment_date($row->payment_nid),
     'version'     => (int) $row->version,
     'issued'      => (int) $row->created,
     'amount'      => myapi_payment_receipt_verify_amount($row->payment_nid),
@@ -148,6 +152,33 @@ function myapi_payment_receipt_verify_amount($payment_nid) {
   $amount = myapi_payment_receipt_pdf_amount(myapi_payment_receipt_pdf_field($node, 'field_valor', 'value'));
 
   return $amount === '' ? MYAPI_PAYMENT_RECEIPT_VERIFY_MISSING : '$' . $amount;
+}
+
+/**
+ * The payment date of a payment, formatted as the receipt PDF prints it.
+ *
+ * It is the only date printed on the receipt, so it is the one a person can
+ * compare with the paper; the issue date of the row is not on it.
+ *
+ * @param int $payment_nid
+ *   The payment (pagos) node id.
+ *
+ * @return string
+ *   "03/07/2026", or the placeholder when the node or its date is missing.
+ */
+function myapi_payment_receipt_verify_payment_date($payment_nid) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_pdf');
+
+  $node = node_load((int) $payment_nid);
+  if (!$node) {
+    return MYAPI_PAYMENT_RECEIPT_VERIFY_MISSING;
+  }
+
+  $date = myapi_payment_receipt_pdf_date_numeric(
+    myapi_payment_receipt_pdf_date(myapi_payment_receipt_pdf_field($node, 'field_fecha_de_pago', 'value'))
+  );
+
+  return $date === '' ? MYAPI_PAYMENT_RECEIPT_VERIFY_MISSING : $date;
 }
 
 /**
@@ -188,6 +219,7 @@ function myapi_payment_receipt_verify_texts($lang = NULL) {
     'not_found'          => 'receipt_verify_not_found',
     'too_many_attempts'  => 'receipt_verify_too_many_attempts',
     'label_number'       => 'receipt_verify_label_number',
+    'label_paid'         => 'receipt_verify_label_paid',
     'label_version'      => 'receipt_verify_label_version',
     'label_issued'       => 'receipt_verify_label_issued',
     'label_amount'       => 'receipt_verify_label_amount',
@@ -249,8 +281,11 @@ function myapi_payment_receipt_verify_form_page() {
  *
  * @param mixed $code
  *   The path argument, not yet normalized.
+ * @param mixed ...$extra
+ *   Path segments after the code, which Drupal appends to the arguments. Any
+ *   of them makes the request "not found".
  */
-function myapi_payment_receipt_verify_page($code = '') {
+function myapi_payment_receipt_verify_page($code = '', ...$extra) {
   if (!myapi_payment_receipt_verify_method_is_read()) {
     myapi_payment_receipt_verify_send(myapi_payment_receipt_verify_html('form'), 405, ['Allow' => 'GET, HEAD']);
   }
@@ -265,7 +300,9 @@ function myapi_payment_receipt_verify_page($code = '') {
   }
   myapi_flood_register('myapi_receipt_verify_ip', $ip, 'myapi_flood_receipt_verify_ip_window');
 
-  $found = myapi_payment_receipt_verify_lookup($code);
+  // One URL per receipt: verificar/<code>/anything is not a second address of
+  // the same page. Checked after the limit, so it counts like any other miss.
+  $found = $extra ? NULL : myapi_payment_receipt_verify_lookup($code);
 
   if ($found === NULL) {
     myapi_payment_receipt_verify_send(myapi_payment_receipt_verify_html('not_found'), 404);
@@ -300,17 +337,17 @@ function myapi_payment_receipt_verify_path($code = '') {
  * @return bool
  */
 function myapi_payment_receipt_verify_method_is_read() {
-  $method = isset($_SERVER['REQUEST_METHOD']) ? strtoupper((string) $_SERVER['REQUEST_METHOD']) : 'GET';
+  module_load_include('inc', 'myapi', 'includes/myapi.request');
 
-  return $method === 'GET' || $method === 'HEAD';
+  return in_array(myapi_request_method(), ['GET', 'HEAD'], TRUE);
 }
 
 /**
  * Sends one response of the verification page and ends the request.
  *
- * The three privacy headers go on EVERY response, the redirect and the errors
+ * The privacy headers go on EVERY response, the redirect and the errors
  * included: the URL carries the security code, so it must not be cached, sent
- * as a referrer to another site, or indexed.
+ * as a referrer to another site, indexed, or framed by another page.
  *
  * @param string $html
  *   The full document; '' for a redirect.
@@ -333,6 +370,12 @@ function myapi_payment_receipt_verify_send($html, $status, array $headers = []) 
   drupal_add_http_header('Cache-Control', 'no-store');
   drupal_add_http_header('Referrer-Policy', 'no-referrer');
   drupal_add_http_header('X-Robots-Tag', 'noindex, nofollow');
+  // The page exits before drupal_deliver_html_page(), which is what normally
+  // sends X-Frame-Options, so framing is refused here. The policy also states
+  // what the document is made of: inline styles, one inline image, a form
+  // that posts to this site, and nothing else.
+  drupal_add_http_header('X-Frame-Options', 'DENY');
+  drupal_add_http_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   foreach ($headers as $name => $value) {
     drupal_add_http_header($name, $value);
   }
@@ -373,6 +416,7 @@ function myapi_payment_receipt_verify_html($state, $data = NULL) {
   if (isset($with_data[$state]) && is_array($data)) {
     $rows = [
       'label_number'      => $data['number'],
+      'label_paid'        => $data['paid'],
       'label_version'     => (string) $data['version'],
       'label_issued'      => format_date((int) $data['issued'], 'custom', 'd/m/Y'),
       'label_amount'      => $data['amount'],
