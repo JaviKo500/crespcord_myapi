@@ -134,6 +134,27 @@ function myapi_payment_receipt_verify_url($security_code) {
 }
 
 /**
+ * The issue date of a receipt version as people read it: "08/12/2026".
+ *
+ * One definition for the PDF and the public verification page (SPEC 147):
+ * the date printed on the paper and the one the page shows are compared by a
+ * person, so they are formatted by the same function, in the site timezone.
+ *
+ * @param int|string|null $created
+ *   The 'created' timestamp of the {myapi_payment_receipts} row.
+ *
+ * @return string
+ *   dd/mm/yyyy, or '' when the row has no usable timestamp.
+ */
+function myapi_payment_receipt_issued_label($created) {
+  if (!is_numeric($created) || (int) $created <= 0) {
+    return '';
+  }
+
+  return format_date((int) $created, 'custom', 'd/m/Y');
+}
+
+/**
  * Generates the security code of a receipt version.
  *
  * One byte of drupal_random_bytes() per character, masked with & 31. The mask

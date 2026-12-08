@@ -34,6 +34,8 @@
  *       'security_code' => string (raw; the QR carries its verification
  *         URL, SPEC 147),
  *       'barcode' => string "{condominium_nid}-{number}",
+ *       'issued' => string "dd/mm/yyyy" from the row's 'created' ('' when
+ *         absent); printed in the closing line (SPEC 147),
  *       'status' => string (myapi_payment_receipts.status; 'voided' draws
  *         the "ANULADO" watermark, SPEC 145),
  *     ],
@@ -139,6 +141,7 @@ function myapi_payment_receipt_pdf_data($receipt_id) {
       'version'       => $version,
       'security_code' => myapi_payment_receipt_pdf_text(isset($receipt->security_code) ? $receipt->security_code : ''),
       'barcode'       => $condominium_nid . '-' . $number,
+      'issued'        => myapi_payment_receipt_issued_label(isset($receipt->created) ? $receipt->created : NULL),
       'status'        => myapi_payment_receipt_pdf_text(isset($receipt->status) ? $receipt->status : ''),
     ],
     'condominium' => $condominium_data,
@@ -474,6 +477,7 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $version = isset($receipt['version']) ? (int) $receipt['version'] : 1;
   $security_code = myapi_payment_receipt_pdf_text(isset($receipt['security_code']) ? $receipt['security_code'] : '');
   $barcode = myapi_payment_receipt_pdf_text(isset($receipt['barcode']) ? $receipt['barcode'] : '');
+  $issued = myapi_payment_receipt_pdf_text(isset($receipt['issued']) ? $receipt['issued'] : '');
   $status = myapi_payment_receipt_pdf_text(isset($receipt['status']) ? $receipt['status'] : '');
 
   // --- Load TCPDF lazily -------------------------------------------------
@@ -701,7 +705,9 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $pdf->SetTextColorArray($c['muted']);
   $pdf->SetFont('dejavusans', '', 6.5);
   $pdf->SetXY($left, 280);
-  $pdf->Cell($width, 4, 'Comprobante generado electrónicamente · Conserve este documento como respaldo de su pago.', 0, 1, 'C');
+  // The issue date goes here (SPEC 147): it is the date the verification page
+  // shows, so the paper carries it too. Without it the line reads as before.
+  $pdf->Cell($width, 4, 'Comprobante generado electrónicamente' . ($issued === '' ? '' : ' el ' . $issued) . ' · Conserve este documento como respaldo de su pago.', 0, 1, 'C');
 
   // -------------------------------------------------------------- watermark
   // Last, so it sits on top of everything else (SPEC 145).

@@ -418,7 +418,7 @@ function myapi_payment_receipt_verify_html($state, $data = NULL) {
       'label_number'      => $data['number'],
       'label_paid'        => $data['paid'],
       'label_version'     => (string) $data['version'],
-      'label_issued'      => format_date((int) $data['issued'], 'custom', 'd/m/Y'),
+      'label_issued'      => myapi_payment_receipt_issued_label($data['issued']),
       'label_amount'      => $data['amount'],
       'label_condominium' => $data['condominium'],
     ];

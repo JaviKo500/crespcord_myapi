@@ -80,6 +80,7 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
     'version'       => 1,                    // int, >=1
     'security_code' => 'K7M2…',              // string, raw 20 chars; the QR carries its verification URL
     'barcode'       => '42-277',             // "{condominium_nid}-{number}"
+    'issued'        => '08/12/2026',         // row 'created' as dd/mm/yyyy, '' if absent
     'status'        => 'generated',          // myapi_payment_receipts.status; 'voided' draws the watermark
   ],
   'condominium' => [
@@ -194,8 +195,11 @@ One page, drawn with TCPDF primitives (`Rect`, `RoundedRect`, `Line`,
   `docs/payment-receipt-verify.md`) with "Verifique este comprobante" / "Escanee el
   código QR para confirmar su autenticidad."; Code128 of
   `{condominium_nid}-{number}` on the right with its value below; and a
-  closing line "Comprobante generado electrónicamente · Conserve este
-  documento como respaldo de su pago."
+  closing line "Comprobante generado electrónicamente el 08/12/2026 ·
+  Conserve este documento como respaldo de su pago." The date is the issue
+  date of the version (`created` of the row, SPEC 147), formatted by
+  `myapi_payment_receipt_issued_label()`, the same function the verification
+  page uses; a row without `created` prints the line without " el …".
 
 - **Watermark (SPEC 145):** when `receipt.status` is `voided`, the word
   **"ANULADO"** is drawn last, on top of everything: centred on the page,
@@ -264,7 +268,8 @@ all-optional-empty `$data`; metadata title `Comprobante de pago 277`; creator
 `voided` PDF draws "ANULADO" and keeps the rest of the document; `generated`,
 `pending`, `superseded` and no status do not. The content streams are
 compressed and the text is UTF-16BE, so the test inflates them to look for it.
-QR (SPEC 147): the content is the verification URL of the row's
+Issue date (SPEC 147): `receipt.issued` in the data, the closing line with
+and without it, and a voided PDF keeps it. QR (SPEC 147): the content is the verification URL of the row's
 `security_code`, `''` without a code, and the production URL fits a version 4
 QR (33 modules); the QR itself is vector rectangles and is not decoded by the
 suite. `ModuleContractTest` passes with the new include.

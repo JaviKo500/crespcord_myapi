@@ -16,6 +16,7 @@
 - **`includes/myapi.payment_receipt.inc`** (modificar):
   - `myapi_payment_receipt_verify_url($security_code)`: arma la URL absoluta de verificación. Vive con el modelo porque la usan el PDF y la página.
   - Constante con la base por defecto de la URL: `https://sistema.crespcord.com`.
+  - `myapi_payment_receipt_issued_label($created)`: la fecha de emisión como `dd/mm/aaaa`. La usan el PDF y la página, para que coincidan.
 - **`myapi.module`** (modificar, solo rutas):
   - `verificar` → página con el campo para pegar el código.
   - `verificar/%` → resultado de la verificación de un código.
@@ -33,7 +34,7 @@
   - Campo manual: en `verificar` y bajo cada resultado. Acepta el código con espacios, guiones o minúsculas, lo normaliza y redirige a `verificar/<código>`.
 - **Límite de intentos**: 30 consultas por IP y hora con `myapi_flood_is_allowed()` / `myapi_flood_register()`, configurable por variable. Al superarlo, la página responde 429 "Demasiados intentos". Cuenta toda consulta a `verificar/%`, válida o no.
 - **`includes/myapi.flood.inc`** (modificar): valor por defecto del límite nuevo.
-- **`includes/myapi.payment_receipt_pdf.inc`** (modificar): el QR pasa a llevar la URL de verificación en lugar del código en crudo. Mismo tamaño, mismo nivel de corrección y mismo texto del pie.
+- **`includes/myapi.payment_receipt_pdf.inc`** (modificar): el QR pasa a llevar la URL de verificación en lugar del código en crudo. Mismo tamaño, mismo nivel de corrección y mismo texto junto al QR. Además, la línea de cierre imprime la fecha de emisión: "Comprobante generado electrónicamente el dd/mm/aaaa · Conserve este documento como respaldo de su pago."
 - **`includes/myapi.i18n.inc`** (modificar): claves `es`/`en` de la página.
 - **Variable `myapi_receipt_verify_base_url`**: base de la URL impresa. Sin definir, vale la constante de producción.
 - **`scripts/local/gen-settings.sh`** (modificar): `$conf['myapi_receipt_verify_base_url'] = 'http://localhost:8080';` en el `settings.php` local.
@@ -182,6 +183,7 @@ Cada paso deja el sistema funcional y los tests en verde.
 - [x] El HTML de "no encontrado" es idéntico para código inexistente, mal formado, `pending` y `failed`.
 - [x] La consulta 31 de una misma IP en una hora responde 429; `verificar` a secas no cuenta.
 - [x] `PaymentReceiptPdfTest`: el contenido del QR es la URL de verificación del `security_code` de la fila.
+- [ ] `PaymentReceiptPdfTest`: la línea de cierre del PDF lleva "generado electrónicamente el dd/mm/aaaa" con el `created` de la fila, y sin fecha queda como antes.
 - [x] `ModuleContractTest`: `verificar` y `verificar/%` existen, son públicas y `MENU_CALLBACK`.
 - [x] `make test` y `make stan` pasan sin errores ni avisos nuevos.
 
@@ -196,6 +198,7 @@ Cada paso deja el sistema funcional y los tests en verde.
 - [x] La página no muestra menús, bloques ni pie del tema de Drupal, y se lee sin zoom a 375 px de ancho.
 - [x] Con `Accept-Language: en` los textos salen en inglés; sin cabecera, en español.
 - [x] Un comprobante emitido en local tras el cambio: su QR, leído con un lector, contiene `http://localhost:8080/verificar/<código>`.
+- [ ] Ese mismo PDF lleva en la línea de cierre la fecha de emisión, igual a la que muestra su página de verificación.
 - [x] El PDF de un comprobante emitido antes del cambio no se ha modificado: mismo `pdf_fid` y mismo archivo.
 - [x] Las páginas no generan `Warning`, `Notice` ni `Deprecated` en el watchdog.
 
@@ -213,20 +216,20 @@ Cada paso deja el sistema funcional y los tests en verde.
 1. **Sí: página web pública, sin login ni app.** Quien verifica suele ser un tercero (administración, contador, comprador de la vivienda) que no tiene la app. Descartado: escáner dentro de la app con endpoint autenticado; puede ir en otra spec.
 2. **Sí: HTML servido por Drupal, sin endpoint JSON.** Nadie consume hoy un JSON de verificación. Es la única ruta del módulo fuera de `api/v1/` y del back office, y por ser HTML no usa `myapi_respond()` / `myapi_error()`: esa regla aplica a los recursos de la API.
 3. **Sí: ruta en español, `verificar`.** Es una URL que ve el usuario final, impresa en un documento en español. La convención de rutas en inglés es para `api/v1/`.
-4. **Sí: datos mínimos.** Resultado, número, fecha de pago, versión, fecha de emisión, importe y condominio: lo justo para cotejar con el papel. La fecha de pago se añadió tras la revisión: es la única fecha impresa en el PDF, que no lleva la de emisión. Descartado: vivienda, pagador enmascarado y datos del `billing_snapshot`; la URL la abre cualquiera que tenga una foto del QR.
+4. **Sí: datos mínimos.** Resultado, número, fecha de pago, versión, fecha de emisión, importe y condominio: lo justo para cotejar con el papel. La fecha de pago se añadió tras la revisión, porque era la única fecha impresa en el PDF. Después se añadió también la fecha de emisión al PDF, en la línea de cierre, para que las dos fechas de la página estén en el papel. Descartado: vivienda, pagador enmascarado y datos del `billing_snapshot`; la URL la abre cualquiera que tenga una foto del QR.
 5. **Sí: `pending`, `failed`, inexistente y mal formado responden lo mismo.** Un 404 idéntico no revela si un código existe.
 6. **Sí: `superseded` tiene su propio resultado, aunque hoy ningún código lo produce.** La SPEC 145 deja la versión anterior en `voided`. El estado existe en el modelo desde la SPEC 138 y la página no debe fallar el día que se use.
 7. **No: enlazar la versión `superseded` con la que la reemplazó.** Daría a quien tiene un PDF viejo el camino hacia el código del nuevo.
 8. **No: regenerar los PDF ya emitidos.** Ya se enviaron por correo; cambiar el archivo guardado lo haría distinto de la copia del pagador. Se verifican con el campo manual.
 9. **Sí: campo manual en la página.** Es la única vía para los PDF anteriores, cuyo QR muestra el código en crudo.
-10. **No: imprimir el código ni la dirección en el PDF.** Se mantiene la decisión de la SPEC 139; el pie no cambia.
+10. **No: imprimir el código ni la dirección en el PDF.** Se mantiene la decisión de la SPEC 139. Del pie solo cambia la línea de cierre, que añade la fecha de emisión.
 11. **Sí: base de la URL en una variable con el dominio de producción por defecto.** El PDF se genera en la cola, donde `$base_url` puede valer `http://default`. Descartado: `$base_url`, y dejar el código en crudo cuando la variable falte.
 12. **Sí: local imprime `http://localhost:8080`.** Lo fija `gen-settings.sh`, para que un comprobante de prueba no apunte a producción.
 13. **Sí: el importe y el condominio se leen en vivo**, del nodo del pago y del nodo del condominio. La fila del comprobante no guarda el importe y esta spec no cambia el schema. Ver riesgos.
 14. **Sí: condominio por el título del nodo**, no por la razón social de sus datos fiscales.
 15. **Sí: límite de 30 consultas por IP y hora.** Con 100 bits adivinar un código es inviable; el límite acota el coste de la página pública, no protege el código. Sin CAPTCHA.
 16. **Sí: el QR cambia en el último paso del plan.** Ningún PDF sale con una URL que todavía no responde.
-17. **Sí: un PDF anulado regenerado desde ahora lleva el QR nuevo.** Pasa por el mismo generador. No cuenta como regenerar los ya emitidos.
+17. **Sí: un PDF anulado regenerado desde ahora lleva el QR nuevo y la fecha de emisión.** Pasa por el mismo generador. No cuenta como regenerar los ya emitidos.
 18. **No: registrar las verificaciones.** No hay requisito de auditoría, y guardaría IPs de terceros sin necesidad.
 
 ---

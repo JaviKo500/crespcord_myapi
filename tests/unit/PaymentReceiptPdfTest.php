@@ -109,6 +109,7 @@ class PaymentReceiptPdfTest extends TestCase {
     $this->assertSame(1, $data['receipt']['version']);
     $this->assertSame('K7M2AAAAAAAAAAAAAAAB', $data['receipt']['security_code']);
     $this->assertSame('42-277', $data['receipt']['barcode']);
+    $this->assertSame(date('d/m/Y', 1750000000), $data['receipt']['issued']);
 
     $this->assertSame('Condominio Galicia', $data['condominium']['name']);
     $this->assertSame('0999999999001', $data['condominium']['ruc']);
@@ -523,6 +524,44 @@ class PaymentReceiptPdfTest extends TestCase {
     $pdf = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => ['status' => 'voided', 'version' => 2]]));
     $this->assertStringContainsString('Comprobante de pago 277', $pdf);
     $this->assertTrue(self::pdfDrawsText($pdf, '42-277'));
+  }
+
+  // --- Issue date (SPEC 147) ------------------------------------------------
+
+  public function testIssuedLabelIsTheSameDateThePageShows(): void {
+    $this->assertSame(date('d/m/Y', 1796120100), myapi_payment_receipt_issued_label(1796120100));
+    $this->assertSame(date('d/m/Y', 1796120100), myapi_payment_receipt_issued_label('1796120100'));
+  }
+
+  public function testIssuedLabelIsEmptyWithoutATimestamp(): void {
+    foreach ([NULL, '', 0, '0', 'abc'] as $created) {
+      $this->assertSame('', myapi_payment_receipt_issued_label($created));
+    }
+  }
+
+  public function testDataHasEmptyIssuedWhenTheRowHasNoCreated(): void {
+    $data = myapi_payment_receipt_pdf_data($this->seedValidScenario(['created' => 0]));
+
+    $this->assertSame('', $data['receipt']['issued']);
+  }
+
+  public function testClosingLineCarriesTheIssueDate(): void {
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => ['issued' => '08/12/2026']]));
+
+    $this->assertTrue(self::pdfDrawsText($pdf, 'Comprobante generado electrónicamente el 08/12/2026 · Conserve este documento como respaldo de su pago.'));
+  }
+
+  public function testClosingLineWithoutIssueDateReadsAsBefore(): void {
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData());
+
+    $this->assertTrue(self::pdfDrawsText($pdf, 'Comprobante generado electrónicamente · Conserve este documento como respaldo de su pago.'));
+  }
+
+  public function testVoidedReceiptKeepsItsIssueDate(): void {
+    $pdf = myapi_payment_receipt_pdf_build($this->completeData(['receipt' => ['status' => 'voided', 'issued' => '08/12/2026']]));
+
+    $this->assertTrue(self::pdfDrawsText($pdf, 'generado electrónicamente el 08/12/2026'));
+    $this->assertTrue(self::pdfDrawsText($pdf, 'ANULADO'));
   }
 
   // --- QR content (SPEC 147) ------------------------------------------------

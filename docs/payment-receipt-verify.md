@@ -84,9 +84,9 @@ reveals whether a code exists.
 | Label | Source |
 |-------|--------|
 | Comprobante N.º | `myapi_payment_receipt_number_label($row->number)` (`000277`) |
-| Fecha de pago | `field_fecha_de_pago` of the payment node, `dd/mm/yyyy` as the PDF prints it. It is the only date on the paper |
+| Fecha de pago | `field_fecha_de_pago` of the payment node, `dd/mm/yyyy` as the PDF prints it |
 | Versión | `version` of the row |
-| Fecha de emisión | `created` of the row, `dd/mm/yyyy` in the site timezone. Not printed on the PDF |
+| Fecha de emisión | `created` of the row, `dd/mm/yyyy` in the site timezone (`myapi_payment_receipt_issued_label()`). Printed in the closing line of the PDFs issued since SPEC 147; older PDFs do not carry it |
 | Importe | `field_valor` of the payment node, as the PDF prints it (`$125.50`) |
 | Condominio | title of the `condominium_nid` node |
 
