@@ -244,6 +244,9 @@ Drupal arranque, de modo que ningún hook, cron ni cola ve los datos reales:
 
 Además, el `settings.php` local deja sin credenciales OneSignal (no sale ningún
 push), Firebase (el chat responde «no configurado») y fija una clave de bot propia.
+También fija `myapi_receipt_verify_base_url` al sitio local (`LOCAL_BASE_URL`), para
+que el QR de un comprobante emitido en local lleve `http://localhost:8080/verificar/…`
+y no la dirección de producción.
 Como red de seguridad, `drupal_http_request()` va a un proxy inexistente: cualquier
 llamada saliente de Drupal falla al instante.
 
@@ -479,6 +482,11 @@ Estás dentro del contenedor con otro usuario. Usa `make shell` o `scripts/local
   `myapi_service_request_deep_link_base`): producción los fija en su `settings.php`;
   en local valen los valores por defecto del módulo salvo que se definan en
   `.local/settings.overrides.php`.
+- **URL de verificación de comprobantes** (`myapi_receipt_verify_base_url`):
+  producción no la define y vale `https://sistema.crespcord.com`; en local la fija el
+  `settings.php` generado. Un móvil no puede abrir `localhost`, así que escanear el QR
+  con la cámara solo se prueba en producción; en local se abre la URL en el navegador.
+  Tras cambiar `gen-settings.sh` hay que regenerar el fichero con `make settings`.
 - **InnoDB buffer pool de 768 MB** (128 MB en producción): solo afecta a la velocidad.
 - **Apache**: un bloque extra (`docker/web/myapi-local.conf`) niega por HTTP todo el
   directorio del módulo salvo `css/`, `js/` y `assets/`, porque aquí el módulo es el

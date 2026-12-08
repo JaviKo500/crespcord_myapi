@@ -78,7 +78,7 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
   'receipt' => [
     'number'        => 277,                  // int
     'version'       => 1,                    // int, >=1
-    'security_code' => 'K7M2…',              // string, raw 20 chars -> QR
+    'security_code' => 'K7M2…',              // string, raw 20 chars; the QR carries its verification URL
     'barcode'       => '42-277',             // "{condominium_nid}-{number}"
     'status'        => 'generated',          // myapi_payment_receipts.status; 'voided' draws the watermark
   ],
@@ -187,8 +187,11 @@ One page, drawn with TCPDF primitives (`Rect`, `RoundedRect`, `Line`,
   Fecha de pago (`03/07/2026`) / Código del comprobante
   (`{condominium_nid}-{number}`).
 - **Detalle** (`payment.detail`) is collected in `$data` but not printed.
-- **Footer:** QR of the raw `security_code` (error-correction **M**; the code
-  is not printed as text) with "Verifique este comprobante" / "Escanee el
+- **Footer:** QR of the public verification URL of the `security_code`,
+  `{base}/verificar/{security_code}` (SPEC 147,
+  `myapi_payment_receipt_pdf_qr_content()`; error-correction **M**, 22 mm;
+  neither the code nor the address is printed as text; see
+  `docs/payment-receipt-verify.md`) with "Verifique este comprobante" / "Escanee el
   código QR para confirmar su autenticidad."; Code128 of
   `{condominium_nid}-{number}` on the right with its value below; and a
   closing line "Comprobante generado electrónicamente · Conserve este
@@ -237,7 +240,9 @@ the container `.local` is a root-owned volume; the resulting file is
 `.local/receipt-preview/receipt-{id}.pdf`.)
 
 Manual checks: A4 portrait, single page, laid out as in the template above;
-scan QR on a phone → exactly `security_code`; scan Code128 → exactly
+scan QR with a reader → exactly `http://localhost:8080/verificar/{security_code}`
+(a phone cannot open `localhost`; a PDF issued before SPEC 147 still gives the
+raw `security_code`); scan Code128 → exactly
 `{condominium_nid}-{number}`; `field_logo` shown / no slot without it; empty
 RUC/phone/address → `—`; tildes; `version=2` → "Versión: 2", `version=1` →
 none. For the watermark, cancel a completed payment from the back office and
@@ -258,7 +263,11 @@ all-optional-empty `$data`; metadata title `Comprobante de pago 277`; creator
 (warnings-as-errors). Watermark (SPEC 145): `receipt.status` in the data; a
 `voided` PDF draws "ANULADO" and keeps the rest of the document; `generated`,
 `pending`, `superseded` and no status do not. The content streams are
-compressed and the text is UTF-16BE, so the test inflates them to look for it. `ModuleContractTest` passes with the new include.
+compressed and the text is UTF-16BE, so the test inflates them to look for it.
+QR (SPEC 147): the content is the verification URL of the row's
+`security_code`, `''` without a code, and the production URL fits a version 4
+QR (33 modules); the QR itself is vector rectangles and is not decoded by the
+suite. `ModuleContractTest` passes with the new include.
 PHPStan `lib/` excluded. `make test`, `make stan`.
 
 Not an endpoint: no route, no doc-block template in `docs/<endpoint>.md`

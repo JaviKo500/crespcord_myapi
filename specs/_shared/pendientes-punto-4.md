@@ -42,6 +42,5 @@ Temas que salieron al definir el punto 4 de la hoja de tareas y que no entran, p
 - Descarga por el propietario u ocupante que no es el pagador (aplazado en la SPEC 143, decisión 1).
 - Descarga de versiones anteriores (`superseded`, o `voided` tras una reemisión) desde la app.
 - Límite de descargas por usuario.
-- URL pública de verificación del código de seguridad del QR (aplazado en la SPEC 138).
 - Backfill de los pagos que ya estaban "Completado" antes del despliegue de la SPEC 140.
 - Reintento manual de un comprobante `failed` desde el back office.

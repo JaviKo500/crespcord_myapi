@@ -90,7 +90,7 @@ One row per emitted version of a payment receipt.
 | `billing_data_id` | int unsigned | yes | — | Source row of `myapi_receipt_billing_data`; `NULL` if the receipt was not built from one: from the profile, or from the payment's own row in `myapi_payment_billing_data` (SPEC 144). Billing rows are never deleted |
 | `payer_uid` | int unsigned | yes | — | Payer resolved at emission (SPEC 140): whose data the snapshot holds and who gets the mail. `NULL` on rows created before SPEC 140. Added by `myapi_update_7054()` |
 | `billing_snapshot` | text | no | — | JSON copy of the payer data at emission |
-| `security_code` | varchar 20 | no | — | Code of the QR and the barcode |
+| `security_code` | varchar 20 | no | — | Code behind the QR: its verification URL (SPEC 147) |
 | `pdf_fid` | int unsigned | yes | — | `file_managed.fid`; `NULL` while there is no PDF |
 | `status` | varchar 16 | no | `pending` | See the receipt states below |
 | `created` | int | no | — | Unix timestamp |
@@ -306,6 +306,23 @@ is an exact multiple of 32, so the code carries about **100 bits** of entropy.
   emission code catches the duplicate and decides how many attempts are
   acceptable. That belongs to the emission spec.
 
+### Verification URL (SPEC 147)
+
+`myapi_payment_receipt_verify_url($security_code)` builds the absolute URL the
+QR carries:
+
+```
+{base}/verificar/{security_code}
+```
+
+- `{base}` is the variable `myapi_receipt_verify_base_url`, defaulting to
+  `MYAPI_PAYMENT_RECEIPT_VERIFY_BASE_URL` (`https://sistema.crespcord.com`),
+  without a trailing slash.
+- It does not use `$base_url` or `url()`: they are not reliable in the queue.
+- An empty code gives `''`, and the PDF draws no QR.
+
+The page behind that URL is documented in `docs/payment-receipt-verify.md`.
+
 ---
 
 ## Installation
@@ -366,5 +383,6 @@ checked on the server, not over HTTP.
 
 This spec does not include: PDF generation, template, QR or barcode drawing;
 emission when a payment is verified; storing the PDF and emailing it; the
-download/verification endpoints; the public URL behind the QR; RUC or cédula
+download endpoints; the public page behind the QR (added later by SPEC 147,
+`docs/payment-receipt-verify.md`); RUC or cédula
 validation; and filling in the fiscal data of the existing condominiums.
