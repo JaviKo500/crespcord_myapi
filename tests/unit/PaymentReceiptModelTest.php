@@ -67,7 +67,11 @@ class PaymentReceiptModelTest extends TestCase {
 
   protected function tearDown(): void {
     myapi_test_node_seed();
-    unset($GLOBALS['myapi_test_receipt_sequences'], $GLOBALS['myapi_test_receipt_sequence_locks']);
+    unset(
+      $GLOBALS['myapi_test_receipt_sequences'],
+      $GLOBALS['myapi_test_receipt_sequence_locks'],
+      $GLOBALS['myapi_test_variables']
+    );
     $GLOBALS['myapi_test_transactions_open'] = 0;
   }
 
@@ -158,6 +162,44 @@ class PaymentReceiptModelTest extends TestCase {
       [['condominium_nid' => 102, 'in_transaction' => TRUE]],
       $GLOBALS['myapi_test_receipt_sequence_locks']
     );
+  }
+
+  public function testVerifyUrlUsesTheProductionBaseByDefault() {
+    unset($GLOBALS['myapi_test_variables']);
+
+    $this->assertSame(
+      'https://sistema.crespcord.com/verificar/K7M2P9QRST4VWXYZ23AB',
+      myapi_payment_receipt_verify_url('K7M2P9QRST4VWXYZ23AB')
+    );
+  }
+
+  public function testVerifyUrlUsesTheBaseFromTheVariable() {
+    $GLOBALS['myapi_test_variables'] = ['myapi_receipt_verify_base_url' => 'http://localhost:8080'];
+
+    $this->assertSame(
+      'http://localhost:8080/verificar/K7M2P9QRST4VWXYZ23AB',
+      myapi_payment_receipt_verify_url('K7M2P9QRST4VWXYZ23AB')
+    );
+  }
+
+  public function testVerifyUrlTrimsTheTrailingSlashOfTheBase() {
+    $GLOBALS['myapi_test_variables'] = ['myapi_receipt_verify_base_url' => 'http://localhost:8080/'];
+
+    $this->assertSame(
+      'http://localhost:8080/verificar/K7M2P9QRST4VWXYZ23AB',
+      myapi_payment_receipt_verify_url('K7M2P9QRST4VWXYZ23AB')
+    );
+  }
+
+  public function testVerifyUrlIsEmptyForAnEmptyCode() {
+    $this->assertSame('', myapi_payment_receipt_verify_url(''));
+    $this->assertSame('', myapi_payment_receipt_verify_url(NULL));
+  }
+
+  public function testVerifyUrlOfAProductionCodeFitsInSixtyCharacters() {
+    unset($GLOBALS['myapi_test_variables']);
+
+    $this->assertSame(60, strlen(myapi_payment_receipt_verify_url(str_repeat('K', 20))));
   }
 
 }

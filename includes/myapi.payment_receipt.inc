@@ -93,6 +93,47 @@ define('MYAPI_PAYMENT_RECEIPT_SECURITY_CODE_LENGTH', 20);
 define('MYAPI_PAYMENT_RECEIPT_SECURITY_CODE_ALPHABET', '23456789ABCDEFGHJKLMNPQRSTUVWXYZ');
 
 /**
+ * Default base of the public verification URL printed in the QR (SPEC 147).
+ *
+ * The production domain, without a trailing slash. The variable
+ * myapi_receipt_verify_base_url overrides it; the local settings.php sets it
+ * to http://localhost:8080 so a test receipt never points at production.
+ */
+define('MYAPI_PAYMENT_RECEIPT_VERIFY_BASE_URL', 'https://sistema.crespcord.com');
+
+/**
+ * Builds the absolute public verification URL of a security code (SPEC 147).
+ *
+ * Lives with the model because both the PDF (the QR content) and the
+ * verification page use it.
+ *
+ * Neither $base_url nor url() is used on purpose: the PDF is rendered by the
+ * queue worker, where $base_url can be http://default, and a wrong domain
+ * printed on a receipt cannot be corrected afterwards.
+ *
+ * @param string $security_code
+ *   The security code of a receipt version.
+ *
+ * @return string
+ *   {base}/verificar/{security_code}, or '' when the code is empty, so the PDF
+ *   draws no QR exactly as it does today for a row without a code.
+ */
+function myapi_payment_receipt_verify_url($security_code) {
+  $security_code = (string) $security_code;
+  if ($security_code === '') {
+    return '';
+  }
+
+  $base = rtrim((string) variable_get('myapi_receipt_verify_base_url', MYAPI_PAYMENT_RECEIPT_VERIFY_BASE_URL), '/');
+  if ($base === '') {
+    // A variable set to an empty value must not print a relative URL.
+    $base = MYAPI_PAYMENT_RECEIPT_VERIFY_BASE_URL;
+  }
+
+  return $base . '/verificar/' . rawurlencode($security_code);
+}
+
+/**
  * Generates the security code of a receipt version.
  *
  * One byte of drupal_random_bytes() per character, masked with & 31. The mask
