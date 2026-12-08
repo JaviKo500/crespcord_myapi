@@ -35,7 +35,7 @@
   - Formato, escape de celdas, lectura por lotes y nombre de archivo con la fecha: las mismas reglas que `myapi_payments_admin_csv_send()` (SPEC 132).
   - El escape de celdas reutiliza `myapi_payments_admin_csv_cell()`, cargando `includes/myapi.payments_admin.inc`. No se mueve ni se duplica.
 - **`includes/myapi.payment_billing.inc`** (modificar): enlace "Ver comprobante" en el bloque "Datos de facturación" del formulario de pago, cuando el pago tiene comprobante y el operador tiene acceso al listado.
-- **`css/myapi.claims.css`** (modificar): `.myapi-payment-receipts-filters` se suma al selector de la fila de filtros, y `.myapi-payment-receipts-clear` da el margen del enlace *Limpiar*.
+- **`css/myapi.claims.css`** (modificar): `.myapi-payment-receipts-filters` se suma al selector de la fila de filtros, y `.myapi-payment-receipts-actions` centra el enlace *Limpiar* con el botón *Filtrar*.
 - **`myapi.info`** (modificar): un `files[]`.
 - **Tests**: `tests/unit/PaymentReceiptsAdminPageTest.php` (nuevo) y ajustes de `PaymentBillingFormTest` y `ModuleContractTest`.
 - **Docs**: `docs/payment-receipts-list.md` (nuevo); `docs/payment-billing-form.md` y `docs/payment-receipt-download.md` (actualizar).

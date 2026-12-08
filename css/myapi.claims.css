@@ -93,10 +93,22 @@
 
 /* ---- Clear link of the receipts list (SPEC 146) ----
  *
- * 'Limpiar' sits after the 'Filtrar' button, on the row's baseline. */
+ * 'Limpiar' sits after the 'Filtrar' button, centred on it. The theme gives a
+ * submit a bottom margin, which a link does not have: the margin moves to the
+ * box the two share, so the button stays where it was and the link lines up
+ * with it. */
+
+.myapi-payment-receipts-actions {
+  display: flex;
+  align-items: center;
+  margin-bottom: 1em;
+}
+
+.myapi-payment-receipts-actions .form-submit {
+  margin-bottom: 0;
+}
 
 .myapi-payment-receipts-clear {
-  margin: 0 0 0.5em 0.5em;
   white-space: nowrap;
 }
 

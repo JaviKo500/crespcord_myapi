@@ -833,12 +833,17 @@ function myapi_payment_receipts_admin_filter_form($form, &$form_state, $filters,
     '#markup' => '<input type="date" name="date_to" value="' . check_plain((string) $filters['date_to']) . '" />',
   ];
 
-  $form['submit'] = [
+  // The button and the 'Limpiar' link share one box, so the CSS can centre
+  // the link on the button whatever margin the theme gives a submit.
+  $form['actions'] = [
+    '#type'       => 'container',
+    '#attributes' => ['class' => ['myapi-payment-receipts-actions']],
+  ];
+  $form['actions']['submit'] = [
     '#type'  => 'submit',
     '#value' => t('Filtrar'),
   ];
-
-  $form['clear'] = [
+  $form['actions']['clear'] = [
     '#markup' => myapi_payment_receipts_admin_clear_link(),
   ];
 
