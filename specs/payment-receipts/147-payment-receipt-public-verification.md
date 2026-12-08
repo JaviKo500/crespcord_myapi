@@ -166,38 +166,38 @@ Cada paso deja el sistema funcional y los tests en verde.
 
 **Tests automáticos (`make test`)**
 
-- [ ] `myapi_payment_receipt_verify_url('K7M2…')` devuelve `https://sistema.crespcord.com/verificar/K7M2…` sin la variable definida.
-- [ ] Con `myapi_receipt_verify_base_url = 'http://localhost:8080/'` devuelve `http://localhost:8080/verificar/K7M2…`, sin doble barra.
-- [ ] Con código vacío devuelve `''`.
-- [ ] Una fila `generated` da `result = valid`; `voided` da `voided`; `superseded` da `superseded`.
-- [ ] Una fila `pending` o `failed` da `NULL`.
-- [ ] Un código de 20 caracteres válidos que no existe da `NULL`.
-- [ ] Un código de 19 o 21 caracteres, o con `0`, `O`, `1` o `I`, da `NULL` sin ejecutar ninguna consulta.
-- [ ] `k7m2-…` con minúsculas, guiones y espacios se normaliza al mismo código y encuentra la fila.
-- [ ] El resultado tiene exactamente las claves `result`, `number`, `paid`, `version`, `issued`, `amount` y `condominium`.
-- [ ] Con el nodo del pago borrado, `amount` y `paid` son "—" y `result` no cambia.
-- [ ] `verificar/<código válido>/x` responde el mismo 404 de "no encontrado" y cuenta para el límite.
-- [ ] Todas las respuestas llevan `X-Frame-Options: DENY` y `frame-ancestors 'none'`.
-- [ ] El HTML de un resultado no contiene ningún valor del `billing_snapshot` (nombre, identificación, teléfono, email, dirección) ni el `security_code`.
-- [ ] El HTML de "no encontrado" es idéntico para código inexistente, mal formado, `pending` y `failed`.
-- [ ] La consulta 31 de una misma IP en una hora responde 429; `verificar` a secas no cuenta.
-- [ ] `PaymentReceiptPdfTest`: el contenido del QR es la URL de verificación del `security_code` de la fila.
-- [ ] `ModuleContractTest`: `verificar` y `verificar/%` existen, son públicas y `MENU_CALLBACK`.
-- [ ] `make test` y `make stan` pasan sin errores ni avisos nuevos.
+- [x] `myapi_payment_receipt_verify_url('K7M2…')` devuelve `https://sistema.crespcord.com/verificar/K7M2…` sin la variable definida.
+- [x] Con `myapi_receipt_verify_base_url = 'http://localhost:8080/'` devuelve `http://localhost:8080/verificar/K7M2…`, sin doble barra.
+- [x] Con código vacío devuelve `''`.
+- [x] Una fila `generated` da `result = valid`; `voided` da `voided`; `superseded` da `superseded`.
+- [x] Una fila `pending` o `failed` da `NULL`.
+- [x] Un código de 20 caracteres válidos que no existe da `NULL`.
+- [x] Un código de 19 o 21 caracteres, o con `0`, `O`, `1` o `I`, da `NULL` sin ejecutar ninguna consulta.
+- [x] `k7m2-…` con minúsculas, guiones y espacios se normaliza al mismo código y encuentra la fila.
+- [x] El resultado tiene exactamente las claves `result`, `number`, `paid`, `version`, `issued`, `amount` y `condominium`.
+- [x] Con el nodo del pago borrado, `amount` y `paid` son "—" y `result` no cambia.
+- [x] `verificar/<código válido>/x` responde el mismo 404 de "no encontrado" y cuenta para el límite.
+- [x] Todas las respuestas llevan `X-Frame-Options: DENY` y `frame-ancestors 'none'`.
+- [x] El HTML de un resultado no contiene ningún valor del `billing_snapshot` (nombre, identificación, teléfono, email, dirección) ni el `security_code`.
+- [x] El HTML de "no encontrado" es idéntico para código inexistente, mal formado, `pending` y `failed`.
+- [x] La consulta 31 de una misma IP en una hora responde 429; `verificar` a secas no cuenta.
+- [x] `PaymentReceiptPdfTest`: el contenido del QR es la URL de verificación del `security_code` de la fila.
+- [x] `ModuleContractTest`: `verificar` y `verificar/%` existen, son públicas y `MENU_CALLBACK`.
+- [x] `make test` y `make stan` pasan sin errores ni avisos nuevos.
 
 **Verificación manual en local (`http://localhost:8080`)**
 
-- [ ] `GET /verificar/<código de un comprobante generated>` responde 200 y muestra "Comprobante válido" con número, fecha de pago, versión, fecha de emisión, importe y condominio.
-- [ ] Tras anular ese pago, la misma URL muestra "Comprobante anulado".
-- [ ] Tras volver a completar el pago, la URL del código viejo sigue mostrando "Comprobante anulado" y la del código nuevo "Comprobante válido".
-- [ ] `GET /verificar/AAAAAAAAAAAAAAAAAAAA` responde 404 "Comprobante no encontrado".
-- [ ] `GET /verificar` muestra solo el campo; pegar un código con guiones redirige a `verificar/<código normalizado>`.
-- [ ] Las respuestas llevan `Cache-Control: no-store`, `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow`.
-- [ ] La página no muestra menús, bloques ni pie del tema de Drupal, y se lee sin zoom a 375 px de ancho.
-- [ ] Con `Accept-Language: en` los textos salen en inglés; sin cabecera, en español.
-- [ ] Un comprobante emitido en local tras el cambio: su QR, leído con un lector, contiene `http://localhost:8080/verificar/<código>`.
-- [ ] El PDF de un comprobante emitido antes del cambio no se ha modificado: mismo `pdf_fid` y mismo archivo.
-- [ ] Las páginas no generan `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] `GET /verificar/<código de un comprobante generated>` responde 200 y muestra "Comprobante válido" con número, fecha de pago, versión, fecha de emisión, importe y condominio.
+- [x] Tras anular ese pago, la misma URL muestra "Comprobante anulado".
+- [x] Tras volver a completar el pago, la URL del código viejo sigue mostrando "Comprobante anulado" y la del código nuevo "Comprobante válido".
+- [x] `GET /verificar/AAAAAAAAAAAAAAAAAAAA` responde 404 "Comprobante no encontrado".
+- [x] `GET /verificar` muestra solo el campo; pegar un código con guiones redirige a `verificar/<código normalizado>`.
+- [x] Las respuestas llevan `Cache-Control: no-store`, `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow`.
+- [x] La página no muestra menús, bloques ni pie del tema de Drupal, y se lee sin zoom a 375 px de ancho.
+- [x] Con `Accept-Language: en` los textos salen en inglés; sin cabecera, en español.
+- [x] Un comprobante emitido en local tras el cambio: su QR, leído con un lector, contiene `http://localhost:8080/verificar/<código>`.
+- [x] El PDF de un comprobante emitido antes del cambio no se ha modificado: mismo `pdf_fid` y mismo archivo.
+- [x] Las páginas no generan `Warning`, `Notice` ni `Deprecated` en el watchdog.
 
 **Verificación en producción (tras desplegar)**
 
