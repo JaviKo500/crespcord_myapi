@@ -24,11 +24,51 @@ class PaymentReceiptVerifyTest extends TestCase {
   protected function setUp(): void {
     myapi_test_db_seed();
     $this->seedNodes();
+    $this->resetRequest();
   }
 
   protected function tearDown(): void {
     myapi_test_db_seed();
     myapi_test_node_seed();
+    $this->resetRequest();
+  }
+
+  /**
+   * A plain GET without query, in the default language.
+   */
+  private function resetRequest($accept_language = NULL) {
+    $_GET = [];
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    unset($_SERVER['HTTP_ACCEPT_LANGUAGE']);
+    if ($accept_language !== NULL) {
+      $_SERVER['HTTP_ACCEPT_LANGUAGE'] = $accept_language;
+    }
+
+    $state = &_myapi_lang_state();
+    $state['resolved'] = NULL;
+    $state['user'] = NULL;
+  }
+
+  /**
+   * GET verificar/<code>, captured.
+   */
+  private function verify($code) {
+    return myapi_test_capture(function () use ($code) {
+      myapi_payment_receipt_verify_page($code);
+    });
+  }
+
+  /**
+   * GET verificar[?code=…], captured.
+   */
+  private function form($typed = NULL) {
+    if ($typed !== NULL) {
+      $_GET['code'] = $typed;
+    }
+
+    return myapi_test_capture(function () {
+      myapi_payment_receipt_verify_form_page();
+    });
   }
 
   /**
@@ -290,6 +330,182 @@ class PaymentReceiptVerifyTest extends TestCase {
         $this->assertStringNotContainsString('receipt_verify_', $text, $lang . ': ' . $name);
       }
     }
+  }
+
+  /* -------------------------------------------------------------------------
+   * The result page: verificar/%.
+   * ---------------------------------------------------------------------- */
+
+  public function testValidReceiptAnswers200WithItsFiveData() {
+    $this->seedReceipts($this->receiptRow());
+
+    $response = $this->verify(self::CODE);
+
+    $this->assertTrue($response['exited']);
+    $this->assertSame(200, $response['status']);
+    foreach (['Comprobante válido', '000277', '$125.50', 'Conjunto Los Álamos', date('d/m/Y', 1796120100)] as $text) {
+      $this->assertStringContainsString($text, $response['output']);
+    }
+    $this->assertStringContainsString('<dt>Versión</dt><dd>2</dd>', $response['output']);
+  }
+
+  public function testVoidedAndSupersededAnswer200WithTheirOwnResult() {
+    $this->seedReceipts($this->receiptRow(['status' => 'voided']));
+    $voided = $this->verify(self::CODE);
+
+    $this->seedReceipts($this->receiptRow(['status' => 'superseded']));
+    $superseded = $this->verify(self::CODE);
+
+    $this->assertSame(200, $voided['status']);
+    $this->assertStringContainsString('Comprobante anulado', $voided['output']);
+    $this->assertStringContainsString('000277', $voided['output']);
+    $this->assertSame(200, $superseded['status']);
+    $this->assertStringContainsString('Reemplazado por una versión más reciente', $superseded['output']);
+    $this->assertStringContainsString('000277', $superseded['output']);
+    $this->assertStringNotContainsString('verificar/', $superseded['output'], 'no link to the newer version');
+  }
+
+  public function testNotFoundIsTheSame404ForItsFourCases() {
+    $this->seedReceipts($this->receiptRow());
+    $unknown = $this->verify('AAAAAAAAAAAAAAAAAAAA');
+    $malformed = $this->verify('not-a-code');
+
+    $this->seedReceipts($this->receiptRow(['status' => 'pending']));
+    $pending = $this->verify(self::CODE);
+
+    $this->seedReceipts($this->receiptRow(['status' => 'failed']));
+    $failed = $this->verify(self::CODE);
+
+    foreach ([$unknown, $malformed, $pending, $failed] as $response) {
+      $this->assertSame(404, $response['status']);
+      $this->assertSame($unknown['output'], $response['output']);
+      $this->assertSame($unknown['headers'], $response['headers']);
+    }
+    $this->assertStringContainsString('Comprobante no encontrado', $unknown['output']);
+    $this->assertStringNotContainsString('<dl>', $unknown['output']);
+  }
+
+  /**
+   * @dataProvider visibleStatuses
+   */
+  public function testResultHtmlHasNothingFromTheBillingSnapshotNorTheCode($status) {
+    $this->seedReceipts($this->receiptRow(['status' => $status]));
+
+    $html = $this->verify(self::CODE)['output'];
+
+    foreach (['Ana', 'Paredes', '1712345678', 'ana@example.com', 'Siempre Viva', '0991234567', self::CODE] as $secret) {
+      $this->assertStringNotContainsString($secret, $html);
+    }
+  }
+
+  public function testEveryResponseCarriesThePrivacyHeaders() {
+    $this->seedReceipts($this->receiptRow());
+
+    $responses = [
+      $this->verify(self::CODE),
+      $this->verify('AAAAAAAAAAAAAAAAAAAA'),
+      $this->form(),
+      $this->form('k7m2-p9qr'),
+    ];
+
+    foreach ($responses as $response) {
+      $this->assertSame('no-store', $response['headers']['Cache-Control']);
+      $this->assertSame('no-referrer', $response['headers']['Referrer-Policy']);
+      $this->assertSame('noindex, nofollow', $response['headers']['X-Robots-Tag']);
+      $this->assertSame('text/html; charset=utf-8', $response['headers']['Content-Type']);
+    }
+  }
+
+  public function testPageIsAStandaloneDocumentWithTheManualField() {
+    $this->seedReceipts($this->receiptRow());
+
+    $html = $this->verify(self::CODE)['output'];
+
+    $this->assertStringStartsWith('<!DOCTYPE html><html lang="es">', $html);
+    $this->assertStringContainsString('name="viewport"', $html);
+    $this->assertStringContainsString('<form method="get" action="/verificar">', $html);
+    $this->assertStringContainsString('name="code"', $html);
+    $this->assertStringContainsString('src="data:image/png;base64,', $html);
+    $this->assertStringNotContainsString('<script', $html);
+    $this->assertSame(0, preg_match('/(src|href)="(https?:)?\/\//', $html), 'no external resource');
+  }
+
+  public function testPageIsInEnglishWithAcceptLanguageEn() {
+    $this->seedReceipts($this->receiptRow());
+    $this->resetRequest('en-US,en;q=0.9');
+
+    $html = $this->verify(self::CODE)['output'];
+
+    $this->assertStringContainsString('<html lang="en">', $html);
+    $this->assertStringContainsString('Valid receipt', $html);
+    $this->assertStringContainsString('Issue date', $html);
+    $this->assertStringNotContainsString('Comprobante', $html);
+  }
+
+  public function testNodeTitleIsEscaped() {
+    $this->seedReceipts($this->receiptRow());
+    myapi_test_node_seed([
+      self::CONDOMINIUM => ['nid' => self::CONDOMINIUM, 'type' => 'condominio', 'title' => '<b>Álamos</b> & Co'],
+    ]);
+
+    $html = $this->verify(self::CODE)['output'];
+
+    $this->assertStringContainsString('&lt;b&gt;Álamos&lt;/b&gt; &amp; Co', $html);
+    $this->assertStringNotContainsString('<b>', $html);
+  }
+
+  public function testResultPageRejectsAWriteMethod() {
+    $this->seedReceipts($this->receiptRow());
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+
+    $response = $this->verify(self::CODE);
+
+    $this->assertSame(405, $response['status']);
+    $this->assertSame('GET, HEAD', $response['headers']['Allow']);
+    $this->assertSame([], myapi_test_db_queries());
+  }
+
+  /* -------------------------------------------------------------------------
+   * The manual field: verificar.
+   * ---------------------------------------------------------------------- */
+
+  public function testFormPageShowsOnlyTheField() {
+    $response = $this->form();
+
+    $this->assertTrue($response['exited']);
+    $this->assertSame(200, $response['status']);
+    $this->assertStringContainsString('name="code"', $response['output']);
+    $this->assertStringNotContainsString('class="result', $response['output']);
+    $this->assertStringNotContainsString('<dl>', $response['output']);
+    $this->assertSame([], myapi_test_db_queries());
+  }
+
+  public function testTypedCodeIsNormalizedAndRedirected() {
+    $response = $this->form(' k7m2-p9qr-st4v wxyz 23ab ');
+
+    $this->assertSame(302, $response['status']);
+    $this->assertSame('/verificar/' . self::CODE, $response['headers']['Location']);
+    $this->assertSame('', $response['output']);
+    $this->assertSame([], myapi_test_db_queries(), 'the redirect itself reads nothing');
+  }
+
+  public function testTypedGarbageNeverLeavesTheVerificationPath() {
+    $response = $this->form('../../admin?x=<script>&y=' . str_repeat('z', 200));
+
+    $this->assertSame(302, $response['status']);
+    $this->assertMatchesRegularExpression('#^/verificar/[A-Z0-9]{1,40}$#D', $response['headers']['Location']);
+  }
+
+  public function testBlankOrNonScalarCodeShowsTheFormAgain() {
+    $this->assertSame(200, $this->form(" - 	")['status']);
+
+    $_GET['code'] = ['K7M2'];
+    $response = myapi_test_capture(function () {
+      myapi_payment_receipt_verify_form_page();
+    });
+
+    $this->assertSame(200, $response['status']);
+    $this->assertArrayNotHasKey('Location', $response['headers']);
   }
 
 }

@@ -203,3 +203,245 @@ function myapi_payment_receipt_verify_texts($lang = NULL) {
 
   return $texts;
 }
+
+/**
+ * Page callback of GET verificar: the manual code field.
+ *
+ * The only way to verify a receipt issued before SPEC 147, whose QR shows the
+ * raw code instead of a URL. The field submits by GET to this same path as
+ * ?code=…; the value is normalized and the browser is redirected to
+ * verificar/<code>, so a typed code and a scanned one end at the same URL.
+ *
+ * This path is not rate limited: it never reads the database.
+ */
+function myapi_payment_receipt_verify_form_page() {
+  if (!myapi_payment_receipt_verify_method_is_read()) {
+    myapi_payment_receipt_verify_send(myapi_payment_receipt_verify_html('form'), 405, ['Allow' => 'GET, HEAD']);
+  }
+
+  $typed = isset($_GET['code']) && is_string($_GET['code']) ? $_GET['code'] : '';
+  // Whatever is left after the normalization goes into a path, so it is
+  // reduced to letters and digits and capped: the result page decides whether
+  // it is a code, and answers "not found" when it is not.
+  $code = substr((string) preg_replace('/[^A-Z0-9]+/', '', myapi_payment_receipt_verify_normalize($typed)), 0, 40);
+
+  if ($code === '') {
+    myapi_payment_receipt_verify_send(myapi_payment_receipt_verify_html('form'), 200);
+  }
+
+  myapi_payment_receipt_verify_send('', 302, ['Location' => myapi_payment_receipt_verify_path($code)]);
+}
+
+/**
+ * Page callback of GET verificar/%: the result of verifying one code.
+ *
+ * 200 for a receipt that is valid, voided or superseded, with its minimum
+ * data; 404 for everything else, with a body that is byte-for-byte the same
+ * whether the code is malformed, unknown, or belongs to a receipt that is
+ * still pending or failed.
+ *
+ * The code itself is never printed back: the page would otherwise carry it
+ * into screenshots, and the "not found" body would differ per request.
+ *
+ * @param mixed $code
+ *   The path argument, not yet normalized.
+ */
+function myapi_payment_receipt_verify_page($code = '') {
+  if (!myapi_payment_receipt_verify_method_is_read()) {
+    myapi_payment_receipt_verify_send(myapi_payment_receipt_verify_html('form'), 405, ['Allow' => 'GET, HEAD']);
+  }
+
+  $found = myapi_payment_receipt_verify_lookup($code);
+
+  if ($found === NULL) {
+    myapi_payment_receipt_verify_send(myapi_payment_receipt_verify_html('not_found'), 404);
+  }
+
+  myapi_payment_receipt_verify_send(myapi_payment_receipt_verify_html($found['result'], $found), 200);
+}
+
+/**
+ * The root-relative path of the verification page, always in its clean form.
+ *
+ * Not url(): with the clean_url variable off, url() answers "?q=verificar",
+ * and a GET form whose action has a query string loses it on submit. The URL
+ * printed in the QR is the clean one in every environment, so the page links
+ * to itself the same way the paper does.
+ *
+ * @param string $code
+ *   A value already reduced to letters and digits, or '' for the form page.
+ *
+ * @return string
+ *   "/verificar" or "/verificar/<code>", under the site's base path.
+ */
+function myapi_payment_receipt_verify_path($code = '') {
+  $base = isset($GLOBALS['base_path']) && is_string($GLOBALS['base_path']) ? $GLOBALS['base_path'] : '/';
+
+  return $base . 'verificar' . ($code === '' ? '' : '/' . $code);
+}
+
+/**
+ * Whether the request is a read: the page answers GET (and HEAD) only.
+ *
+ * @return bool
+ */
+function myapi_payment_receipt_verify_method_is_read() {
+  $method = isset($_SERVER['REQUEST_METHOD']) ? strtoupper((string) $_SERVER['REQUEST_METHOD']) : 'GET';
+
+  return $method === 'GET' || $method === 'HEAD';
+}
+
+/**
+ * Sends one response of the verification page and ends the request.
+ *
+ * The three privacy headers go on EVERY response, the redirect and the errors
+ * included: the URL carries the security code, so it must not be cached, sent
+ * as a referrer to another site, or indexed.
+ *
+ * @param string $html
+ *   The full document; '' for a redirect.
+ * @param int $status
+ *   200, 302, 404, 405 or 429.
+ * @param array $headers
+ *   Extra headers, name => value.
+ */
+function myapi_payment_receipt_verify_send($html, $status, array $headers = []) {
+  $reasons = [
+    200 => 'OK',
+    302 => 'Found',
+    404 => 'Not Found',
+    405 => 'Method Not Allowed',
+    429 => 'Too Many Requests',
+  ];
+
+  drupal_add_http_header('Status', $status . ' ' . $reasons[$status]);
+  drupal_add_http_header('Content-Type', 'text/html; charset=utf-8');
+  drupal_add_http_header('Cache-Control', 'no-store');
+  drupal_add_http_header('Referrer-Policy', 'no-referrer');
+  drupal_add_http_header('X-Robots-Tag', 'noindex, nofollow');
+  foreach ($headers as $name => $value) {
+    drupal_add_http_header($name, $value);
+  }
+
+  print $html;
+  drupal_exit();
+}
+
+/**
+ * Builds the standalone HTML document of the verification page.
+ *
+ * No Drupal theme, menus or blocks: one card with the logo, the result, its
+ * data and the manual field. Everything is inline, the logo included, so the
+ * page makes no second request.
+ *
+ * @param string $state
+ *   'form' (the field alone), 'valid', 'voided', 'superseded', 'not_found' or
+ *   'too_many_attempts'.
+ * @param array|null $data
+ *   The array of myapi_payment_receipt_verify_lookup() for the three states
+ *   that show data; ignored otherwise.
+ *
+ * @return string
+ *   The full HTML document.
+ */
+function myapi_payment_receipt_verify_html($state, $data = NULL) {
+  $texts = myapi_payment_receipt_verify_texts();
+  $with_data = ['valid' => 'ok', 'voided' => 'bad', 'superseded' => 'warn'];
+  $without_data = ['not_found' => 'none', 'too_many_attempts' => 'none'];
+
+  $result_html = '';
+  if (isset($with_data[$state]) || isset($without_data[$state])) {
+    $tone = isset($with_data[$state]) ? $with_data[$state] : $without_data[$state];
+    $result_html = '<p class="result result-' . $tone . '" role="status">' . check_plain($texts[$state]) . '</p>';
+  }
+
+  $data_html = '';
+  if (isset($with_data[$state]) && is_array($data)) {
+    $rows = [
+      'label_number'      => $data['number'],
+      'label_version'     => (string) $data['version'],
+      'label_issued'      => format_date((int) $data['issued'], 'custom', 'd/m/Y'),
+      'label_amount'      => $data['amount'],
+      'label_condominium' => $data['condominium'],
+    ];
+    foreach ($rows as $label => $value) {
+      $data_html .= '<div class="row"><dt>' . check_plain($texts[$label]) . '</dt><dd>' . check_plain($value) . '</dd></div>';
+    }
+    $data_html = '<dl>' . $data_html . '</dl>';
+  }
+
+  // The field is never pre-filled: a result page does not print its own code.
+  $form_html = '<form method="get" action="' . check_plain(myapi_payment_receipt_verify_path()) . '">'
+    . '<label for="code">' . check_plain($texts['form_label']) . '</label>'
+    . '<input type="text" id="code" name="code" required maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false">'
+    . '<button type="submit">' . check_plain($texts['form_submit']) . '</button>'
+    . '</form>';
+
+  $title = check_plain($texts['title']);
+
+  return '<!DOCTYPE html><html lang="' . check_plain(myapi_get_lang()) . '"><head>'
+    . '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+    . '<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">'
+    . '<title>' . $title . '</title>'
+    . '<style>' . myapi_payment_receipt_verify_css() . '</style>'
+    . '</head><body><main class="card">'
+    . '<div class="logo">' . myapi_payment_receipt_verify_logo() . '<span>CrespCord</span></div>'
+    . '<h1>' . $title . '</h1>'
+    . $result_html
+    . $data_html
+    . $form_html
+    . '</main></body></html>';
+}
+
+/**
+ * The CrespCord icon as an inline <img>, or '' when the asset is unreadable.
+ *
+ * A data URI on purpose: the page stays one self-contained document and the
+ * browser makes no request that could carry the verification URL elsewhere.
+ *
+ * @return string
+ *   Raw markup, safe to embed as-is (no user input).
+ */
+function myapi_payment_receipt_verify_logo() {
+  $path = dirname(__DIR__) . '/assets/crespcord-icon.png';
+  $bytes = is_readable($path) ? file_get_contents($path) : FALSE;
+  if ($bytes === FALSE || $bytes === '') {
+    return '';
+  }
+
+  return '<img src="data:image/png;base64,' . base64_encode($bytes) . '" width="40" height="40" alt="">';
+}
+
+/**
+ * Styles of the verification page.
+ *
+ * Inline because the page does not use the theme layer. Sized for a phone
+ * first: one column, readable without zoom at 375 px.
+ *
+ * @return string
+ *   Raw CSS, safe to embed as-is (no user input).
+ */
+function myapi_payment_receipt_verify_css() {
+  return <<<'CSS'
+*{box-sizing:border-box;}
+body{margin:0;min-height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;background:#F3ECE4;color:#2B1D14;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+.card{width:100%;max-width:420px;background:#FCFAF7;border:1px solid #E4D8CC;border-radius:16px;padding:28px 20px;}
+.logo{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:16px;}
+.logo img{border-radius:50%;}
+.logo span{font-weight:700;font-size:18px;letter-spacing:0.02em;color:#4A3326;}
+h1{margin:0 0 20px;font-size:16px;font-weight:600;color:#74513E;text-align:center;}
+.result{margin:0 0 20px;padding:16px;border-radius:12px;font-size:20px;font-weight:700;line-height:1.3;text-align:center;}
+.result-ok{background:#E2F1E8;color:#2C6145;}
+.result-bad{background:#F8E3DF;color:#9C382E;}
+.result-warn{background:#FBEFD5;color:#7A5410;}
+.result-none{background:#ECE6DF;color:#4A3326;}
+dl{margin:0 0 24px;}
+.row{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid #E4D8CC;}
+dt{font-size:14px;color:#74513E;}
+dd{margin:0;font-size:15px;font-weight:600;text-align:right;overflow-wrap:anywhere;}
+label{display:block;font-size:13px;font-weight:600;color:#4A3326;margin-bottom:6px;}
+input[type=text]{width:100%;padding:12px 14px;border:1px solid #D6C5B6;border-radius:10px;font-size:16px;font-family:ui-monospace,Menlo,Consolas,monospace;background:#fff;color:#2B1D14;text-transform:uppercase;}
+input:focus{outline:2px solid #74513E;outline-offset:1px;}
+button{width:100%;margin-top:12px;padding:13px;border:none;border-radius:10px;background:#4A3326;color:#fff;font-size:15px;font-weight:600;cursor:pointer;}
+CSS;
+}

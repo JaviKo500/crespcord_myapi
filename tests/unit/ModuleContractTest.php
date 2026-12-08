@@ -49,6 +49,8 @@ class ModuleContractTest extends TestCase {
    */
   const NON_VERSIONED_PATHS = [
     'password/reset',
+    'verificar',
+    'verificar/%',
     'admin/content/reservation-calendar',
     'admin/content/claims',
     'admin/content/service-requests',
@@ -259,6 +261,25 @@ class ModuleContractTest extends TestCase {
         $queue . ': hook_cron_queue_info() does not load ' . $file
       );
     }
+  }
+
+  /**
+   * The two receipt verification pages are public MENU_CALLBACKs (SPEC 147).
+   *
+   * Whoever scans the QR has no account: an access callback other than TRUE
+   * would turn every printed receipt into a login page.
+   */
+  public function testReceiptVerificationRoutesArePublicCallbacks() {
+    $items = $this->menuItems();
+
+    foreach (['verificar', 'verificar/%'] as $path) {
+      $this->assertArrayHasKey($path, $items);
+      $this->assertTrue($items[$path]['access callback'], $path . ': must be public');
+      $this->assertSame(MENU_CALLBACK, $items[$path]['type'], $path);
+      $this->assertSame('includes/myapi.payment_receipt_verify.inc', $items[$path]['file'], $path);
+    }
+
+    $this->assertSame([1], $items['verificar/%']['page arguments']);
   }
 
   /**

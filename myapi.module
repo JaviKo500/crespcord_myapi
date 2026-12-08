@@ -102,6 +102,24 @@ function myapi_menu() {
     'file'             => 'resources/auth.resource.inc',
   ];
 
+  // SPEC 147: public verification of a payment receipt, the URL its QR
+  // carries. HTML pages opened by a browser, not API endpoints, and in Spanish
+  // because the path is printed on a document the end user reads.
+  $items['verificar'] = [
+    'page callback'    => 'myapi_payment_receipt_verify_form_page',
+    'access callback'  => TRUE,
+    'type'             => MENU_CALLBACK,
+    'file'             => 'includes/myapi.payment_receipt_verify.inc',
+  ];
+
+  $items['verificar/%'] = [
+    'page callback'    => 'myapi_payment_receipt_verify_page',
+    'page arguments'   => [1],
+    'access callback'  => TRUE,
+    'type'             => MENU_CALLBACK,
+    'file'             => 'includes/myapi.payment_receipt_verify.inc',
+  ];
+
   // SPEC 141: the authenticated user's own profile. No id in the path; the
   // account is always the one behind the access token.
   $items['api/v1/users/me'] = [
