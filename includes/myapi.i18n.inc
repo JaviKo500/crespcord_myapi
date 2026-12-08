@@ -401,7 +401,8 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'receipt_verify_label_issued'       => 'Issue date',
       'receipt_verify_label_amount'       => 'Amount',
       'receipt_verify_label_condominium'  => 'Condominium',
-      'receipt_verify_form_label'         => 'Security code',
+      'receipt_verify_form_label'         => 'Verify another receipt',
+      'receipt_verify_form_label_code'    => 'Receipt code',
       'receipt_verify_form_submit'        => 'Verify',
     ],
     'es' => [
@@ -577,7 +578,8 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'receipt_verify_label_issued'       => 'Fecha de emisión',
       'receipt_verify_label_amount'       => 'Importe',
       'receipt_verify_label_condominium'  => 'Condominio',
-      'receipt_verify_form_label'         => 'Código de seguridad',
+      'receipt_verify_form_label'         => 'Verificar otro comprobante',
+      'receipt_verify_form_label_code'    => 'Código del comprobante',
       'receipt_verify_form_submit'        => 'Verificar',
     ],
   ];

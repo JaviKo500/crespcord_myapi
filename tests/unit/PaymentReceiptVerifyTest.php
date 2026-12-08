@@ -433,6 +433,7 @@ class PaymentReceiptVerifyTest extends TestCase {
     $this->assertStringStartsWith('<!DOCTYPE html><html lang="es">', $html);
     $this->assertStringContainsString('name="viewport"', $html);
     $this->assertStringContainsString('<form method="get" action="/verificar">', $html);
+    $this->assertStringContainsString('<label for="code">Verificar otro comprobante</label>', $html);
     $this->assertStringContainsString('name="code"', $html);
     $this->assertStringContainsString('src="data:image/png;base64,', $html);
     $this->assertStringNotContainsString('<script', $html);
@@ -484,6 +485,7 @@ class PaymentReceiptVerifyTest extends TestCase {
     $this->assertTrue($response['exited']);
     $this->assertSame(200, $response['status']);
     $this->assertStringContainsString('name="code"', $response['output']);
+    $this->assertStringContainsString('<label for="code">Código del comprobante</label>', $response['output']);
     $this->assertStringNotContainsString('class="result', $response['output']);
     $this->assertStringNotContainsString('<dl>', $response['output']);
     $this->assertSame([], myapi_test_db_queries());

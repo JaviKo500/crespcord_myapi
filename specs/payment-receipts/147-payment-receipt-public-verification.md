@@ -111,7 +111,7 @@ No hay tablas, columnas ni updates nuevos. La página lee `myapi_payment_receipt
 
 - `receipt_verify_title`, `receipt_verify_valid`, `receipt_verify_voided`, `receipt_verify_superseded`, `receipt_verify_not_found`, `receipt_verify_too_many_attempts`.
 - Etiquetas: `receipt_verify_label_number`, `receipt_verify_label_version`, `receipt_verify_label_issued`, `receipt_verify_label_amount`, `receipt_verify_label_condominium`.
-- Campo manual: `receipt_verify_form_label`, `receipt_verify_form_submit`.
+- Campo manual: `receipt_verify_form_label` (bajo un resultado: "Verificar otro comprobante"), `receipt_verify_form_label_code` (en `verificar` a secas: "Código del comprobante"), `receipt_verify_form_submit`.
 
 ---
 

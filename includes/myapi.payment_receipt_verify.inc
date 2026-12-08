@@ -193,6 +193,7 @@ function myapi_payment_receipt_verify_texts($lang = NULL) {
     'label_amount'       => 'receipt_verify_label_amount',
     'label_condominium'  => 'receipt_verify_label_condominium',
     'form_label'         => 'receipt_verify_form_label',
+    'form_label_code'    => 'receipt_verify_form_label_code',
     'form_submit'        => 'receipt_verify_form_submit',
   ];
 
@@ -383,9 +384,13 @@ function myapi_payment_receipt_verify_html($state, $data = NULL) {
     $data_html = '<dl>' . $data_html . '</dl>';
   }
 
+  // On its own the field asks for the code; under a result it offers to
+  // verify another receipt, since the one just scanned is already answered.
+  $form_label = $state === 'form' ? $texts['form_label_code'] : $texts['form_label'];
+
   // The field is never pre-filled: a result page does not print its own code.
   $form_html = '<form method="get" action="' . check_plain(myapi_payment_receipt_verify_path()) . '">'
-    . '<label for="code">' . check_plain($texts['form_label']) . '</label>'
+    . '<label for="code">' . check_plain($form_label) . '</label>'
     . '<input type="text" id="code" name="code" required maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false">'
     . '<button type="submit">' . check_plain($texts['form_submit']) . '</button>'
     . '</form>';
