@@ -1,6 +1,6 @@
 # SPEC 147 — Verificación pública del comprobante de pago por QR
 
-> **Estado:** Aprobado · **Depende de:** SPEC 138 (tabla `myapi_payment_receipts`, `security_code` y sus estados), SPEC 139 (PDF del comprobante y su QR), SPEC 140 (emisión y cola), SPEC 145 (estado `voided` y versiones reemitidas) · **Fecha:** 2026-12-08
+> **Estado:** Implemented · **Depende de:** SPEC 138 (tabla `myapi_payment_receipts`, `security_code` y sus estados), SPEC 139 (PDF del comprobante y su QR), SPEC 140 (emisión y cola), SPEC 145 (estado `voided` y versiones reemitidas) · **Fecha:** 2026-12-08
 >
 > **Objetivo:** Hacer que el QR de los comprobantes nuevos lleve una URL pública `…/verificar/<código>` que abre una página HTML sin login donde cualquiera confirma si el comprobante es válido, está anulado o fue reemplazado, viendo solo sus datos mínimos.
 
@@ -183,7 +183,7 @@ Cada paso deja el sistema funcional y los tests en verde.
 - [x] El HTML de "no encontrado" es idéntico para código inexistente, mal formado, `pending` y `failed`.
 - [x] La consulta 31 de una misma IP en una hora responde 429; `verificar` a secas no cuenta.
 - [x] `PaymentReceiptPdfTest`: el contenido del QR es la URL de verificación del `security_code` de la fila.
-- [ ] `PaymentReceiptPdfTest`: la línea de cierre del PDF lleva "generado electrónicamente el dd/mm/aaaa" con el `created` de la fila, y sin fecha queda como antes.
+- [x] `PaymentReceiptPdfTest`: la línea de cierre del PDF lleva "generado electrónicamente el dd/mm/aaaa" con el `created` de la fila, y sin fecha queda como antes.
 - [x] `ModuleContractTest`: `verificar` y `verificar/%` existen, son públicas y `MENU_CALLBACK`.
 - [x] `make test` y `make stan` pasan sin errores ni avisos nuevos.
 
@@ -198,7 +198,7 @@ Cada paso deja el sistema funcional y los tests en verde.
 - [x] La página no muestra menús, bloques ni pie del tema de Drupal, y se lee sin zoom a 375 px de ancho.
 - [x] Con `Accept-Language: en` los textos salen en inglés; sin cabecera, en español.
 - [x] Un comprobante emitido en local tras el cambio: su QR, leído con un lector, contiene `http://localhost:8080/verificar/<código>`.
-- [ ] Ese mismo PDF lleva en la línea de cierre la fecha de emisión, igual a la que muestra su página de verificación.
+- [x] Ese mismo PDF lleva en la línea de cierre la fecha de emisión, igual a la que muestra su página de verificación.
 - [x] El PDF de un comprobante emitido antes del cambio no se ha modificado: mismo `pdf_fid` y mismo archivo.
 - [x] Las páginas no generan `Warning`, `Notice` ni `Deprecated` en el watchdog.
 
