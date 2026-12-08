@@ -446,7 +446,7 @@ class PaymentEndpointTest extends TestCase {
   }
 
   /**
-   * The listing item carries the twelve documented keys, in order.
+   * The listing item carries the thirteen documented keys, in order.
    */
   public function testTheListItemHasTheDocumentedKeys() {
     $this->seed([['id' => 1, 'date' => '2026-06-01']]);
@@ -456,7 +456,80 @@ class PaymentEndpointTest extends TestCase {
     $this->assertSame([
       'id', 'title', 'unit_id', 'payment_date', 'status', 'payment_method',
       'reference', 'amount', 'detail', 'file_id', 'bank_id', 'bank_name',
+      'receipt',
     ], array_keys($item));
+    $this->assertNull($item['receipt']);
+  }
+
+  /**
+   * One {myapi_payment_receipts} row for the listing.
+   */
+  private function listReceiptRow(array $overrides = []) {
+    return $overrides + [
+      'id'               => '1',
+      'condominium_nid'  => (string) self::CONDOMINIUM,
+      'number'           => '8',
+      'version'          => '1',
+      'payment_nid'      => '1',
+      'billing_data_id'  => NULL,
+      'payer_uid'        => (string) self::UID,
+      'billing_snapshot' => '{}',
+      'security_code'    => 'ABCDEFGHJKLMNPQRSTUV',
+      'pdf_fid'          => '77',
+      'status'           => 'generated',
+      'created'          => (string) mktime(10, 15, 0, 12, 1, 2026),
+    ];
+  }
+
+  /**
+   * Each listed payment carries the same 'receipt' object as its detail: the
+   * current version for the payer, null without a receipt and null for a
+   * receipt somebody else paid.
+   */
+  public function testTheListCarriesTheReceiptOfEachPayment() {
+    $this->seed([
+      ['id' => 1, 'date' => '2026-06-01'],
+      ['id' => 2, 'date' => '2026-06-02'],
+      ['id' => 3, 'date' => '2026-06-03'],
+      ['id' => 4, 'date' => '2026-06-04'],
+    ], [
+      'myapi_payment_receipts' => [
+        $this->listReceiptRow(['id' => '1', 'payment_nid' => '1']),
+        $this->listReceiptRow(['id' => '2', 'payment_nid' => '3', 'number' => '9', 'payer_uid' => '999']),
+        $this->listReceiptRow(['id' => '3', 'payment_nid' => '4', 'number' => '10', 'status' => 'voided', 'pdf_fid' => NULL]),
+        $this->listReceiptRow(['id' => '4', 'payment_nid' => '4', 'number' => '10', 'version' => '2']),
+      ],
+    ]);
+
+    $payments = array_column($this->listRequest()['json']['data']['payments'], 'receipt', 'id');
+
+    $this->assertSame([
+      'number'       => '000008',
+      'status'       => 'available',
+      'issued'       => '2026-12-01T10:15:00',
+      'download_url' => 'https://crespcord.example.com/api/v1/payments/1/receipt',
+    ], $payments[1]);
+    $this->assertNull($payments[2], 'no receipt');
+    $this->assertNull($payments[3], 'not the payer');
+    $this->assertSame('available', $payments[4]['status'], 'the highest version');
+    $this->assertSame('https://crespcord.example.com/api/v1/payments/4/receipt', $payments[4]['download_url']);
+  }
+
+  /**
+   * The receipts of a page cost one query, however many payments it lists,
+   * and an empty page costs none.
+   */
+  public function testTheReceiptsOfAPageAreReadInOneQuery() {
+    $this->seed($this->consecutive(5), [
+      'myapi_payment_receipts' => [$this->listReceiptRow()],
+    ]);
+
+    $this->listRequest();
+    $this->assertCount(1, myapi_test_db_queries('myapi_payment_receipts'));
+
+    $this->seed();
+    $this->listRequest();
+    $this->assertCount(0, myapi_test_db_queries('myapi_payment_receipts'));
   }
 
   /**

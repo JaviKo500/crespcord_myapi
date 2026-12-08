@@ -426,7 +426,20 @@ function myapi_payment_list($unit_id) {
     : ($total > 0 ? (int) ceil($total / $limit) : 0);
 
   $rows = myapi_payment_fetch($unit_id, $page, $limit, $sort, $from, $to);
-  $payments = array_map('myapi_payment_build_item', $rows);
+
+  // The receipt of each payment as this user sees it, the same object as the
+  // detail (SPEC 143), resolved for the whole page in one query.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_access');
+  $payment_nids = [];
+  foreach ($rows as $payment) {
+    $payment_nids[] = (int) $payment->nid;
+  }
+  $receipts = myapi_payment_receipt_build_items($payment_nids, $uid);
+
+  $payments = [];
+  foreach ($rows as $payment) {
+    $payments[] = myapi_payment_build_item($payment, $receipts[(int) $payment->nid]);
+  }
 
   myapi_respond([
     'payments' => $payments,
@@ -610,13 +623,16 @@ function myapi_payment_fetch($unit_id, $page, $limit, $sort, $from = NULL, $to =
  * (payment_date, status, payment_method, reference, detail, bank_name) pass
  * through as stored, with no business interpretation, and stay NULL when the
  * node has no row for that field. 'bank_id' and 'bank_name' are NULL together
- * when the payment has no bank (e.g. a cash payment).
+ * when the payment has no bank (e.g. a cash payment). 'receipt' is the object
+ * of the detail (SPEC 143), or NULL when the payment has none or the user is
+ * not its payer.
  *
- * @param object $payment  One row from myapi_payment_fetch().
+ * @param object     $payment  One row from myapi_payment_fetch().
+ * @param array|NULL $receipt  From myapi_payment_receipt_build_items().
  *
- * @return array  Response item with all 11 mapped keys.
+ * @return array  Response item with all 13 mapped keys.
  */
-function myapi_payment_build_item($payment) {
+function myapi_payment_build_item($payment, $receipt = NULL) {
   return [
     'id'             => (int) $payment->nid,
     'title'          => $payment->title,
@@ -630,5 +646,6 @@ function myapi_payment_build_item($payment) {
     'file_id'        => $payment->file_id !== NULL ? (int) $payment->file_id : NULL,
     'bank_id'        => $payment->bank_id !== NULL ? (int) $payment->bank_id : NULL,
     'bank_name'      => $payment->bank_name,
+    'receipt'        => $receipt,
   ];
 }

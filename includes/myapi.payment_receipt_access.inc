@@ -45,6 +45,23 @@ function myapi_payment_receipt_for_payer($payment_nid, $uid) {
 
   $receipt = myapi_payment_receipt_current($payment_nid);
 
+  return myapi_payment_receipt_visible_to_payer($receipt, $uid) ? $receipt : FALSE;
+}
+
+/**
+ * Whether a current receipt row is one this user may see from the app.
+ *
+ * The row-level half of myapi_payment_receipt_for_payer(), apart so that the
+ * payments listing applies the very same rule to rows it read in one query.
+ *
+ * @param object|false $receipt
+ *   The CURRENT {myapi_payment_receipts} row of a payment, or FALSE.
+ * @param int $uid
+ *   The authenticated user.
+ *
+ * @return bool
+ */
+function myapi_payment_receipt_visible_to_payer($receipt, $uid) {
   if (!$receipt || $receipt->payer_uid === NULL || (int) $receipt->payer_uid !== (int) $uid) {
     return FALSE;
   }
@@ -56,7 +73,7 @@ function myapi_payment_receipt_for_payer($payment_nid, $uid) {
     MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED,
   ];
 
-  return in_array($receipt->status, $visible, TRUE) ? $receipt : FALSE;
+  return in_array($receipt->status, $visible, TRUE);
 }
 
 /**
@@ -87,13 +104,57 @@ function myapi_payment_receipt_for_payer($payment_nid, $uid) {
  *   number, status, issued and download_url, or NULL.
  */
 function myapi_payment_receipt_build_item($payment_nid, $uid) {
-  $payment_nid = (int) $payment_nid;
   $receipt = myapi_payment_receipt_for_payer($payment_nid, $uid);
 
-  if (!$receipt) {
-    return NULL;
+  return $receipt ? myapi_payment_receipt_item($receipt) : NULL;
+}
+
+/**
+ * The 'receipt' object of several payments, as one user sees them.
+ *
+ * myapi_payment_receipt_build_item() for a page of the payments listing: the
+ * same rule and the same object, with one query for the whole page instead of
+ * one per payment.
+ *
+ * @param array $payment_nids
+ *   Payment (pagos) node ids.
+ * @param int $uid
+ *   The authenticated user.
+ *
+ * @return array
+ *   payment_nid => the object of myapi_payment_receipt_build_item(), or NULL.
+ *   Every nid asked for has a key.
+ */
+function myapi_payment_receipt_build_items(array $payment_nids, $uid) {
+  // The status constants, the number label and the multiple read.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
+  $current = myapi_payment_receipt_current_multiple($payment_nids);
+
+  $items = [];
+  foreach ($payment_nids as $payment_nid) {
+    $payment_nid = (int) $payment_nid;
+    $receipt = isset($current[$payment_nid]) ? $current[$payment_nid] : FALSE;
+    $items[$payment_nid] = myapi_payment_receipt_visible_to_payer($receipt, $uid)
+      ? myapi_payment_receipt_item($receipt)
+      : NULL;
   }
 
+  return $items;
+}
+
+/**
+ * Maps a receipt row the user may see into the 'receipt' object.
+ *
+ * @param object $receipt
+ *   A {myapi_payment_receipts} row that passed
+ *   myapi_payment_receipt_visible_to_payer().
+ *
+ * @return array
+ *   number, status, issued and download_url.
+ */
+function myapi_payment_receipt_item($receipt) {
+  $payment_nid = (int) $receipt->payment_nid;
   $has_pdf = $receipt->pdf_fid !== NULL;
 
   if ($receipt->status === MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED) {

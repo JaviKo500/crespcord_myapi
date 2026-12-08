@@ -39,7 +39,13 @@ create/update/delete, no single-payment detail endpoint.
         "detail": "Pago correspondiente a la cuota de julio",
         "file_id": 55,
         "bank_id": 7,
-        "bank_name": "Banco Pichincha"
+        "bank_name": "Banco Pichincha",
+        "receipt": {
+          "number": "000008",
+          "status": "available",
+          "issued": "2026-07-06T10:15:00",
+          "download_url": "https://host/api/v1/payments/902/receipt"
+        }
       }
     ],
     "pagination": {
@@ -76,9 +82,9 @@ Notes:
   be exposed automatically unless it is also called `Nuevo`; the excluded value
   is centralized in the `MYAPI_PAYMENT_EXCLUDED_STATUS` constant so it can be
   adjusted in one place.
-- Every payment includes exactly 12 keys: `id`, `title`, `unit_id`,
+- Every payment includes exactly 13 keys: `id`, `title`, `unit_id`,
   `payment_date`, `status`, `payment_method`, `reference`, `amount`, `detail`,
-  `file_id`, `bank_id`, `bank_name` (see mapping table below). `amount`, `detail`,
+  `file_id`, `bank_id`, `bank_name`, `receipt` (see mapping table below). `amount`, `detail`,
   `file_id`, `bank_id`, `bank_name` (or any text field) are `null` when the node
   has no row in that field's storage table — no other transformation or business
   validation is applied (e.g. `status`/`payment_method` are the raw stored text,
@@ -86,6 +92,14 @@ Notes:
   reformatted). `file_id` is only the managed-file id (`fid`); the file itself is
   not served by this endpoint. `bank_id` and `bank_name` are `null` **together**
   when the payment has no bank (e.g. a cash payment).
+- `receipt` is the payment receipt as the authenticated user sees it: **the
+  same object, with the same rules, as in
+  [`GET /api/v1/payments/{id}`](#get-apiv1paymentsid)** (`number`, `status`,
+  `issued`, `download_url`). It is `null` when the payment has no receipt yet
+  or when the user is not the payer of the receipt; the key is always present.
+  A payment whose receipt can be downloaded is the one with
+  `receipt.status = "available"` (or `"voided"`) and a non-null
+  `receipt.download_url`.
 - `total`/`total_pages` in `pagination` reflect the unpaginated count of the
   **filtered** set (estado `<> 'Nuevo'`, plus `date_from`/`date_to` if any), not
   the unit's full payment count. `total_pages` is `0` when `total` is `0`.
@@ -157,6 +171,7 @@ nodes only.
 | `field_data_field_archivo` | `entity_id`, `field_archivo_fid` | `file_id`, managed-file reference. Left join; only the `fid` is exposed. |
 | `field_data_field_banco` | `entity_id`, `field_banco_tid` | `bank_id`, taxonomy term (`bancos`). Left join. |
 | `taxonomy_term_data` | `tid`, `name` | `bank_name`. Left-joined on `field_banco_tid`. |
+| `myapi_payment_receipts` | `payment_nid`, `version`, `payer_uid`, `status`, `number`, `pdf_fid`, `created` | `receipt`. One separate query for the whole page (the current version of each payment), not a join. |
 
 **Possible errors**
 | Code | `error_code` | When |

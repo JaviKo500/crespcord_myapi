@@ -7,8 +7,9 @@ was cancelled, the receipt is voided and this endpoint serves the same PDF with
 an "ANULADO" watermark (SPEC 145).
 
 The app learns whether there is something to download from the `receipt` key of
-[`GET /api/v1/payments/{id}`](payment.md#get-apiv1paymentsid): `download_url`
-is this endpoint's absolute URL when `receipt.status` is `"available"`, or
+[`GET /api/v1/payments/{id}`](payment.md#get-apiv1paymentsid) and of each item
+of [`GET /api/v1/units/{unit_id}/payments`](payment.md#get-apiv1unitsunit_idpayments):
+`download_url` is this endpoint's absolute URL when `receipt.status` is `"available"`, or
 `"voided"` with its PDF already produced, and `null` otherwise.
 
 **Authentication:** required (Bearer access token). The user must be the

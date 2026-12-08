@@ -229,6 +229,44 @@ function myapi_payment_receipt_current($payment_nid) {
 }
 
 /**
+ * The current receipt of several payments, in one query.
+ *
+ * myapi_payment_receipt_current() for a whole page of a listing: the rows of
+ * every payment are read once, ordered by version, and the highest of each
+ * payment is the one that stays. A payment rarely has more than one version,
+ * so the rows read are about as many as the payments asked for.
+ *
+ * @param array $payment_nids
+ *   Payment (pagos) node ids.
+ *
+ * @return array
+ *   payment_nid => {myapi_payment_receipts} row. A payment without a receipt
+ *   has no key.
+ */
+function myapi_payment_receipt_current_multiple(array $payment_nids) {
+  $payment_nids = array_values(array_unique(array_map('intval', $payment_nids)));
+  if (!$payment_nids) {
+    return [];
+  }
+
+  $rows = db_select('myapi_payment_receipts', 'r')
+    ->fields('r')
+    ->condition('r.payment_nid', $payment_nids, 'IN')
+    ->orderBy('r.version', 'ASC')
+    ->execute()
+    ->fetchAll();
+
+  // Ascending order: a later version overwrites the earlier one of its
+  // payment.
+  $current = [];
+  foreach ($rows as $row) {
+    $current[(int) $row->payment_nid] = $row;
+  }
+
+  return $current;
+}
+
+/**
  * Whether a file is the PDF of a receipt that is 'generated' right now.
  *
  * Asked by the receipt mail at send time (SPEC 145): the mail leaves the queue
