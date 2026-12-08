@@ -240,6 +240,9 @@ function myapi_payment_receipt_verify_form_page() {
  * whether the code is malformed, unknown, or belongs to a receipt that is
  * still pending or failed.
  *
+ * 429 once the IP has made its 30 requests of the hour (configurable): the
+ * limit bounds the cost of a public page, it is not what protects the code.
+ *
  * The code itself is never printed back: the page would otherwise carry it
  * into screenshots, and the "not found" body would differ per request.
  *
@@ -250,6 +253,16 @@ function myapi_payment_receipt_verify_page($code = '') {
   if (!myapi_payment_receipt_verify_method_is_read()) {
     myapi_payment_receipt_verify_send(myapi_payment_receipt_verify_html('form'), 405, ['Allow' => 'GET, HEAD']);
   }
+
+  // Every request to this path counts against the IP, whatever its outcome:
+  // the check and the registration both happen before the lookup, so the
+  // request that exceeds the limit never reaches the database.
+  module_load_include('inc', 'myapi', 'includes/myapi.flood');
+  $ip = ip_address();
+  if (!myapi_flood_is_allowed('myapi_receipt_verify_ip', $ip, 'myapi_flood_receipt_verify_ip_limit', 'myapi_flood_receipt_verify_ip_window')) {
+    myapi_payment_receipt_verify_send(myapi_payment_receipt_verify_html('too_many_attempts'), 429);
+  }
+  myapi_flood_register('myapi_receipt_verify_ip', $ip, 'myapi_flood_receipt_verify_ip_window');
 
   $found = myapi_payment_receipt_verify_lookup($code);
 

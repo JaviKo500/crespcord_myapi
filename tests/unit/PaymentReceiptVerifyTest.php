@@ -3,6 +3,7 @@
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../includes/myapi.i18n.inc';
+require_once __DIR__ . '/../../includes/myapi.flood.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_pdf.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_verify.inc';
@@ -47,6 +48,14 @@ class PaymentReceiptVerifyTest extends TestCase {
     $state = &_myapi_lang_state();
     $state['resolved'] = NULL;
     $state['user'] = NULL;
+
+    $GLOBALS['myapi_test_flood_calls'] = [];
+    unset(
+      $GLOBALS['myapi_test_flood_counting'],
+      $GLOBALS['myapi_test_flood_allowed'],
+      $GLOBALS['myapi_test_variables'],
+      $GLOBALS['myapi_test_ip']
+    );
   }
 
   /**
@@ -506,6 +515,81 @@ class PaymentReceiptVerifyTest extends TestCase {
 
     $this->assertSame(200, $response['status']);
     $this->assertArrayNotHasKey('Location', $response['headers']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The attempt limit.
+   * ---------------------------------------------------------------------- */
+
+  public function testRequest31OfTheSameIpAnswers429() {
+    $this->seedReceipts($this->receiptRow());
+    $GLOBALS['myapi_test_flood_counting'] = TRUE;
+
+    for ($i = 1; $i <= 30; $i++) {
+      // Valid and invalid lookups alike: every one of them counts.
+      $response = $this->verify($i % 2 ? self::CODE : 'AAAAAAAAAAAAAAAAAAAA');
+      $this->assertContains($response['status'], [200, 404], 'request ' . $i);
+    }
+    myapi_test_db_seed(['myapi_payment_receipts' => [$this->receiptRow()]]);
+
+    $blocked = $this->verify(self::CODE);
+
+    $this->assertSame(429, $blocked['status']);
+    $this->assertStringContainsString('Demasiados intentos', $blocked['output']);
+    $this->assertStringNotContainsString('000277', $blocked['output']);
+    $this->assertSame('no-store', $blocked['headers']['Cache-Control']);
+    $this->assertSame([], myapi_test_db_queries(), 'a blocked request does not reach the database');
+  }
+
+  public function testTheLimitIsPerIp() {
+    $this->seedReceipts($this->receiptRow());
+    $GLOBALS['myapi_test_flood_counting'] = TRUE;
+
+    for ($i = 1; $i <= 30; $i++) {
+      $this->verify(self::CODE);
+    }
+    $GLOBALS['myapi_test_ip'] = '198.51.100.9';
+
+    $this->assertSame(200, $this->verify(self::CODE)['status']);
+  }
+
+  public function testTheFormPageDoesNotCount() {
+    $GLOBALS['myapi_test_flood_counting'] = TRUE;
+
+    for ($i = 1; $i <= 40; $i++) {
+      $this->assertSame(200, $this->form()['status']);
+    }
+    $this->form('k7m2-p9qr-st4v-wxyz-23ab');
+
+    $this->assertSame([], $GLOBALS['myapi_test_flood_calls']);
+  }
+
+  public function testEveryLookupIsCheckedAndRegisteredWithItsOwnVariables() {
+    $this->seedReceipts($this->receiptRow());
+
+    $this->verify('not-a-code');
+
+    $this->assertSame(
+      [
+        ['call' => 'is_allowed', 'event' => 'myapi_receipt_verify_ip', 'threshold' => 30, 'window' => 3600, 'identifier' => '203.0.113.7'],
+        ['call' => 'register', 'event' => 'myapi_receipt_verify_ip', 'window' => 3600, 'identifier' => '203.0.113.7'],
+      ],
+      $GLOBALS['myapi_test_flood_calls']
+    );
+  }
+
+  public function testLimitAndWindowAreConfigurable() {
+    $this->seedReceipts($this->receiptRow());
+    $GLOBALS['myapi_test_flood_counting'] = TRUE;
+    $GLOBALS['myapi_test_variables'] = [
+      'myapi_flood_receipt_verify_ip_limit'  => 2,
+      'myapi_flood_receipt_verify_ip_window' => 600,
+    ];
+
+    $this->assertSame(200, $this->verify(self::CODE)['status']);
+    $this->assertSame(200, $this->verify(self::CODE)['status']);
+    $this->assertSame(429, $this->verify(self::CODE)['status']);
+    $this->assertSame(600, $GLOBALS['myapi_test_flood_calls'][0]['window']);
   }
 
 }

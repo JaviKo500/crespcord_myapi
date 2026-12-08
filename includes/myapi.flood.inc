@@ -68,6 +68,12 @@ function myapi_flood_is_allowed($event, $identifier, $limit_var, $window_var) {
     // receipt cannot fill the log. Read with myapi_flood_is_allowed(), never
     // with myapi_flood_check(): the answer is the same 409 either way.
     'myapi_flood_receipt_unreadable_limit' => 1,
+    // SPEC 147. The public receipt verification page (verificar/%), per IP.
+    // It is not what protects the security code — 100 bits do that — it bounds
+    // the cost of a page anyone can request: every lookup counts, found or
+    // not. Read with myapi_flood_is_allowed(), never with myapi_flood_check():
+    // the 429 of that page is HTML, not the JSON envelope.
+    'myapi_flood_receipt_verify_ip_limit' => 30,
   ];
 
   $default_limit  = isset($limit_defaults[$limit_var]) ? $limit_defaults[$limit_var] : 10;
@@ -138,6 +144,7 @@ function myapi_flood_window($window_var) {
     'myapi_flood_chat_notify_thread_window' => 60,
     'myapi_flood_profile_update_window'   => 3600,
     'myapi_flood_receipt_unreadable_window' => 3600,
+    'myapi_flood_receipt_verify_ip_window' => 3600,
   ];
 
   $default = isset($window_defaults[$window_var]) ? $window_defaults[$window_var] : 3600;
