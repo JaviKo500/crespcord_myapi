@@ -384,6 +384,25 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'payment_receipt_mail_label_amount'    => 'Amount',
       'payment_receipt_mail_label_date'      => 'Payment date',
       'payment_receipt_mail_label_code'      => 'Code',
+      // SPEC 147 — the public receipt verification page (verificar/%). Not API
+      // errors either: they are the texts of an HTML page opened by whoever
+      // scans the QR of a receipt, usually a third party without the app.
+      // receipt_verify_not_found is one text for four cases on purpose — a
+      // malformed code, an unknown one and a pending or failed receipt answer
+      // the same, so the page never reveals whether a code exists.
+      'receipt_verify_title'              => 'Receipt verification',
+      'receipt_verify_valid'              => 'Valid receipt',
+      'receipt_verify_voided'             => 'Voided receipt',
+      'receipt_verify_superseded'         => 'Replaced by a more recent version',
+      'receipt_verify_not_found'          => 'Receipt not found',
+      'receipt_verify_too_many_attempts'  => 'Too many attempts. Please try again later.',
+      'receipt_verify_label_number'       => 'Receipt No.',
+      'receipt_verify_label_version'      => 'Version',
+      'receipt_verify_label_issued'       => 'Issue date',
+      'receipt_verify_label_amount'       => 'Amount',
+      'receipt_verify_label_condominium'  => 'Condominium',
+      'receipt_verify_form_label'         => 'Security code',
+      'receipt_verify_form_submit'        => 'Verify',
     ],
     'es' => [
       'invalid_credentials'    => 'Usuario o contraseña incorrectos.',
@@ -546,6 +565,20 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'payment_receipt_mail_label_amount'    => 'Valor',
       'payment_receipt_mail_label_date'      => 'Fecha de pago',
       'payment_receipt_mail_label_code'      => 'Código',
+      // SPEC 147 — ver la nota junto al bloque en inglés.
+      'receipt_verify_title'              => 'Verificación de comprobante',
+      'receipt_verify_valid'              => 'Comprobante válido',
+      'receipt_verify_voided'             => 'Comprobante anulado',
+      'receipt_verify_superseded'         => 'Reemplazado por una versión más reciente',
+      'receipt_verify_not_found'          => 'Comprobante no encontrado',
+      'receipt_verify_too_many_attempts'  => 'Demasiados intentos. Inténtalo de nuevo más tarde.',
+      'receipt_verify_label_number'       => 'Comprobante N.º',
+      'receipt_verify_label_version'      => 'Versión',
+      'receipt_verify_label_issued'       => 'Fecha de emisión',
+      'receipt_verify_label_amount'       => 'Importe',
+      'receipt_verify_label_condominium'  => 'Condominio',
+      'receipt_verify_form_label'         => 'Código de seguridad',
+      'receipt_verify_form_submit'        => 'Verificar',
     ],
   ];
 

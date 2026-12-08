@@ -2,6 +2,7 @@
 
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/../../includes/myapi.i18n.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_pdf.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_verify.inc';
@@ -264,6 +265,30 @@ class PaymentReceiptVerifyTest extends TestCase {
 
     foreach (['Ana', 'Paredes', '1712345678', 'ana@example.com', 'Siempre Viva', '0991234567', self::CODE] as $secret) {
       $this->assertStringNotContainsString($secret, $flat);
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+   * The texts of the page.
+   * ---------------------------------------------------------------------- */
+
+  public function testTextsAreTranslatedInBothLanguages() {
+    $es = myapi_payment_receipt_verify_texts('es');
+    $en = myapi_payment_receipt_verify_texts('en');
+
+    $this->assertSame('Comprobante válido', $es['valid']);
+    $this->assertSame('Comprobante anulado', $es['voided']);
+    $this->assertSame('Reemplazado por una versión más reciente', $es['superseded']);
+    $this->assertSame('Comprobante no encontrado', $es['not_found']);
+    $this->assertSame('Valid receipt', $en['valid']);
+    $this->assertSame(array_keys($es), array_keys($en));
+  }
+
+  public function testNoTextFallsBackToItsCatalogueKey() {
+    foreach (['es', 'en'] as $lang) {
+      foreach (myapi_payment_receipt_verify_texts($lang) as $name => $text) {
+        $this->assertStringNotContainsString('receipt_verify_', $text, $lang . ': ' . $name);
+      }
     }
   }
 

@@ -165,3 +165,41 @@ function myapi_payment_receipt_verify_condominium($condominium_nid) {
 
   return $title === '' ? MYAPI_PAYMENT_RECEIPT_VERIFY_MISSING : $title;
 }
+
+/**
+ * The translated texts of the verification page, by short name.
+ *
+ * Every catalogue key of the page is named here and nowhere else, so the page
+ * builder works with 'valid' or 'label_amount' and a key cannot be mistyped in
+ * the middle of the HTML.
+ *
+ * @param string|null $lang
+ *   'es' or 'en'; NULL resolves it from the request (Accept-Language).
+ *
+ * @return array
+ *   Short name => translated text.
+ */
+function myapi_payment_receipt_verify_texts($lang = NULL) {
+  $keys = [
+    'title'              => 'receipt_verify_title',
+    'valid'              => 'receipt_verify_valid',
+    'voided'             => 'receipt_verify_voided',
+    'superseded'         => 'receipt_verify_superseded',
+    'not_found'          => 'receipt_verify_not_found',
+    'too_many_attempts'  => 'receipt_verify_too_many_attempts',
+    'label_number'       => 'receipt_verify_label_number',
+    'label_version'      => 'receipt_verify_label_version',
+    'label_issued'       => 'receipt_verify_label_issued',
+    'label_amount'       => 'receipt_verify_label_amount',
+    'label_condominium'  => 'receipt_verify_label_condominium',
+    'form_label'         => 'receipt_verify_form_label',
+    'form_submit'        => 'receipt_verify_form_submit',
+  ];
+
+  $texts = [];
+  foreach ($keys as $name => $key) {
+    $texts[$name] = myapi_t($key, [], $lang);
+  }
+
+  return $texts;
+}
