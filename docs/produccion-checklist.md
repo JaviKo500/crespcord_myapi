@@ -465,7 +465,8 @@ sudo crontab -u www-data -e
   \$ref = db_query(\"SELECT mlid, plid, weight FROM {menu_links} WHERE menu_name = 'navigation' AND link_path = 'admin/content/payments'\")->fetchObject();
   if (!\$ref) { print 'No encuentro Reporte de pagos en navigation' . PHP_EOL; return; }
   if (db_query(\"SELECT 1 FROM {menu_links} WHERE menu_name = 'navigation' AND link_path = 'admin/content/payment-receipts'\")->fetchField()) { print 'Ya existe' . PHP_EOL; return; }
-  menu_link_save(array('menu_name' => 'navigation', 'link_path' => 'admin/content/payment-receipts', 'link_title' => 'Comprobantes de pago', 'plid' => \$ref->plid, 'weight' => \$ref->weight + 1, 'module' => 'menu'));
+  \$link = array('menu_name' => 'navigation', 'link_path' => 'admin/content/payment-receipts', 'link_title' => 'Comprobantes de pago', 'plid' => \$ref->plid, 'weight' => \$ref->weight + 1, 'module' => 'menu');
+  menu_link_save(\$link);
   menu_cache_clear_all();
   print 'OK' . PHP_EOL;
   " && drush cc all
