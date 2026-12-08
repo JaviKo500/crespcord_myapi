@@ -23,13 +23,13 @@
 - **Página de verificación**:
   - HTML propio, sin tema ni menús de Drupal: logo de Crespcord, resultado y datos. Pensada para móvil.
   - Textos en `es` o `en` según `Accept-Language`, por defecto `es`, desde el catálogo de `myapi_t()`.
-  - Cabeceras: `Cache-Control: no-store`, `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow`.
-  - Datos que muestra: resultado, número de comprobante, versión, fecha de emisión, importe y condominio. Nada más.
+  - Cabeceras: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY` y una `Content-Security-Policy` con `frame-ancestors 'none'`.
+  - Datos que muestra: resultado, número de comprobante, fecha de pago, versión, fecha de emisión, importe y condominio, en ese orden. Nada más.
   - Resultados:
     - `generated` → "Comprobante válido" (200).
     - `voided` → "Comprobante anulado", con sus datos (200).
     - `superseded` → "Reemplazado por una versión más reciente", con sus datos y sin enlace a la versión nueva (200).
-    - `pending`, `failed`, código inexistente o mal formado → "Comprobante no encontrado", sin datos (404). La respuesta es idéntica en los cuatro casos.
+    - `pending`, `failed`, código inexistente o mal formado, o cualquier segmento después del código (`verificar/<código>/x`) → "Comprobante no encontrado", sin datos (404). La respuesta es idéntica en todos los casos.
   - Campo manual: en `verificar` y bajo cada resultado. Acepta el código con espacios, guiones o minúsculas, lo normaliza y redirige a `verificar/<código>`.
 - **Límite de intentos**: 30 consultas por IP y hora con `myapi_flood_is_allowed()` / `myapi_flood_register()`, configurable por variable. Al superarlo, la página responde 429 "Demasiados intentos". Cuenta toda consulta a `verificar/%`, válida o no.
 - **`includes/myapi.flood.inc`** (modificar): valor por defecto del límite nuevo.
@@ -90,6 +90,7 @@ No hay tablas, columnas ni updates nuevos. La página lee `myapi_payment_receipt
 |-------|--------|
 | `result` | `valid`, `voided` o `superseded`, según `status` de la fila |
 | `number` | `myapi_payment_receipt_number_label($row->number)` |
+| `paid` | `field_fecha_de_pago` del nodo del pago, con el formato del PDF (`dd/mm/aaaa`) |
 | `version` | `version` de la fila |
 | `issued` | `created` de la fila |
 | `amount` | `field_valor` del nodo del pago, con el formato del PDF |
@@ -110,7 +111,7 @@ No hay tablas, columnas ni updates nuevos. La página lee `myapi_payment_receipt
 ### Claves del catálogo (`es` / `en`)
 
 - `receipt_verify_title`, `receipt_verify_valid`, `receipt_verify_voided`, `receipt_verify_superseded`, `receipt_verify_not_found`, `receipt_verify_too_many_attempts`.
-- Etiquetas: `receipt_verify_label_number`, `receipt_verify_label_version`, `receipt_verify_label_issued`, `receipt_verify_label_amount`, `receipt_verify_label_condominium`.
+- Etiquetas: `receipt_verify_label_number`, `receipt_verify_label_paid`, `receipt_verify_label_version`, `receipt_verify_label_issued`, `receipt_verify_label_amount`, `receipt_verify_label_condominium`.
 - Campo manual: `receipt_verify_form_label` (bajo un resultado: "Verificar otro comprobante"), `receipt_verify_form_label_code` (en `verificar` a secas: "Código del comprobante"), `receipt_verify_form_submit`.
 
 ---
@@ -173,8 +174,10 @@ Cada paso deja el sistema funcional y los tests en verde.
 - [ ] Un código de 20 caracteres válidos que no existe da `NULL`.
 - [ ] Un código de 19 o 21 caracteres, o con `0`, `O`, `1` o `I`, da `NULL` sin ejecutar ninguna consulta.
 - [ ] `k7m2-…` con minúsculas, guiones y espacios se normaliza al mismo código y encuentra la fila.
-- [ ] El resultado tiene exactamente las claves `result`, `number`, `version`, `issued`, `amount` y `condominium`.
-- [ ] Con el nodo del pago borrado, `amount` es "—" y `result` no cambia.
+- [ ] El resultado tiene exactamente las claves `result`, `number`, `paid`, `version`, `issued`, `amount` y `condominium`.
+- [ ] Con el nodo del pago borrado, `amount` y `paid` son "—" y `result` no cambia.
+- [ ] `verificar/<código válido>/x` responde el mismo 404 de "no encontrado" y cuenta para el límite.
+- [ ] Todas las respuestas llevan `X-Frame-Options: DENY` y `frame-ancestors 'none'`.
 - [ ] El HTML de un resultado no contiene ningún valor del `billing_snapshot` (nombre, identificación, teléfono, email, dirección) ni el `security_code`.
 - [ ] El HTML de "no encontrado" es idéntico para código inexistente, mal formado, `pending` y `failed`.
 - [ ] La consulta 31 de una misma IP en una hora responde 429; `verificar` a secas no cuenta.
@@ -184,7 +187,7 @@ Cada paso deja el sistema funcional y los tests en verde.
 
 **Verificación manual en local (`http://localhost:8080`)**
 
-- [ ] `GET /verificar/<código de un comprobante generated>` responde 200 y muestra "Comprobante válido" con número, versión, fecha, importe y condominio.
+- [ ] `GET /verificar/<código de un comprobante generated>` responde 200 y muestra "Comprobante válido" con número, fecha de pago, versión, fecha de emisión, importe y condominio.
 - [ ] Tras anular ese pago, la misma URL muestra "Comprobante anulado".
 - [ ] Tras volver a completar el pago, la URL del código viejo sigue mostrando "Comprobante anulado" y la del código nuevo "Comprobante válido".
 - [ ] `GET /verificar/AAAAAAAAAAAAAAAAAAAA` responde 404 "Comprobante no encontrado".
@@ -210,7 +213,7 @@ Cada paso deja el sistema funcional y los tests en verde.
 1. **Sí: página web pública, sin login ni app.** Quien verifica suele ser un tercero (administración, contador, comprador de la vivienda) que no tiene la app. Descartado: escáner dentro de la app con endpoint autenticado; puede ir en otra spec.
 2. **Sí: HTML servido por Drupal, sin endpoint JSON.** Nadie consume hoy un JSON de verificación. Es la única ruta del módulo fuera de `api/v1/` y del back office, y por ser HTML no usa `myapi_respond()` / `myapi_error()`: esa regla aplica a los recursos de la API.
 3. **Sí: ruta en español, `verificar`.** Es una URL que ve el usuario final, impresa en un documento en español. La convención de rutas en inglés es para `api/v1/`.
-4. **Sí: datos mínimos.** Resultado, número, versión, fecha de emisión, importe y condominio: lo justo para cotejar con el papel. Descartado: vivienda, pagador enmascarado y datos del `billing_snapshot`; la URL la abre cualquiera que tenga una foto del QR.
+4. **Sí: datos mínimos.** Resultado, número, fecha de pago, versión, fecha de emisión, importe y condominio: lo justo para cotejar con el papel. La fecha de pago se añadió tras la revisión: es la única fecha impresa en el PDF, que no lleva la de emisión. Descartado: vivienda, pagador enmascarado y datos del `billing_snapshot`; la URL la abre cualquiera que tenga una foto del QR.
 5. **Sí: `pending`, `failed`, inexistente y mal formado responden lo mismo.** Un 404 idéntico no revela si un código existe.
 6. **Sí: `superseded` tiene su propio resultado, aunque hoy ningún código lo produce.** La SPEC 145 deja la versión anterior en `voided`. El estado existe en el modelo desde la SPEC 138 y la página no debe fallar el día que se use.
 7. **No: enlazar la versión `superseded` con la que la reemplazó.** Daría a quien tiene un PDF viejo el camino hacia el código del nuevo.

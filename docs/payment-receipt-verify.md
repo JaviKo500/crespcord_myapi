@@ -53,6 +53,11 @@ The result of verifying one code.
 |--------|-------|
 | Accept-Language | `es` (default) or `en`: language of the page |
 
+A `?lang=es|en` query parameter outranks the header, as everywhere
+`myapi_get_lang()` is used (`docs/i18n.md`). It is not carried by the redirect
+of the manual field, which goes to `/verificar/{code}` without a query: after
+submitting a code the language is the one of `Accept-Language` again.
+
 **Path parameter**
 
 `security_code`: 20 characters of the alphabet of SPEC 138,
@@ -67,28 +72,30 @@ upper-cased before matching. Anything that still does not match is answered
 | 200 | `generated` | "Comprobante válido", with its data |
 | 200 | `voided` | "Comprobante anulado", with its data |
 | 200 | `superseded` | "Reemplazado por una versión más reciente", with its data and no link to the newer version |
-| 404 | `pending`, `failed`, unknown code, malformed code | "Comprobante no encontrado", without data |
+| 404 | `pending`, `failed`, unknown code, malformed code, or anything after the code (`/verificar/{code}/x`) | "Comprobante no encontrado", without data |
 | 405 | — | Any method other than `GET` / `HEAD` (`Allow: GET, HEAD`) |
 | 429 | — | "Demasiados intentos": the IP used up its requests of the hour |
 
-The 404 is **byte-for-byte the same** in its four cases, so the page never
+The 404 is **byte-for-byte the same** in all its cases, so the page never
 reveals whether a code exists.
 
-**Data shown** — these five and nothing else:
+**Data shown** — these six and nothing else, in this order:
 
 | Label | Source |
 |-------|--------|
 | Comprobante N.º | `myapi_payment_receipt_number_label($row->number)` (`000277`) |
+| Fecha de pago | `field_fecha_de_pago` of the payment node, `dd/mm/yyyy` as the PDF prints it. It is the only date on the paper |
 | Versión | `version` of the row |
-| Fecha de emisión | `created` of the row, `dd/mm/yyyy` in the site timezone |
+| Fecha de emisión | `created` of the row, `dd/mm/yyyy` in the site timezone. Not printed on the PDF |
 | Importe | `field_valor` of the payment node, as the PDF prints it (`$125.50`) |
 | Condominio | title of the `condominium_nid` node |
 
-- The amount and the condominium are read **live**. If `field_valor` of a
+- The payment date, the amount and the condominium are read **live**. If `field_valor` of a
   payment is edited after its receipt was issued, the page shows the new
   amount and the PDF the old one.
-- When the payment node or the condominium node no longer exists, its value is
-  "—" and the result does not change.
+- When the payment node or the condominium node no longer exists, its values
+  are "—" and the result does not change. A payment without date or amount
+  gives "—" too.
 - Nothing from `billing_snapshot` (name, identification, phone, e-mail,
   address), the unit or the payer is ever shown, and the page does not print
   the security code back.
@@ -100,7 +107,13 @@ reveals whether a code exists.
 | Cache-Control | `no-store` |
 | Referrer-Policy | `no-referrer` |
 | X-Robots-Tag | `noindex, nofollow` |
+| X-Frame-Options | `DENY` |
+| Content-Security-Policy | `default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` |
 | Content-Type | `text/html; charset=utf-8` |
+
+The page exits before `drupal_deliver_html_page()`, which is what normally
+sends `X-Frame-Options`, so it sends its own: it cannot be framed by any page,
+this site's included.
 
 ---
 
@@ -171,7 +184,7 @@ attempt limit.
 | `myapi_payment_receipt_verify_url($security_code)` | Absolute URL of the QR (in `myapi.payment_receipt.inc`) |
 | `myapi_payment_receipt_verify_normalize($code)` | Drops spaces and hyphens, upper-cases |
 | `myapi_payment_receipt_verify_code_is_valid($code)` | Whether a normalized value has the shape of a code |
-| `myapi_payment_receipt_verify_lookup($code)` | `NULL`, or `result`, `number`, `version`, `issued`, `amount`, `condominium` |
+| `myapi_payment_receipt_verify_lookup($code)` | `NULL`, or `result`, `number`, `paid`, `version`, `issued`, `amount`, `condominium` |
 | `myapi_payment_receipt_verify_page($code)` | Page callback of `verificar/%` |
 | `myapi_payment_receipt_verify_form_page()` | Page callback of `verificar` |
 
@@ -188,9 +201,10 @@ attempt limit.
 ## Tests
 
 `tests/unit/PaymentReceiptVerifyTest.php`: normalization and shape of the
-code; the five stored states; unknown and malformed codes (no query); the six
-keys of the result; deleted payment or condominium; the 200 and 404 pages, the
-identical 404, the privacy headers, English, escaping; the manual field and
+code; the five stored states; unknown and malformed codes (no query); the
+seven keys of the result; deleted payment or condominium; the 200 and 404 pages, the
+identical 404 (extra path segments included), the privacy and framing
+headers, English, escaping; the manual field and
 its redirect; the attempt limit (request 31 is a 429, `/verificar` does not
 count). `PaymentReceiptModelTest` covers the URL builder,
 `PaymentReceiptPdfTest` the QR content and `ModuleContractTest` the two
