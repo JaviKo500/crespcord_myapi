@@ -398,13 +398,16 @@ class PaymentEndpointTest extends TestCase {
   }
 
   /**
-   * The order is payment_date then nid, both following the direction — the
-   * tie-breaker matters because several payments share a date routinely.
+   * The order is the DAY of payment_date then nid, both following the
+   * direction. The time half is ignored: the API stores the server clock and
+   * the back-office form rewrites it to midnight on approval, so a payment
+   * that kept its time (id 1) must not outrank a newer one of the same day
+   * that lost it (id 2).
    */
   public function testTheOrderIsTheDateThenTheNid() {
     $this->seed([
-      ['id' => 1, 'date' => '2026-06-01'],
-      ['id' => 2, 'date' => '2026-06-01'],
+      ['id' => 1, 'date' => '2026-06-01T17:12:35'],
+      ['id' => 2, 'date' => '2026-06-01T00:00:00'],
       ['id' => 3, 'date' => '2026-06-02'],
     ]);
 
@@ -417,7 +420,7 @@ class PaymentEndpointTest extends TestCase {
     $_GET['sort'] = 'asc';
     $this->listRequest();
     $this->assertSame([
-      ['field' => 'ffec.field_fecha_de_pago_value', 'direction' => 'ASC'],
+      ['field' => 'payment_day', 'direction' => 'ASC'],
       ['field' => 'n.nid', 'direction' => 'ASC'],
     ], myapi_test_db_queries('node')[1]['order']);
   }

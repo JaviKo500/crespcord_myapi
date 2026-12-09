@@ -601,11 +601,18 @@ function myapi_payment_fetch($unit_id, $page, $limit, $sort, $from = NULL, $to =
   $query->leftJoin('taxonomy_term_data', 'tban', 'tban.tid = fban.field_banco_tid');
   $query->addField('tban', 'name', 'bank_name');
 
-  $query->orderBy('ffec.field_fecha_de_pago_value', $sort === 'asc' ? 'ASC' : 'DESC');
-  // Deterministic tie-breaker: payments sharing the same payment_date would
-  // otherwise come back in an unstable order across requests (and could shift
-  // between pages), because SQL does not guarantee row order for ties. nid is
-  // unique, never NULL and immutable, so it makes the ordering reproducible.
+  // Order by the DAY of the payment, not by the whole stored value. The time
+  // half is not comparable between payments: the API stores the server clock
+  // ('2026-12-09T17:24:38') while the back-office node form, whose date field
+  // has day granularity, rewrites it to midnight on every save — approving a
+  // payment is such a save. Ordering by the full string therefore put the
+  // payments never saved from the form (the cancelled ones) above every
+  // approved payment of the same day. Same cut as the date-range filter.
+  $query->addExpression('SUBSTR(ffec.field_fecha_de_pago_value, 1, 10)', 'payment_day');
+  $query->orderBy('payment_day', $sort === 'asc' ? 'ASC' : 'DESC');
+  // Within a day, the nid: it is unique, never NULL, immutable and grows with
+  // creation, so the newest payment of the day comes first on 'desc' and the
+  // order is reproducible across requests and pages.
   $query->orderBy('n.nid', $sort === 'asc' ? 'ASC' : 'DESC');
   if ($limit !== -1) {
     $query->range(($page - 1) * $limit, $limit);

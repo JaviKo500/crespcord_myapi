@@ -17,7 +17,7 @@ create/update/delete, no single-payment detail endpoint.
 |-------|---------|-------|
 | `page` | `1` | 1-based. Any non-positive-integer value falls back to the default silently (no `422`). |
 | `limit` | `20` | Clamped to `[1, 50]`. Any non-positive-integer or out-of-range value falls back to the default/clamp silently. Special value `-1` disables pagination entirely: every matching payment is returned in one response, `page` is forced to `1`, and `total_pages` is `1` (or `0` when `total` is `0`). |
-| `sort` | `desc` | `asc` or `desc`, applied to `payment_date` (`field_fecha_de_pago_value`). Any other value falls back to `desc`. |
+| `sort` | `desc` | `asc` or `desc`, applied to the day of `payment_date` (first 10 characters of `field_fecha_de_pago_value`), then to `id`. Any other value falls back to `desc`. |
 | `date_from` | absent = no lower bound | ISO `YYYY-MM-DD`. When valid, keeps only payments with `payment_date >= date_from`. Any malformed or non-calendar value (e.g. `2026-13-40`, `01-06-2026`, `hoy`) is ignored silently (no `422`), as if absent. |
 | `date_to` | absent = no upper bound | ISO `YYYY-MM-DD`. When valid, keeps only payments with `payment_date <= date_to`. Same silent-ignore rule as `date_from`. |
 
@@ -103,11 +103,17 @@ Notes:
 - `total`/`total_pages` in `pagination` reflect the unpaginated count of the
   **filtered** set (estado `<> 'Nuevo'`, plus `date_from`/`date_to` if any), not
   the unit's full payment count. `total_pages` is `0` when `total` is `0`.
-- Sorting is always by `payment_date` (`field_fecha_de_pago_value`); there is no
-  other sort field. Payments sharing the same `payment_date` are broken by `id`
-  (`nid`) in the same direction as `sort`, so the order is deterministic and
-  stable across requests and pages (no row can shift between pages on repeated
-  calls).
+- Sorting is always by the **day** of `payment_date`
+  (`SUBSTR(field_fecha_de_pago_value, 1, 10)`); there is no other sort field.
+  The time half is ignored on purpose: a payment created from the API stores
+  the server clock (`2026-12-09T17:24:38`), while the back-office form — the
+  field has day granularity — rewrites it to `T00:00:00` on every save,
+  approval included. Ordering by the whole value would put the payments never
+  saved from the form (e.g. the cancelled ones) above every approved payment of
+  the same day. Payments sharing the same day are broken by `id` (`nid`) in the
+  same direction as `sort`, so within a day the newest payment comes first on
+  `desc`, and the order is deterministic and stable across requests and pages
+  (no row can shift between pages on repeated calls).
 
 **Date-range filter (`date_from` / `date_to`)**
 
