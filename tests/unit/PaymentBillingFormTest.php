@@ -393,6 +393,152 @@ class PaymentBillingFormTest extends TestCase {
   }
 
   /* -------------------------------------------------------------------------
+   * The preview of the receipt's data (SPEC 148).
+   * ---------------------------------------------------------------------- */
+
+  private function appPayment() {
+    $node = $this->node();
+    $node->uid = 15;
+    $node->field_vivienda = [LANGUAGE_NONE => [['target_id' => 700]]];
+    return $node;
+  }
+
+  private function seedPayer() {
+    $GLOBALS['myapi_test_users'] = [
+      15 => ['uid' => 15, 'mail' => 'ana@example.com', 'status' => 1, 'roles' => [2 => 'authenticated user']],
+    ];
+    $GLOBALS['myapi_test_profile_fields'] = ['first_name' => 'Ana', 'last_name' => 'Muñoz', 'dni' => '0102030405', 'phone' => '0999999999'];
+  }
+
+  private function clearPayer() {
+    unset($GLOBALS['myapi_test_users'], $GLOBALS['myapi_test_profile_fields']);
+  }
+
+  public function testAnAppPaymentLoadsThePayersBillingDataOfTheUnitIntoTheInputs() {
+    $this->seedPayer();
+    myapi_test_db_seed([
+      'myapi_receipt_billing_data' => [
+        ['id' => 7, 'uid' => 15, 'unit_nid' => 700, 'status' => 'active'] + self::VALUES,
+        ['id' => 8, 'uid' => 15, 'unit_nid' => 701, 'status' => 'active'] + array_replace(self::VALUES, ['first_name' => 'Other']),
+      ],
+    ]);
+
+    $form = $this->buildForm($this->appPayment());
+    $this->clearPayer();
+
+    $this->assertSame(self::VALUES, $this->blockValues($form));
+    $this->assertEditable($form);
+    $this->assertSame('value', $form['myapi_billing']['prefilled']['#type']);
+    $this->assertSame(self::VALUES, $form['myapi_billing']['prefilled']['#value']);
+    $this->assertStringContainsString('registró en la app', $form['myapi_billing']['prefilled_note']['#markup']);
+    $this->assertArrayNotHasKey('preview', $form['myapi_billing']);
+    $this->assertArrayHasKey('prefill', $form['myapi_billing']);
+    $this->assertSame([], $GLOBALS['myapi_test_db_writes'], 'opening the form stores nothing');
+  }
+
+  public function testTheLoadedDataSentBackUnchangedIsNeitherValidatedNorStored() {
+    // A profile-like copy with no address would fail "all or nothing".
+    $loaded = array_replace(self::VALUES, ['address' => '']);
+    $billing = $loaded + ['prefilled' => $loaded];
+
+    $this->assertSame([], $this->validate($billing, 500));
+    myapi_payment_billing_save_from_node($this->node($billing));
+
+    $this->assertSame([], $this->rows());
+    $this->assertSame([], $GLOBALS['myapi_test_db_writes']);
+  }
+
+  public function testTheLoadedDataChangedByTheOperatorIsValidatedAndStored() {
+    $changed = array_replace(self::VALUES, ['first_name' => 'María']);
+    $billing = $changed + ['prefilled' => self::VALUES];
+
+    $this->assertSame([], $this->validate($billing, 500));
+    $this->assertArrayHasKey('myapi_billing][address', $this->validate(array_replace($billing, ['address' => '']), 500));
+    myapi_payment_billing_save_from_node($this->node($billing));
+
+    $this->assertSame($changed, myapi_payment_billing_load(500));
+  }
+
+  public function testTheLoadedDataEmptiedByTheOperatorStoresNoRow() {
+    myapi_payment_billing_save_from_node($this->node($this->emptyBlock() + ['prefilled' => self::VALUES]));
+
+    $this->assertSame([], $this->rows());
+  }
+
+  public function testWithoutBillingDataTheInputsStayEmptyAndTheProfileIsPreviewed() {
+    $this->seedPayer();
+
+    $form = $this->buildForm($this->appPayment());
+    $this->clearPayer();
+
+    $this->assertSame($this->emptyBlock(), $this->blockValues($form));
+    $this->assertArrayNotHasKey('prefilled', $form['myapi_billing']);
+    $this->assertStringContainsString('perfil', $form['myapi_billing']['preview']['#markup']);
+  }
+
+  public function testWithoutBillingDataThePreviewIsTheProfile() {
+    $this->seedPayer();
+
+    $preview = myapi_payment_billing_preview($this->appPayment());
+    $this->clearPayer();
+
+    $this->assertSame('profile', $preview['source']);
+    $this->assertSame([
+      'first_name'      => 'Ana',
+      'last_name'       => 'Muñoz',
+      'document_number' => '0102030405',
+      'email'           => 'ana@example.com',
+      'address'         => '',
+      'phone'           => '0999999999',
+    ], $preview['values']);
+    $markup = myapi_payment_billing_preview_markup($preview);
+    $this->assertStringContainsString('perfil', $markup);
+    $this->assertStringContainsString('<strong>Dirección:</strong> —', $markup);
+  }
+
+  public function testThePreviewEscapesItsValues() {
+    $markup = myapi_payment_billing_preview_markup([
+      'source' => 'unit',
+      'values' => array_replace(self::VALUES, ['address' => '<script>x</script>']),
+    ]);
+
+    $this->assertStringNotContainsString('<script>', $markup);
+    $this->assertStringContainsString('&lt;script&gt;', $markup);
+  }
+
+  public function testNothingIsLoadedWithAnOperatorRowAReceiptOrANewPayment() {
+    $this->seedPayer();
+    myapi_test_db_seed(['myapi_payment_billing_data' => [$this->storedRow(self::VALUES)]]);
+    $with_row = $this->buildForm($this->appPayment());
+
+    myapi_test_db_seed([
+      'myapi_payment_receipts' => [
+        ['id' => 3, 'payment_nid' => 500, 'version' => 1, 'status' => 'generated', 'billing_snapshot' => json_encode(self::VALUES)],
+      ],
+    ]);
+    $with_receipt = $this->buildForm($this->appPayment());
+
+    myapi_test_db_seed();
+    $new = $this->buildForm((object) ['type' => 'pagos', 'uid' => 15]);
+    $this->clearPayer();
+
+    foreach ([$with_row, $with_receipt, $new] as $form) {
+      $this->assertArrayNotHasKey('preview', $form['myapi_billing']);
+      $this->assertArrayNotHasKey('prefilled', $form['myapi_billing']);
+    }
+  }
+
+  public function testNoPreviewWithoutAUnitOrWithNothingToShow() {
+    $this->assertArrayNotHasKey('preview', $this->buildForm($this->node())['myapi_billing'], 'no unit');
+
+    $GLOBALS['myapi_test_users'] = [];
+    $form = $this->buildForm($this->appPayment());
+    $this->clearPayer();
+
+    $this->assertArrayNotHasKey('preview', $form['myapi_billing'], 'six empty values');
+  }
+
+  /* -------------------------------------------------------------------------
    * The validation.
    * ---------------------------------------------------------------------- */
 

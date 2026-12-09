@@ -37,12 +37,53 @@ who can use that form.
 | When the form opens | Block |
 |---|---|
 | New payment | Empty, editable, with the prefill button |
-| Existing payment without a receipt | Its row's values, or empty; editable, with the prefill button |
+| Existing payment without a receipt | Its row's values; editable, with the prefill button. Without a row, the payer's billing data from the app, or empty (SPEC 148, below) |
 | Existing payment with a receipt, in any status | The `billing_snapshot` of the current receipt; disabled, with a note, no prefill button |
 
 An issued receipt does not change (SPEC 142), which is why the block locks as
 soon as the payment has any row in `myapi_payment_receipts`. Values sent for a
 payment with a receipt are ignored: the row is not touched.
+
+### The app's billing data in the block (SPEC 148)
+
+A payment registered from the app carries no billing row: its receipt takes
+the payer's data when it is issued. So that the operator sees that data before
+completing the payment, the block loads it when the form opens.
+
+Applies to an existing payment, without a receipt, without a row in
+`myapi_payment_billing_data`, with a unit. The unit and the payer are resolved
+by the functions the emission uses (`myapi_payment_receipt_issue_unit_nid()`
+and `myapi_payment_receipt_issue_payer_uid()`), and the values come from
+`myapi_payment_receipt_billing_snapshot($payer_uid, $unit_nid)`.
+
+| The payer has… | Block |
+|---|---|
+| `active` billing data for the unit (SPEC 142) | The six inputs loaded with it, editable, with a note saying it is what the user registered in the app |
+| No billing data for the unit | Inputs empty; under them a read-only item, "Datos con los que se emitirá el comprobante", with the profile data (no address; an empty value shows as "—") |
+| Nothing at all (six empty values), or resolving fails | As before SPEC 148: empty inputs. A failure is logged; the form still opens |
+
+**Saving the loaded data.** The form keeps a server-side copy of what it
+loaded (`myapi_billing[prefilled]`, a `value` element).
+`myapi_payment_billing_is_untouched()` compares the six submitted values with
+it:
+
+| Submitted | Effect |
+|---|---|
+| Equal to the copy | Not validated, no row written. The receipt still takes what the user has in the app when the payment is completed |
+| Any difference | Validated and stored as the payment's row, like any typed data. It wins over the user's data |
+| The six emptied | No row. The receipt takes the user's data |
+
+- The profile data is never loaded into the inputs: nobody confirmed it as
+  billing data and it has no address, so it would fail "all or nothing".
+- The block reflects the stored payment: changing the unit in the form does
+  not reload it until the payment is saved.
+- The payer of a payment typed by a `backend` operator or a building admin is
+  the operator (see "Owner of the e-mail"), so the block shows the operator's
+  data: that is what the receipt would carry.
+
+Code: `myapi_payment_billing_preview()`,
+`myapi_payment_billing_preview_markup()` and
+`myapi_payment_billing_is_untouched()`.
 
 ### "Ver comprobante"
 
@@ -104,6 +145,7 @@ One row per payment. Created by `myapi_update_7055()`.
 | Save | Effect |
 |---|---|
 | Form with the six values | `db_merge()` on `payment_nid` |
+| Form with the six values equal to the app's data it loaded (SPEC 148) | Nothing |
 | Form with the block empty, and a previous row | The row is deleted |
 | `node_save()` without the `myapi_billing` property (API, bot, drush, the Rule's re-save of a node that does not carry it) | Nothing: the row is neither created nor deleted |
 | Payment with a receipt | Nothing |
@@ -267,6 +309,10 @@ its own.
     delete when emptied or blank, no property, no nid, half filled, with a
     receipt, deleting the payment, read, write and delete failures;
   - a corrupt receipt snapshot shows an empty, still disabled block;
+  - the app's data (SPEC 148): loaded into the inputs, sent back unchanged
+    (not validated, not stored), changed or emptied by the operator; the
+    profile preview, escaped values; nothing with a row, a receipt, a new
+    payment, no unit or nothing to show;
   - the "Ver comprobante" link: to the highest version with a receipt and
     access, absent without a receipt or without access;
   - prefill: latest non-voided receipt, none, building admin inside and

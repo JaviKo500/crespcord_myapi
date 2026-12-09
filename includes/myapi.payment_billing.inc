@@ -23,7 +23,11 @@ const MYAPI_PAYMENT_BILLING_KEYS = ['first_name', 'last_name', 'document_number'
  * fields. Three states:
  *
  * - new payment: empty and editable;
- * - existing payment without a receipt: its row's values, or empty; editable;
+ * - existing payment without a receipt: its row's values, or empty; editable.
+ *   Without a row (SPEC 148): the billing data the payer registered in the
+ *   app for the unit is loaded into the six inputs, with a note; when the
+ *   payer has none, a read-only preview of the profile data the receipt would
+ *   carry is shown under the empty inputs;
  * - existing payment with a receipt, in any status: the snapshot of the
  *   current receipt, disabled, with a note. An issued receipt does not change
  *   (SPEC 142). An operator who may open the back office receipts list also
@@ -53,6 +57,20 @@ function myapi_payment_billing_form_alter(array &$form, array &$form_state) {
   }
   $locked = (bool) $receipt;
 
+  // SPEC 148: a payment with no receipt and no operator row gets its receipt
+  // data from the payer. The app's billing data is loaded into the inputs;
+  // the profile fallback is only previewed, because it is not billing data
+  // anyone confirmed and has no address.
+  $preview = NULL;
+  $prefilled = NULL;
+  if (!$locked && $payment_nid && $values === NULL) {
+    $preview = myapi_payment_billing_preview($node);
+    if ($preview !== NULL && $preview['source'] === 'unit') {
+      $prefilled = $preview['values'];
+      $values = $prefilled;
+    }
+  }
+
   $form['myapi_billing'] = [
     '#type'        => 'fieldset',
     '#title'       => 'Datos de facturación',
@@ -71,6 +89,27 @@ function myapi_payment_billing_form_alter(array &$form, array &$form_state) {
       '#maxlength'     => $field['maxlength'],
       '#default_value' => $values[$key] ?? '',
       '#disabled'      => $locked,
+    ];
+  }
+
+  if ($prefilled !== NULL) {
+    // What the inputs were loaded with, kept server side. A save that sends
+    // them back unchanged stores no row (myapi_payment_billing_is_untouched()),
+    // so the receipt still follows what the resident has in the app when the
+    // payment is completed.
+    $form['myapi_billing']['prefilled'] = [
+      '#type'  => 'value',
+      '#value' => $prefilled,
+    ];
+    $form['myapi_billing']['prefilled_note'] = [
+      '#markup' => '<p class="myapi-billing-prefilled">Son los datos de facturación que el usuario registró en la app para esta vivienda. Si los cambia aquí, el comprobante de este pago usará los que usted escriba.</p>',
+    ];
+  }
+  elseif ($preview !== NULL) {
+    $form['myapi_billing']['preview'] = [
+      '#type'   => 'item',
+      '#title'  => 'Datos con los que se emitirá el comprobante',
+      '#markup' => myapi_payment_billing_preview_markup($preview),
     ];
   }
 
@@ -117,6 +156,114 @@ function myapi_payment_billing_form_alter(array &$form, array &$form_state) {
   // The callback lives in this include, and system/ajax retrieves the form
   // from the cache without running this alter again.
   form_load_include($form_state, 'inc', 'myapi', 'includes/myapi.payment_billing');
+}
+
+/**
+ * The billing data the receipt of a payment would carry if issued now.
+ *
+ * For a payment without a receipt and without an operator row (SPEC 148). It
+ * resolves the unit, the payer and the snapshot with the functions the
+ * emission uses (SPEC 140), so the preview and the receipt cannot disagree.
+ * It reads only: nothing is stored.
+ *
+ * Never throws: a failure is logged and answered as "no preview", so it never
+ * stops the payment form from opening.
+ *
+ * @param object $node
+ *   The stored 'pagos' node.
+ *
+ * @return array|null
+ *   - source: 'unit' when the values are the payer's active billing data for
+ *     the unit (SPEC 142), 'profile' when they come from the payer's profile.
+ *   - values: the six keys as strings.
+ *   NULL when the payment has no unit, or the six values are empty.
+ */
+function myapi_payment_billing_preview($node) {
+  try {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+    module_load_include('inc', 'myapi', 'includes/myapi.user');
+
+    $unit_nid = myapi_payment_receipt_issue_unit_nid($node);
+    if ($unit_nid === NULL) {
+      return NULL;
+    }
+
+    $payer_uid = myapi_payment_receipt_issue_payer_uid($node, $unit_nid);
+    $billing = myapi_payment_receipt_billing_snapshot($payer_uid, $unit_nid);
+
+    $values = [];
+    foreach (MYAPI_PAYMENT_BILLING_KEYS as $key) {
+      $values[$key] = (string) ($billing['snapshot'][$key] ?? '');
+    }
+    if (!array_filter($values, 'strlen')) {
+      return NULL;
+    }
+
+    return [
+      'source' => $billing['billing_data_id'] !== NULL ? 'unit' : 'profile',
+      'values' => $values,
+    ];
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Payment billing preview failed for payment @nid: @message', [
+      '@nid'     => isset($node->nid) ? (int) $node->nid : 0,
+      '@message' => $e->getMessage(),
+    ], WATCHDOG_ERROR);
+
+    return NULL;
+  }
+}
+
+/**
+ * Whether a submitted block is the app's billing data, sent back unchanged.
+ *
+ * The form loads the payer's billing data into the inputs and keeps a copy in
+ * the 'prefilled' value element (SPEC 148). When the six submitted values
+ * still equal that copy the operator typed nothing: the block is neither
+ * validated nor stored.
+ *
+ * @param array $submitted
+ *   The 'myapi_billing' values.
+ *
+ * @return bool
+ */
+function myapi_payment_billing_is_untouched(array $submitted) {
+  if (!isset($submitted['prefilled']) || !is_array($submitted['prefilled'])) {
+    return FALSE;
+  }
+
+  return myapi_payment_billing_trim($submitted) === myapi_payment_billing_trim($submitted['prefilled']);
+}
+
+/**
+ * The HTML of the billing preview: where the data comes from, and the six
+ * values.
+ *
+ * Back office strings, in Spanish, like the rest of the block. Every value is
+ * escaped; an empty one shows as a dash.
+ *
+ * @param array $preview
+ *   What myapi_payment_billing_preview() returns.
+ *
+ * @return string
+ */
+function myapi_payment_billing_preview_markup(array $preview) {
+  $origin = $preview['source'] === 'unit'
+    ? 'Son los datos de facturación que el usuario registró en la app para esta vivienda.'
+    : 'No hay datos de facturación registrados en la app para esta vivienda: se usarán los del perfil del usuario, sin dirección.';
+
+  $items = '';
+  foreach (myapi_payment_billing_fields() as $key => $field) {
+    $value = $preview['values'][$key] ?? '';
+    $items .= '<li><strong>' . check_plain($field['label']) . ':</strong> '
+      . ($value === '' ? '—' : check_plain($value)) . '</li>';
+  }
+
+  return '<div class="myapi-billing-preview">'
+    . '<p>' . $origin . ' Si rellena los campos de arriba, se usarán esos en su lugar.</p>'
+    . '<ul>' . $items . '</ul>'
+    . '</div>';
 }
 
 /**
@@ -333,6 +480,9 @@ function myapi_payment_billing_validate($node, $form, &$form_state) {
   if (!empty($node->nid) && myapi_payment_billing_has_receipt((int) $node->nid)) {
     return;
   }
+  if (myapi_payment_billing_is_untouched($node->myapi_billing)) {
+    return;
+  }
 
   foreach (myapi_payment_billing_errors($node->myapi_billing) as $key => $message) {
     form_set_error('myapi_billing][' . $key, $message);
@@ -490,6 +640,8 @@ function myapi_payment_billing_load($payment_nid) {
  *
  * - the six values present: the row is merged, trimmed, with the current user
  *   as the operator;
+ * - the six values equal to the app's data the form loaded (SPEC 148):
+ *   nothing;
  * - the six values empty: the row is deleted;
  * - anything in between: nothing, because the form validation already refused
  *   it.
@@ -505,6 +657,12 @@ function myapi_payment_billing_load($payment_nid) {
  */
 function myapi_payment_billing_save_from_node($node) {
   if (!isset($node->myapi_billing) || !is_array($node->myapi_billing) || empty($node->nid)) {
+    return;
+  }
+
+  // SPEC 148: the app's data, loaded by the form and sent back unchanged, is
+  // not the operator's.
+  if (myapi_payment_billing_is_untouched($node->myapi_billing)) {
     return;
   }
 
