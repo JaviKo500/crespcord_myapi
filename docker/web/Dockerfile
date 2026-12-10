@@ -61,7 +61,9 @@ RUN mkdir -p /usr/local/lib/drush /var/www/.drush \
  && chown -R www-data:www-data /var/www/.drush
 COPY drush-wrapper.sh /usr/local/bin/drush
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod 755 /usr/local/bin/drush /usr/local/bin/entrypoint.sh
+# drush.phar must be executable: Drush 8 runs batch subprocesses (updb) by
+# invoking the phar directly, which fails with "Permission denied" at 644.
+RUN chmod 755 /usr/local/bin/drush /usr/local/bin/entrypoint.sh /usr/local/lib/drush/drush.phar
 
 # Fail the build if the extension set drifts from production.
 COPY prod-php-modules.txt /usr/local/share/prod-php-modules.txt
