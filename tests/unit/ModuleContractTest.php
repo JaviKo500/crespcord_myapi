@@ -67,6 +67,7 @@ class ModuleContractTest extends TestCase {
     'admin/content/payment-receipts',
     'admin/content/payment-receipts/%',
     'admin/content/payment-receipts/%/retry',
+    'admin/content/payment-receipts/%/resend',
     'admin/content/payment-receipts/csv',
     'node/%node/claim-transaction/add',
     'node/%node/service-transaction/add',

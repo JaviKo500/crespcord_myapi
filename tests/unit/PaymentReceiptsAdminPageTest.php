@@ -44,6 +44,9 @@ class PaymentReceiptsAdminPageTest extends TestCase {
 
   private $options = [12 => 'Edificio El Sáuco', 14 => 'Torres del Río'];
 
+  /** Files created by storePdf(), removed by reset(). */
+  private $tempFiles = [];
+
   protected function setUp(): void {
     $this->reset();
   }
@@ -66,6 +69,14 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     $GLOBALS['myapi_test_locks'] = [];
     $GLOBALS['myapi_test_locks_taken'] = [];
     $GLOBALS['myapi_test_lock_log'] = [];
+    $GLOBALS['myapi_test_form_errors'] = [];
+    $GLOBALS['myapi_test_realpath_map'] = [];
+    myapi_test_queue_reset();
+    unset($GLOBALS['user']);
+    foreach ($this->tempFiles as $path) {
+      @unlink($path);
+    }
+    $this->tempFiles = [];
     $_GET = [];
   }
 
@@ -905,7 +916,7 @@ class PaymentReceiptsAdminPageTest extends TestCase {
   public function testTheDetailHasItsBlocksInOrder() {
     $build = myapi_payment_receipts_admin_detail_build($this->detail());
 
-    $this->assertSame(['back', 'receipt', 'pdf', 'billing', 'related'], array_keys($build));
+    $this->assertSame(['back', 'receipt', 'pdf', 'mail', 'billing', 'related'], array_keys($build));
     $this->assertSame(
       ['Pago' => '<a href="/node/5012/edit">#5012</a>', 'Vivienda' => '<a href="/node/77/edit">Torre B 302</a>', 'Usuario' => '<a href="/user/8">Ana Peña</a>'],
       $this->pairs($build['related']['#rows'])
@@ -997,7 +1008,7 @@ class PaymentReceiptsAdminPageTest extends TestCase {
       'can_retry' => TRUE,
     ]));
 
-    $this->assertSame(['back', 'receipt', 'last_error', 'retry', 'pdf', 'billing', 'related'], array_keys($build));
+    $this->assertSame(['back', 'receipt', 'last_error', 'retry', 'pdf', 'mail', 'billing', 'related'], array_keys($build));
     $this->assertStringStartsWith('<h2>Último error</h2>', $build['last_error']['#markup']);
     $this->assertStringContainsString(self::ERROR_PHRASE, $build['last_error']['#markup']);
     $this->assertSame('<p><a href="/admin/content/payment-receipts/31/retry">Reintentar</a></p>', $build['retry']['#markup']);
@@ -1010,7 +1021,7 @@ class PaymentReceiptsAdminPageTest extends TestCase {
       'pdf_url'   => NULL,
       'can_retry' => TRUE,
     ]));
-    $this->assertSame(['back', 'receipt', 'retry', 'pdf', 'billing', 'related'], array_keys($build));
+    $this->assertSame(['back', 'receipt', 'retry', 'pdf', 'mail', 'billing', 'related'], array_keys($build));
 
     // An earlier version that failed: its error, and no button.
     $build = myapi_payment_receipts_admin_detail_build($this->detail([
@@ -1150,6 +1161,354 @@ class PaymentReceiptsAdminPageTest extends TestCase {
   }
 
   /* -------------------------------------------------------------------------
+   * The detail: the "Correo" block (SPEC 150).
+   * ---------------------------------------------------------------------- */
+
+  const PDF_URI = 'private://payment_receipts/12/000277.pdf';
+
+  /**
+   * The five keys are spelled out, like the receipt statuses above.
+   */
+  public function testTheFiveMailStatusesHaveALabel() {
+    $this->assertSame([
+      'queued'    => 'En cola',
+      'sent'      => 'Enviado',
+      'failed'    => 'No enviado',
+      'skipped'   => 'Sin dirección válida',
+      'cancelled' => 'Cancelado',
+    ], myapi_payment_receipts_admin_mail_status_options());
+    $this->assertSame('bounced', myapi_payment_receipts_admin_mail_status_label('bounced'), 'an unknown value prints raw');
+  }
+
+  public function testTheMailBlockCarriesTheRecipientTheStatusAndTheDate() {
+    $rows = myapi_payment_receipts_admin_detail_mail_rows($this->receipt([
+      'mail_to'     => 'maria@example.com',
+      'mail_status' => 'queued',
+      'mail_time'   => mktime(14, 7, 0, 12, 1, 2026),
+    ]));
+
+    $this->assertSame(
+      ['Destinatario' => 'maria@example.com', 'Estado' => 'En cola', 'Fecha' => '01/12/2026 14:07'],
+      $this->pairs($rows)
+    );
+  }
+
+  /**
+   * "Enviado" is what the mail server said, and the block says so.
+   */
+  public function testASentMailSaysWhatSentMeans() {
+    $pairs = $this->pairs(myapi_payment_receipts_admin_detail_mail_rows($this->receipt([
+      'mail_to' => 'maria@example.com', 'mail_status' => 'sent', 'mail_time' => 1,
+    ])));
+
+    $this->assertStringStartsWith('Enviado', $pairs['Estado']);
+    $this->assertStringContainsString('No confirma que haya llegado a la bandeja.', $pairs['Estado']);
+
+    foreach (['queued', 'failed', 'skipped', 'cancelled'] as $status) {
+      $pairs = $this->pairs(myapi_payment_receipts_admin_detail_mail_rows($this->receipt(['mail_status' => $status])));
+      $this->assertStringNotContainsString('bandeja', $pairs['Estado'], $status);
+    }
+  }
+
+  public function testASkippedMailWithoutAddressShowsADash() {
+    $pairs = $this->pairs(myapi_payment_receipts_admin_detail_mail_rows($this->receipt([
+      'mail_to' => NULL, 'mail_status' => 'skipped', 'mail_time' => NULL,
+    ])));
+
+    $this->assertSame(['Destinatario' => '—', 'Estado' => 'Sin dirección válida', 'Fecha' => '—'], $pairs);
+  }
+
+  /**
+   * A skipped send stores the invalid text that was tried, as it came.
+   */
+  public function testAScriptInTheMailAddressIsEscaped() {
+    $pairs = $this->pairs(myapi_payment_receipts_admin_detail_mail_rows($this->receipt([
+      'mail_to' => '<script>x</script>', 'mail_status' => 'skipped', 'mail_time' => 1,
+    ])));
+
+    $this->assertSame('&lt;script&gt;x&lt;/script&gt;', $pairs['Destinatario']);
+  }
+
+  /**
+   * A receipt from before the 7057 has no such columns at all.
+   */
+  public function testWithoutAMailStatusTheBlockIsOneLine() {
+    $this->assertNull(myapi_payment_receipts_admin_detail_mail_rows($this->receipt()));
+    $this->assertNull(myapi_payment_receipts_admin_detail_mail_rows($this->receipt(['mail_to' => 'x@example.com', 'mail_status' => NULL])));
+
+    $build = myapi_payment_receipts_admin_detail_build($this->detail());
+
+    $this->assertSame('<h2>Correo</h2><p>Sin registro de envío</p>', $build['mail']['#markup']);
+  }
+
+  public function testTheMailBlockSitsUnderThePdfAndTheButtonUnderIt() {
+    $build = myapi_payment_receipts_admin_detail_build($this->detail([
+      'receipt'    => $this->receipt(['mail_to' => 'maria@example.com', 'mail_status' => 'sent', 'mail_time' => 1]),
+      'can_resend' => TRUE,
+    ]));
+
+    $this->assertSame(['back', 'receipt', 'pdf', 'mail', 'resend', 'billing', 'related'], array_keys($build));
+    $this->assertSame('<h2>Correo</h2>', $build['mail']['#prefix']);
+    $this->assertSame('<p><a href="/admin/content/payment-receipts/31/resend">Reenviar correo</a></p>', $build['resend']['#markup']);
+  }
+
+  public function testWithoutCanResendThereIsNoButton() {
+    $build = myapi_payment_receipts_admin_detail_build($this->detail([
+      'receipt' => $this->receipt(['mail_to' => 'maria@example.com', 'mail_status' => 'sent', 'mail_time' => 1]),
+    ]));
+
+    $this->assertArrayNotHasKey('resend', $build);
+    $this->assertStringNotContainsString('/resend', $this->flatten($build));
+  }
+
+  /* -------------------------------------------------------------------------
+   * The resend: when it is offered, its route, its form (SPEC 150).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * Puts the PDF of the seeded receipt on disk.
+   */
+  private function storePdf() {
+    $path = tempnam(sys_get_temp_dir(), 'myapi-receipt-');
+    file_put_contents($path, '%PDF-1.7 test');
+    $this->tempFiles[] = $path;
+    $GLOBALS['myapi_test_realpath_map'][self::PDF_URI] = $path;
+  }
+
+  private function mailQueue() {
+    return array_column(myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'data');
+  }
+
+  private function storedReceipt($id = 31) {
+    return myapi_payment_receipt_load($id);
+  }
+
+  /**
+   * @dataProvider canResendCases
+   */
+  public function testTheDetailOffersTheResendOnlyForAGeneratedReceiptWithItsFile($expected, array $receipt, $file_on_disk = TRUE) {
+    $this->seedDetail([$this->receiptRow($receipt)]);
+    if ($file_on_disk) {
+      $this->storePdf();
+    }
+
+    $detail = myapi_payment_receipts_admin_detail_load(31);
+
+    $this->assertSame($expected, $detail['can_resend']);
+    $this->assertSame($expected, array_key_exists('resend', myapi_payment_receipts_admin_detail_build($detail)));
+    $this->assertSame($expected, is_array(myapi_payment_receipts_admin_resend_page('31')), 'the route follows the button');
+  }
+
+  public static function canResendCases() {
+    return [
+      'generated with its file'          => [TRUE, []],
+      'generated, never mailed'          => [TRUE, ['mail_status' => NULL]],
+      'generated, mail failed'           => [TRUE, ['mail_to' => 'x@example.com', 'mail_status' => 'failed', 'mail_time' => 1]],
+      'generated, file not on disk'      => [FALSE, [], FALSE],
+      'generated, managed file gone'     => [FALSE, ['pdf_fid' => 901]],
+      'generated without pdf_fid'        => [FALSE, ['pdf_fid' => NULL]],
+      'pending'                          => [FALSE, ['status' => 'pending', 'pdf_fid' => NULL]],
+      'failed'                           => [FALSE, ['status' => 'failed', 'pdf_fid' => NULL]],
+      'voided with its watermarked PDF'  => [FALSE, ['status' => 'voided']],
+      'voided without PDF'               => [FALSE, ['status' => 'voided', 'pdf_fid' => NULL]],
+      'superseded'                       => [FALSE, ['status' => 'superseded']],
+    ];
+  }
+
+  public function testAnEarlierVersionIsNeverOfferedTheResend() {
+    $this->seedDetail([
+      $this->receiptRow(),
+      $this->receiptRow(['id' => 32, 'version' => 2, 'status' => 'pending', 'pdf_fid' => NULL, 'security_code' => 'BBBBBBBBBBBBBBBBBBBB']),
+    ]);
+    $this->storePdf();
+
+    $this->assertFalse(myapi_payment_receipts_admin_detail_load(31)['can_resend'], 'generated, but not the current version');
+    $this->assertFalse(myapi_payment_receipts_admin_detail_load(32)['can_resend']);
+    $this->assertSame(MENU_NOT_FOUND, myapi_payment_receipts_admin_resend_page('31'));
+  }
+
+  public function testTheResendRouteIsA404ForAnIdThatNamesNoReceipt() {
+    $this->seedDetail([$this->receiptRow()]);
+    $this->storePdf();
+
+    foreach (['999', 'abc', '0', '-31', 'csv', ''] as $argument) {
+      $this->assertSame(MENU_NOT_FOUND, myapi_payment_receipts_admin_resend_page($argument), json_encode($argument));
+    }
+  }
+
+  public function testTheResendRouteHasTheAccessOfTheListing() {
+    $items = myapi_menu();
+
+    $resend = $items['admin/content/payment-receipts/%/resend'];
+    $this->assertSame('myapi_payments_admin_access', $resend['access callback']);
+    $this->assertSame($items['admin/content/payment-receipts']['access callback'], $resend['access callback']);
+    $this->assertSame('myapi_payment_receipts_admin_resend_page', $resend['page callback']);
+    $this->assertSame([3], $resend['page arguments']);
+    $this->assertSame(MENU_CALLBACK, $resend['type']);
+    $this->assertSame('includes/myapi.payment_receipts_admin.inc', $resend['file']);
+  }
+
+  public function testTheFormStartsWithTheAddressOfTheLastSend() {
+    $this->seedDetail([$this->receiptRow(['mail_to' => 'last@example.com', 'mail_status' => 'sent', 'mail_time' => 1])]);
+    $this->storePdf();
+
+    $form = myapi_payment_receipts_admin_resend_page('31');
+
+    $this->assertSame('myapi_payment_receipts_admin_resend_form', $form['#form_id']);
+    $this->assertSame(['#type' => 'value', '#value' => 31], $form['receipt_id']);
+    $this->assertSame('textfield', $form['mail']['#type']);
+    $this->assertSame('Correo', $form['mail']['#title']);
+    $this->assertTrue($form['mail']['#required']);
+    $this->assertSame(254, $form['mail']['#maxlength']);
+    $this->assertSame('last@example.com', $form['mail']['#default_value']);
+    $this->assertSame('Reenviar correo', $form['actions']['submit']['#value']);
+    $this->assertSame('<a href="/admin/content/payment-receipts/31">Cancelar</a>', $form['actions']['cancel']['#markup']);
+    $this->assertStringContainsString('000277', $form['receipt']['#markup']);
+  }
+
+  /**
+   * A receipt from before the 7057: the snapshot's e-mail.
+   */
+  public function testWithoutALastSendTheFormStartsWithTheSnapshotAddress() {
+    $this->seedDetail([$this->receiptRow()]);
+    $this->storePdf();
+
+    $this->assertSame('maria@example.com', myapi_payment_receipts_admin_resend_page('31')['mail']['#default_value']);
+  }
+
+  public function testWithNeitherTheFormStartsEmpty() {
+    $this->assertSame('', myapi_payment_receipt_resend_default_to($this->receipt(['billing_snapshot' => '{roto'])));
+    $this->assertSame('', myapi_payment_receipt_resend_default_to($this->receipt(['billing_snapshot' => '{"email":["x"]}'])));
+    $this->assertSame('', myapi_payment_receipt_resend_default_to($this->receipt(['mail_to' => '  ', 'billing_snapshot' => '{}'])));
+  }
+
+  /**
+   * @dataProvider invalidAddresses
+   */
+  public function testAnInvalidAddressIsRejectedByTheFormAndEnqueuesNothing($address) {
+    $this->seedDetail([$this->receiptRow()]);
+    $this->storePdf();
+    $form_state = ['values' => ['receipt_id' => 31, 'mail' => $address]];
+
+    myapi_payment_receipts_admin_resend_form_validate([], $form_state);
+
+    $this->assertSame(['mail' => 'El correo no es válido.'], $GLOBALS['myapi_test_form_errors']);
+    $this->assertSame([], $this->mailQueue());
+
+    // Even if something called the helper past the form.
+    $this->assertFalse(myapi_payment_receipt_resend_mail(31, $address));
+    $this->assertSame([], $this->mailQueue());
+    $this->assertNull($this->storedReceipt()->mail_status ?? NULL, 'the row is not written');
+  }
+
+  public static function invalidAddresses() {
+    return [
+      'no domain'     => ['maria@'],
+      'no at'         => ['maria.example.com'],
+      'two addresses' => ['a@example.com, b@example.com'],
+      'a header'      => ["a@example.com\nBcc: b@example.com"],
+      'a display name' => ['María <maria@example.com>'],
+    ];
+  }
+
+  public function testAValidAddressPassesTheFormValidation() {
+    $form_state = ['values' => ['receipt_id' => 31, 'mail' => '  otra@example.com ']];
+
+    myapi_payment_receipts_admin_resend_form_validate([], $form_state);
+
+    $this->assertSame([], $GLOBALS['myapi_test_form_errors']);
+  }
+
+  /**
+   * The whole resend: one mail item to the new address, the row 'queued' with
+   * it, the message, the watchdog entry and the way back.
+   */
+  public function testTheSubmitEnqueuesTheMailToTheNewAddress() {
+    $row = $this->receiptRow(['mail_to' => 'maria@example.com', 'mail_status' => 'sent', 'mail_time' => 1]);
+    $this->seedDetail([$row]);
+    $this->storePdf();
+    $GLOBALS['myapi_test_users'][8]['language'] = 'en';
+    $GLOBALS['user'] = (object) ['uid' => 3];
+    $form_state = ['values' => ['receipt_id' => 31, 'mail' => ' otra@example.com ']];
+
+    myapi_payment_receipts_admin_resend_form_submit([], $form_state);
+
+    $items = $this->mailQueue();
+    $this->assertCount(1, $items);
+    $this->assertSame('payment_receipt', $items[0]['key']);
+    $this->assertSame('otra@example.com', $items[0]['to']);
+    $this->assertSame(0, $items[0]['attempts']);
+    $this->assertSame('myapi_payment_receipt_mail_result', $items[0]['result_callback']);
+    $this->assertSame(31, $items[0]['params']['receipt_id']);
+    $this->assertSame(900, $items[0]['params']['receipt_fid'], 'the same PDF');
+    $this->assertSame('en', $items[0]['params']['lang'], 'the language of the payer, not of the operator');
+    $this->assertSame('receipt-000277.pdf', $items[0]['params']['filename']);
+
+    $stored = $this->storedReceipt();
+    $this->assertSame('otra@example.com', $stored->mail_to);
+    $this->assertSame('queued', $stored->mail_status);
+    $this->assertSame(REQUEST_TIME, $stored->mail_time);
+
+    $this->assertSame('admin/content/payment-receipts/31', $form_state['redirect']);
+    $this->assertSame([['message' => 'Correo en cola para otra@example.com. Sale en un minuto.', 'type' => 'status']], $GLOBALS['myapi_test_messages']);
+
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $this->assertSame(WATCHDOG_INFO, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+    $this->assertSame('Payment receipt 31: mail resent by user 3 to otra@example.com.', $GLOBALS['myapi_test_watchdog'][0]['text']);
+  }
+
+  /**
+   * THE RESEND CHANGES WHERE ONE MAIL GOES, AND NOTHING ELSE.
+   */
+  public function testTheResendDoesNotTouchTheSnapshotThePdfOrTheStatus() {
+    $this->seedDetail([$this->receiptRow()]);
+    $this->storePdf();
+    $before = (array) $this->storedReceipt();
+
+    $this->assertTrue(myapi_payment_receipt_resend_mail(31, 'otra@example.com'));
+
+    $after = (array) $this->storedReceipt();
+    $this->assertSame($before['billing_snapshot'], $after['billing_snapshot']);
+    $this->assertStringContainsString('maria@example.com', $after['billing_snapshot']);
+    $this->assertStringNotContainsString('otra@example.com', $after['billing_snapshot']);
+
+    unset($after['mail_to'], $after['mail_status'], $after['mail_time'], $before['mail_to'], $before['mail_status'], $before['mail_time']);
+    $this->assertSame($before, $after, 'only the three mail columns are written');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE), 'the push is not sent again');
+  }
+
+  /**
+   * The receipt was voided between the page load and the submit.
+   */
+  public function testTheSubmitOfAReceiptThatMayNoLongerBeResentEnqueuesNothingAndSaysSo() {
+    $this->seedDetail([$this->receiptRow(['status' => 'voided'])]);
+    $this->storePdf();
+    $form_state = ['values' => ['receipt_id' => 31, 'mail' => 'otra@example.com']];
+
+    myapi_payment_receipts_admin_resend_form_submit([], $form_state);
+
+    $this->assertSame([], $this->mailQueue());
+    $this->assertSame('error', $GLOBALS['myapi_test_messages'][0]['type']);
+    $this->assertStringContainsString('No se pudo poner el correo en cola', $GLOBALS['myapi_test_messages'][0]['message']);
+    $this->assertSame('admin/content/payment-receipts/31', $form_state['redirect']);
+    $this->assertNull($this->storedReceipt()->mail_status ?? NULL);
+  }
+
+  public function testAResendThatCannotBeEnqueuedDoesNotThrowAndIsLoggedWithTheOperator() {
+    $this->seedDetail([$this->receiptRow()]);
+    $this->storePdf();
+    $GLOBALS['myapi_test_queue_create_fails'] = [MYAPI_MAIL_QUEUE];
+    $GLOBALS['user'] = (object) ['uid' => 3];
+
+    $this->assertFalse(myapi_payment_receipt_resend_mail(31, 'otra@example.com'));
+
+    $this->assertSame('failed', $this->storedReceipt()->mail_status);
+    $last = end($GLOBALS['myapi_test_watchdog']);
+    $this->assertSame(WATCHDOG_ERROR, $last['severity']);
+    $this->assertStringContainsString('the resend by user 3 to otra@example.com could not be enqueued', $last['text']);
+  }
+
+  /* -------------------------------------------------------------------------
    * The detail: what is read.
    * ---------------------------------------------------------------------- */
 
@@ -1160,7 +1519,9 @@ class PaymentReceiptsAdminPageTest extends TestCase {
       5012 => ['nid' => 5012, 'type' => 'pagos', 'title' => 'Pago', 'field_vivienda' => [LANGUAGE_NONE => [['target_id' => 77]]]],
       77   => ['nid' => 77, 'type' => 'vivienda', 'title' => 'VIV-0302', 'field_nombre_vivienda' => [LANGUAGE_NONE => [['value' => 'Torre B 302']]]],
     ]);
-    myapi_test_file_seed([900 => ['fid' => 900, 'uri' => 'private://payment_receipts/12/000277.pdf']]);
+    myapi_test_file_seed([900 => ['fid' => 900, 'uri' => self::PDF_URI]]);
+    // The managed file exists; the file on disk does not, until storePdf().
+    $GLOBALS['myapi_test_realpath_map'][self::PDF_URI] = sys_get_temp_dir() . '/myapi-receipt-not-stored.pdf';
     $GLOBALS['myapi_test_users'] = [8 => ['uid' => 8, 'name' => 'apena', 'mail' => 'ana.pena@example.com']];
     $GLOBALS['myapi_test_profile_fields'] = ['first_name' => 'Ana', 'last_name' => 'Peña'];
   }

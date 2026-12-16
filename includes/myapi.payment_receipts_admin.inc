@@ -998,6 +998,7 @@ function myapi_payment_receipts_admin_csv_send(array $filters, $now) {
  *     account is gone; NULL when the receipt has no payer_uid.
  *   - versions: the other rows of the same payment, highest version first.
  *   - can_retry: bool, myapi_payment_receipt_retry_allowed() (SPEC 149).
+ *   - can_resend: bool, myapi_payment_receipt_resend_allowed() (SPEC 150).
  */
 function myapi_payment_receipts_admin_detail_load($receipt_id) {
   $receipt = myapi_payment_receipt_load($receipt_id);
@@ -1014,10 +1015,12 @@ function myapi_payment_receipts_admin_detail_load($receipt_id) {
     'payer'             => NULL,
     'versions'          => [],
     'can_retry'         => FALSE,
+    'can_resend'        => FALSE,
   ];
 
   module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
   $detail['can_retry'] = myapi_payment_receipt_retry_allowed($receipt);
+  $detail['can_resend'] = myapi_payment_receipt_resend_allowed($receipt);
 
   $condominium = node_load((int) $receipt->condominium_nid);
   if ($condominium && $condominium->type === 'condominio') {
@@ -1203,6 +1206,95 @@ function myapi_payment_receipts_admin_detail_pdf_markup($url) {
 }
 
 /**
+ * The five states of the receipt mail, stored value => label (SPEC 150).
+ *
+ * 'sent' means the mail server accepted the message, which is all it reports:
+ * not that it reached the inbox.
+ *
+ * @return array
+ */
+function myapi_payment_receipts_admin_mail_status_options() {
+  return [
+    'queued'    => t('En cola'),
+    'sent'      => t('Enviado'),
+    'failed'    => t('No enviado'),
+    'skipped'   => t('Sin dirección válida'),
+    'cancelled' => t('Cancelado'),
+  ];
+}
+
+/**
+ * The label of a mail state; a value outside the catalogue prints raw.
+ *
+ * @param mixed $value
+ *   The mail_status column.
+ *
+ * @return string
+ *   Unescaped.
+ */
+function myapi_payment_receipts_admin_mail_status_label($value) {
+  $options = myapi_payment_receipts_admin_mail_status_options();
+  $value = (string) $value;
+
+  return isset($options[$value]) ? $options[$value] : $value;
+}
+
+/**
+ * The "Correo" block: recipient, state and date of the last send (SPEC 150).
+ *
+ * @param object $receipt
+ *   The {myapi_payment_receipts} row.
+ *
+ * @return array|null
+ *   Rows for '#theme' => 'table', or NULL when the row has no mail_status:
+ *   a receipt from before SPEC 150, or one without a PDF yet.
+ */
+function myapi_payment_receipts_admin_detail_mail_rows($receipt) {
+  if (!isset($receipt->mail_status) || (string) $receipt->mail_status === '') {
+    return NULL;
+  }
+
+  $to = isset($receipt->mail_to) ? trim((string) $receipt->mail_to) : '';
+  $status = check_plain(myapi_payment_receipts_admin_mail_status_label($receipt->mail_status));
+  if ((string) $receipt->mail_status === 'sent') {
+    $status .= '<div class="description">' . check_plain(t('El servidor de correo lo aceptó. No confirma que haya llegado a la bandeja.')) . '</div>';
+  }
+
+  return [
+    myapi_payment_receipts_admin_detail_row(t('Destinatario'), $to !== '' ? check_plain($to) : '—'),
+    myapi_payment_receipts_admin_detail_row(t('Estado'), $status),
+    myapi_payment_receipts_admin_detail_row(t('Fecha'), !empty($receipt->mail_time) ? check_plain(format_date((int) $receipt->mail_time, 'custom', 'd/m/Y H:i')) : '—'),
+  ];
+}
+
+/**
+ * The path of the resend form of a receipt.
+ *
+ * @param int $receipt_id
+ *   The {myapi_payment_receipts} id.
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_resend_path($receipt_id) {
+  return myapi_payment_receipts_admin_detail_path($receipt_id) . '/resend';
+}
+
+/**
+ * The "Reenviar correo" button: a link to the form, where the address is
+ * confirmed and the action travels by POST with the form token.
+ *
+ * @param int $receipt_id
+ *   The {myapi_payment_receipts} id.
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_detail_resend_markup($receipt_id) {
+  return l(t('Reenviar correo'), myapi_payment_receipts_admin_resend_path($receipt_id), [
+    'attributes' => ['class' => ['button']],
+  ]);
+}
+
+/**
  * The "Datos de facturación usados" block: the six snapshot values.
  *
  * @param mixed $json
@@ -1333,8 +1425,9 @@ function myapi_payment_receipts_admin_detail_version_rows(array $versions) {
  *
  * @return array
  *   A render array. The 'versions' block exists only when the payment has
- *   other versions, 'last_error' only when the last PDF attempt failed and
- *   'retry' only when the receipt may be retried.
+ *   other versions, 'last_error' only when the last PDF attempt failed,
+ *   'retry' only when the receipt may be retried and 'resend' only when its
+ *   mail may be resent.
  */
 function myapi_payment_receipts_admin_detail_build(array $detail) {
   $receipt = $detail['receipt'];
@@ -1366,6 +1459,26 @@ function myapi_payment_receipts_admin_detail_build(array $detail) {
   $build['pdf'] = [
     '#markup' => '<h2>' . t('PDF') . '</h2><p>' . myapi_payment_receipts_admin_detail_pdf_markup($detail['pdf_url']) . '</p>',
   ];
+
+  $mail_rows = myapi_payment_receipts_admin_detail_mail_rows($receipt);
+  if ($mail_rows === NULL) {
+    $build['mail'] = [
+      '#markup' => '<h2>' . t('Correo') . '</h2><p>' . check_plain(t('Sin registro de envío')) . '</p>',
+    ];
+  }
+  else {
+    $build['mail'] = [
+      '#theme'  => 'table',
+      '#prefix' => '<h2>' . t('Correo') . '</h2>',
+      '#rows'   => $mail_rows,
+    ];
+  }
+
+  if (!empty($detail['can_resend'])) {
+    $build['resend'] = [
+      '#markup' => '<p>' . myapi_payment_receipts_admin_detail_resend_markup($receipt->id) . '</p>',
+    ];
+  }
 
   $billing_rows = myapi_payment_receipts_admin_detail_billing_rows($receipt->billing_snapshot);
   if ($billing_rows === NULL) {
@@ -1536,4 +1649,107 @@ function myapi_payment_receipts_admin_retry_message(array $outcome) {
     'text' => check_plain(t('No se pudo generar el comprobante:')) . ($error !== '' ? ' ' . check_plain($error) : ''),
     'type' => 'error',
   ];
+}
+
+/* ---------------------------------------------------------------------------
+ * Resend of the receipt mail (SPEC 150).
+ * ------------------------------------------------------------------------ */
+
+/**
+ * Page callback of admin/content/payment-receipts/%/resend.
+ *
+ * The form, only for a receipt whose mail may be resent: an id that is not a
+ * positive integer, names no receipt, or names one that fails
+ * myapi_payment_receipt_resend_allowed(), is a 404.
+ *
+ * @param string $receipt_id
+ *   The raw path argument.
+ *
+ * @return array|int
+ *   The form, or MENU_NOT_FOUND.
+ */
+function myapi_payment_receipts_admin_resend_page($receipt_id) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+
+  $id = myapi_calendar_positive_int($receipt_id);
+  $receipt = $id !== NULL ? myapi_payment_receipt_load($id) : FALSE;
+  if (!myapi_payment_receipt_resend_allowed($receipt)) {
+    return MENU_NOT_FOUND;
+  }
+
+  return drupal_get_form('myapi_payment_receipts_admin_resend_form', $receipt);
+}
+
+/**
+ * The resend form: one address, loaded with the one of the last send.
+ *
+ * @param array $form
+ * @param array $form_state
+ * @param object $receipt
+ *   The {myapi_payment_receipts} row.
+ *
+ * @return array
+ */
+function myapi_payment_receipts_admin_resend_form($form, &$form_state, $receipt) {
+  $form['receipt_id'] = ['#type' => 'value', '#value' => (int) $receipt->id];
+
+  $form['receipt'] = [
+    '#markup' => '<p>' . check_plain(t('Comprobante @number', ['@number' => myapi_payment_receipt_number_label($receipt->number)])) . '</p>',
+  ];
+
+  $form['mail'] = [
+    '#type'          => 'textfield',
+    '#title'         => t('Correo'),
+    '#default_value' => myapi_payment_receipt_resend_default_to($receipt),
+    '#required'      => TRUE,
+    '#maxlength'     => 254,
+    '#size'          => 60,
+    '#description'   => t('Se envía el mismo correo, con el PDF del comprobante adjunto. Cambiar la dirección vale solo para este envío: los datos de facturación del comprobante no cambian.'),
+  ];
+
+  $form['actions'] = ['#type' => 'actions'];
+  $form['actions']['submit'] = [
+    '#type'  => 'submit',
+    '#value' => t('Reenviar correo'),
+  ];
+  $form['actions']['cancel'] = [
+    '#markup' => l(t('Cancelar'), myapi_payment_receipts_admin_detail_path($receipt->id)),
+  ];
+
+  return $form;
+}
+
+/**
+ * Validation of myapi_payment_receipts_admin_resend_form(): the address must
+ * be a valid e-mail. An empty one is already refused by '#required'.
+ */
+function myapi_payment_receipts_admin_resend_form_validate($form, &$form_state) {
+  $mail = isset($form_state['values']['mail']) && is_string($form_state['values']['mail']) ? trim($form_state['values']['mail']) : '';
+
+  if ($mail !== '' && !valid_email_address($mail)) {
+    form_set_error('mail', t('El correo no es válido.'));
+  }
+}
+
+/**
+ * Submit handler of myapi_payment_receipts_admin_resend_form().
+ *
+ * Enqueues the mail, tells the operator and goes back to the detail, whatever
+ * the result.
+ */
+function myapi_payment_receipts_admin_resend_form_submit($form, &$form_state) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+
+  $receipt_id = (int) $form_state['values']['receipt_id'];
+  $mail = is_string($form_state['values']['mail']) ? trim($form_state['values']['mail']) : '';
+
+  if (myapi_payment_receipt_resend_mail($receipt_id, $mail)) {
+    // t() escapes the address and wraps it in <em> through %mail.
+    drupal_set_message(t('Correo en cola para %mail. Sale en un minuto.', ['%mail' => $mail]));
+  }
+  else {
+    drupal_set_message(check_plain(t('No se pudo poner el correo en cola. Vuelva a abrir el comprobante e inténtelo de nuevo.')), 'error');
+  }
+
+  $form_state['redirect'] = myapi_payment_receipts_admin_detail_path($receipt_id);
 }

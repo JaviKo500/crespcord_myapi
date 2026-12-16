@@ -964,6 +964,10 @@ function myapi_payment_receipt_issue_store_pdf($receipt, $pdf) {
  *
  * @param object $receipt
  *   The receipt row, already 'generated' with its pdf_fid.
+ * @param string|null $to
+ *   Optional. The address of an operator's resend (SPEC 150), used instead of
+ *   the payer's. It changes where this one mail goes and nothing else: the
+ *   text, the PDF and the language are still the payer's.
  *
  * @return bool
  *   TRUE when the mail was enqueued.
@@ -971,7 +975,7 @@ function myapi_payment_receipt_issue_store_pdf($receipt, $pdf) {
  * @throws RuntimeException
  *   When the payment no longer exists.
  */
-function myapi_payment_receipt_issue_enqueue_mail($receipt) {
+function myapi_payment_receipt_issue_enqueue_mail($receipt, $to = NULL) {
   module_load_include('inc', 'myapi', 'includes/myapi.mail_queue');
 
   $payment = node_load((int) $receipt->payment_nid);
@@ -985,10 +989,13 @@ function myapi_payment_receipt_issue_enqueue_mail($receipt) {
   $snapshot = json_decode((string) $receipt->billing_snapshot, TRUE);
   $snapshot = is_array($snapshot) ? $snapshot : [];
 
-  $to = !empty($snapshot['email']) ? (string) $snapshot['email'] : '';
-  if ($to === '' && $account && !empty($account->mail)) {
-    $to = (string) $account->mail;
+  if ($to === NULL) {
+    $to = !empty($snapshot['email']) ? (string) $snapshot['email'] : '';
+    if ($to === '' && $account && !empty($account->mail)) {
+      $to = (string) $account->mail;
+    }
   }
+  $to = trim((string) $to);
 
   $params = myapi_payment_receipt_issue_mail_params($receipt, $payment, $snapshot, myapi_payment_receipt_issue_mail_lang($account));
 
@@ -1088,6 +1095,135 @@ function myapi_payment_receipt_mail_result(array $item, $result) {
   }
 
   myapi_payment_receipt_issue_mail_status_write($receipt_id, isset($item['to']) ? $item['to'] : '', $result);
+}
+
+/**
+ * Whether the operator may resend the mail of a receipt (SPEC 150).
+ *
+ * The three conditions at once: the row is the highest version of its payment,
+ * its status is 'generated', and the file of its PDF exists. They are the
+ * conditions under which the formatter would attach the PDF: a voided or
+ * superseded receipt is never mailed (SPEC 145), and without the file there is
+ * nothing to attach.
+ *
+ * @param object|false $receipt
+ *   The receipt row.
+ *
+ * @return bool
+ */
+function myapi_payment_receipt_resend_allowed($receipt) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
+  if (!$receipt || (string) $receipt->status !== MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED || empty($receipt->pdf_fid)) {
+    return FALSE;
+  }
+
+  $file = file_load((int) $receipt->pdf_fid);
+  if (!$file || empty($file->uri)) {
+    return FALSE;
+  }
+  $path = drupal_realpath($file->uri);
+  if (!$path || !is_file($path)) {
+    return FALSE;
+  }
+
+  $current = myapi_payment_receipt_current((int) $receipt->payment_nid);
+
+  return $current && (int) $current->id === (int) $receipt->id;
+}
+
+/**
+ * The address the resend form starts with (SPEC 150): the one of the last
+ * send, or the snapshot's e-mail on a row that has no send recorded.
+ *
+ * @param object $receipt
+ *   The receipt row.
+ *
+ * @return string
+ *   Empty when the row has neither.
+ */
+function myapi_payment_receipt_resend_default_to($receipt) {
+  if (isset($receipt->mail_to) && trim((string) $receipt->mail_to) !== '') {
+    return trim((string) $receipt->mail_to);
+  }
+
+  $snapshot = json_decode((string) $receipt->billing_snapshot, TRUE);
+
+  return is_array($snapshot) && isset($snapshot['email']) && is_string($snapshot['email']) ? trim($snapshot['email']) : '';
+}
+
+/**
+ * The operator's resend: enqueues the receipt mail again (SPEC 150).
+ *
+ * The same mail as the first one (myapi_payment_receipt_issue_enqueue_mail()):
+ * same text, same PDF, the payer's language, through the mail queue and its
+ * three attempts. Only the address is the operator's. The row is left with
+ * that address and 'queued'; billing_snapshot and the PDF are not touched, and
+ * the push is not sent again.
+ *
+ * Nothing is enqueued for an address that is not valid, nor for a receipt that
+ * fails myapi_payment_receipt_resend_allowed().
+ *
+ * Every resend that is enqueued, and every one that fails to be, leaves one
+ * watchdog entry with the operator's uid, the receipt id and the address.
+ *
+ * Never throws.
+ *
+ * @param int $receipt_id
+ *   The receipt id.
+ * @param string $to
+ *   The address to send to.
+ *
+ * @return bool
+ *   TRUE when the mail was enqueued.
+ */
+function myapi_payment_receipt_resend_mail($receipt_id, $to) {
+  $receipt_id = (int) $receipt_id;
+  $to = is_string($to) ? trim($to) : '';
+  $uid = isset($GLOBALS['user']->uid) ? (int) $GLOBALS['user']->uid : 0;
+
+  try {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
+    if (!valid_email_address($to)) {
+      return FALSE;
+    }
+
+    $receipt = $receipt_id > 0 ? myapi_payment_receipt_load($receipt_id) : FALSE;
+    if (!myapi_payment_receipt_resend_allowed($receipt)) {
+      return FALSE;
+    }
+
+    $queued = myapi_payment_receipt_issue_enqueue_mail($receipt, $to);
+    $error = NULL;
+  }
+  catch (Throwable $e) {
+    $queued = FALSE;
+    $error = myapi_payment_receipt_issue_error_text($e);
+  }
+
+  try {
+    if ($queued) {
+      watchdog('myapi', 'Payment receipt @id: mail resent by user @uid to @to.', [
+        '@id'  => $receipt_id,
+        '@uid' => $uid,
+        '@to'  => $to,
+      ], WATCHDOG_INFO);
+    }
+    else {
+      watchdog('myapi', 'Payment receipt @id: the resend by user @uid to @to could not be enqueued@detail', [
+        '@id'     => $receipt_id,
+        '@uid'    => $uid,
+        '@to'     => $to,
+        '@detail' => $error !== NULL ? ': ' . $error : '.',
+      ], WATCHDOG_ERROR);
+    }
+  }
+  catch (Throwable $log_error) {
+    // The result is what the operator needs; a log that fails must not hide it.
+  }
+
+  return (bool) $queued;
 }
 
 /**

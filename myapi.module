@@ -1020,6 +1020,17 @@ function myapi_menu() {
     'type'             => MENU_CALLBACK,
     'file'             => 'includes/myapi.payment_receipts_admin.inc',
   ];
+  // Resend of the receipt mail (SPEC 150): a form with the address. Same
+  // access as the detail; the callback answers 404 for a receipt whose mail
+  // may not be resent.
+  $items['admin/content/payment-receipts/%/resend'] = [
+    'title'            => 'Reenviar correo del comprobante',
+    'page callback'    => 'myapi_payment_receipts_admin_resend_page',
+    'page arguments'   => [3],
+    'access callback'  => 'myapi_payments_admin_access',
+    'type'             => MENU_CALLBACK,
+    'file'             => 'includes/myapi.payment_receipts_admin.inc',
+  ];
   // A literal segment outranks the wildcard above, so 'csv' never reaches the
   // detail callback.
   $items['admin/content/payment-receipts/csv'] = [
