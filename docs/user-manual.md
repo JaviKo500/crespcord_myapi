@@ -28,6 +28,7 @@ roles `administrator`, `backend` y `administrador edificio` (SPEC 133, ver
 | `manual_backoffice/guia/04_reservas.md` | `/manual/backoffice/reservas/` |
 | `manual_backoffice/guia/05_servicios.md` | `/manual/backoffice/servicios/` |
 | `manual_backoffice/guia/06_boletines.md` | `/manual/backoffice/boletines/` |
+| `manual_backoffice/guia/07_comprobantes.md` | `/manual/backoffice/comprobantes/` |
 
 El slug sale del nombre del fichero: se quita el prefijo de orden y `_` pasa a
 `-`. Renumerar páginas no cambia las URL; **renombrarlas sí**, y rompe los
