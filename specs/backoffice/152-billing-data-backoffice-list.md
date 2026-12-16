@@ -117,7 +117,7 @@ Manuales en local (`make up`):
 
 ## Decisiones
 
-Todas son propuestas, pendientes de que el usuario las confirme.
+Todas confirmadas por el usuario al aprobar la spec.
 
 1. **Sí: solo lectura; no: editar desde el back office.** Son datos que el usuario declaró. Si el operador necesita otros para un pago, los teclea en ese pago (SPEC 144) y ganan sobre estos.
 2. **Sí: por defecto solo los activos.** Es lo que el operador quiere revisar. Los demás están a un filtro de distancia.
