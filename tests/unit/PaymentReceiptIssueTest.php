@@ -1287,8 +1287,14 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertNull($row['last_error_time']);
   }
 
+  /**
+   * 'voided' is here WITH its PDF (the test seeds pdf_fid 77): a stale queue
+   * item of a voided receipt that is complete must not leave a reason on it.
+   * Without a PDF it does store one, see
+   * testAFailedAttemptOfAVoidedRowStoresItsReasonAndKeepsItVoided().
+   */
   public static function statusesAFailureNeverWrites() {
-    return [['generated'], ['superseded']];
+    return [['generated'], ['superseded'], ['voided']];
   }
 
   public function testAStoredPdfClearsTheReason() {

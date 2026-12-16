@@ -722,9 +722,10 @@ function myapi_payment_receipt_retry_generate($receipt) {
  * status (SPEC 145).
  *
  * Every failed attempt also stores its reason and its time on the row
- * (last_error, last_error_time), on a 'voided' row too, so the back office can
- * show why there is no PDF (SPEC 149). A 'generated' or 'superseded' row is
- * never written.
+ * (last_error, last_error_time), on a 'voided' row without a PDF too, so the
+ * back office can show why there is no PDF (SPEC 149). A 'generated' or
+ * 'superseded' row, and a 'voided' one that already has its PDF, are never
+ * written: they have nothing left to generate.
  *
  * Never throws: a row that cannot be written is logged.
  *
@@ -747,10 +748,13 @@ function myapi_payment_receipt_issue_record_failure($receipt_id, Throwable $e) {
       ->execute();
 
     // A voided row keeps its status and still records why its PDF failed.
+    // Only while it has no PDF: a stale queue item must not leave a reason on
+    // a voided receipt that is complete.
     db_update('myapi_payment_receipts')
       ->fields($error)
       ->condition('id', (int) $receipt_id)
       ->condition('status', MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED)
+      ->isNull('pdf_fid')
       ->execute();
   }
   catch (Throwable $update_error) {

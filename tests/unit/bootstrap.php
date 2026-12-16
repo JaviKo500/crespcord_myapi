@@ -2426,6 +2426,14 @@ class MyapiTestWriteQuery {
     return $this;
   }
 
+  public function isNull($field) {
+    return $this->condition($field, NULL, 'IS NULL');
+  }
+
+  public function isNotNull($field) {
+    return $this->condition($field, NULL, 'IS NOT NULL');
+  }
+
   /**
    * Whether one fixture row satisfies every condition of this write.
    */
@@ -2445,6 +2453,12 @@ class MyapiTestWriteQuery {
 
   protected function compare($actual, $expected, $operator) {
     switch ($operator) {
+      case 'IS NULL':
+        return $actual === NULL;
+
+      case 'IS NOT NULL':
+        return $actual !== NULL;
+
       case '=':
         return (string) $actual === (string) $expected;
 
