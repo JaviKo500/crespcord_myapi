@@ -1673,8 +1673,10 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame('payment_receipt', $item['key']);
     $this->assertSame('billing@example.com', $item['to'], 'the snapshot e-mail wins');
     $this->assertSame(0, $item['attempts']);
+    $this->assertSame('myapi_payment_receipt_mail_result', $item['result_callback']);
     $this->assertSame([
       'lang'        => 'es',
+      'receipt_id'  => self::RECEIPT,
       'receipt_fid' => 1,
       'filename'    => 'comprobante-000277.pdf',
       'number'      => '000277',
@@ -1974,6 +1976,234 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertArrayNotHasKey('attachments', $message['params']);
     $this->assertSame(WATCHDOG_ERROR, $GLOBALS['myapi_test_watchdog'][0]['severity']);
     $this->assertStringContainsString('no longer exists', $GLOBALS['myapi_test_watchdog'][0]['text']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The state of the mail on the row (SPEC 150).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * The three columns of the row, in the order the back office reads them.
+   */
+  private function mailState() {
+    $row = $this->receipt();
+
+    return [
+      isset($row['mail_to']) ? $row['mail_to'] : NULL,
+      isset($row['mail_status']) ? $row['mail_status'] : NULL,
+      isset($row['mail_time']) ? $row['mail_time'] : NULL,
+    ];
+  }
+
+  /**
+   * Generates the PDF of the seeded receipt and returns its one mail item.
+   */
+  private function generatedMailItem(array $receipt = []) {
+    $this->seedPendingReceipt($receipt);
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $items = $this->mailItems();
+    $this->assertCount(1, $items);
+
+    return $items[0];
+  }
+
+  private function snapshotWithEmail($email) {
+    return json_encode(['email' => $email] + array_fill_keys(self::SNAPSHOT_KEYS, 'x'));
+  }
+
+  public function testAGeneratedPdfLeavesTheRowQueuedWithTheAddress() {
+    $this->generatedMailItem();
+
+    $this->assertSame('generated', $this->receipt()['status']);
+    $this->assertSame(['billing@example.com', 'queued', REQUEST_TIME], $this->mailState());
+  }
+
+  public function testTheRowIsQueuedWithTheAccountAddressWhenTheSnapshotHasNone() {
+    $this->generatedMailItem(['billing_snapshot' => $this->snapshotWithEmail('')]);
+
+    $this->assertSame(['ana@example.com', 'queued', REQUEST_TIME], $this->mailState());
+  }
+
+  public function testWithoutAnyAddressTheRowIsSkippedAndNothingIsEnqueued() {
+    $GLOBALS['myapi_test_users'] = [15 => ['uid' => 15, 'mail' => '', 'status' => 1]];
+    $this->seedPendingReceipt(['billing_snapshot' => $this->snapshotWithEmail('')]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame([], $this->mailItems());
+    $this->assertSame('generated', $this->receipt()['status'], 'the receipt is generated anyway');
+    $this->assertSame([NULL, 'skipped', REQUEST_TIME], $this->mailState());
+  }
+
+  public function testWithAnInvalidAddressTheRowIsSkippedAndKeepsWhatWasTried() {
+    $this->seedPendingReceipt(['billing_snapshot' => $this->snapshotWithEmail('ana@@roto')]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame([], $this->mailItems());
+    $this->assertSame(['ana@@roto', 'skipped', REQUEST_TIME], $this->mailState());
+  }
+
+  public function testAnInvalidAddressLongerThanTheColumnIsCut() {
+    $this->seedPendingReceipt(['billing_snapshot' => $this->snapshotWithEmail(str_repeat('a', 300))]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame(254, strlen($this->mailState()[0]));
+    $this->assertSame('skipped', $this->mailState()[1]);
+  }
+
+  /**
+   * A voided PDF is never mailed (SPEC 145), so it records no send either.
+   */
+  public function testAVoidedPdfRecordsNoSend() {
+    $this->seedPendingReceipt(['status' => 'voided']);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame([], $this->mailItems());
+    $this->assertSame([NULL, NULL, NULL], $this->mailState());
+  }
+
+  public function testAMailThatCannotBeEnqueuedLeavesTheRowFailed() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_queue_create_fails'] = [MYAPI_MAIL_QUEUE];
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('generated', $this->receipt()['status'], 'the receipt itself is not failed');
+    $this->assertSame(['billing@example.com', 'failed', REQUEST_TIME], $this->mailState());
+  }
+
+  /**
+   * The whole path: the item the receipt enqueued, through the real mail
+   * worker, back to the row.
+   *
+   * @dataProvider mailOutcomes
+   */
+  public function testTheMailWorkerWritesTheOutcomeOnTheRow($expected, $mail_result, array $message, $attempts) {
+    $item = $this->generatedMailItem();
+    $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0]['mail_time'] = 1;
+    myapi_test_queue_reset();
+    myapi_test_mail_reset($mail_result);
+    $GLOBALS['myapi_test_mail_message'] = $message;
+
+    myapi_mail_queue_worker(['attempts' => $attempts] + $item);
+    myapi_test_mail_reset();
+
+    $this->assertSame(['billing@example.com', $expected, REQUEST_TIME], $this->mailState());
+  }
+
+  public static function mailOutcomes() {
+    return [
+      'accepted by the mail system'  => ['sent', TRUE, [], 0],
+      'dropped after the last attempt' => ['failed', FALSE, [], MYAPI_MAIL_QUEUE_MAX_ATTEMPTS - 1],
+      'cancelled by the formatter'   => ['cancelled', FALSE, ['send' => FALSE, 'myapi_cancelled' => TRUE], 0],
+    ];
+  }
+
+  public function testAFailedAttemptThatWillBeRetriedLeavesTheRowQueued() {
+    $item = $this->generatedMailItem();
+    $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0]['mail_time'] = 1;
+    myapi_test_queue_reset();
+    myapi_test_mail_reset(FALSE);
+
+    myapi_mail_queue_worker($item);
+    myapi_test_mail_reset();
+
+    $this->assertCount(1, $this->mailItems(), 'requeued');
+    $this->assertSame(['billing@example.com', 'queued', 1], $this->mailState());
+  }
+
+  /**
+   * The mail of a receipt voided before it left: 'cancelled' lands on that
+   * voided version, whatever its status is by then.
+   */
+  public function testACancelledMailIsRecordedOnAVoidedRow() {
+    $this->seedPendingReceipt(['status' => 'voided', 'pdf_fid' => 77, 'mail_to' => 'billing@example.com', 'mail_status' => 'queued', 'mail_time' => 1]);
+
+    myapi_payment_receipt_mail_result(['to' => 'billing@example.com', 'params' => ['receipt_id' => self::RECEIPT]], 'cancelled');
+
+    $this->assertSame('voided', $this->receipt()['status']);
+    $this->assertSame(['billing@example.com', 'cancelled', REQUEST_TIME], $this->mailState());
+  }
+
+  /**
+   * Two sends close together: the row describes the one that finished last,
+   * with ITS address.
+   */
+  public function testTheResultStoresTheAddressOfTheItemThatFinished() {
+    $this->seedPendingReceipt(['status' => 'generated', 'pdf_fid' => 77, 'mail_to' => 'second@example.com', 'mail_status' => 'queued', 'mail_time' => 1]);
+
+    myapi_payment_receipt_mail_result(['to' => 'first@example.com', 'params' => ['receipt_id' => self::RECEIPT]], 'sent');
+
+    $this->assertSame(['first@example.com', 'sent', REQUEST_TIME], $this->mailState());
+  }
+
+  /**
+   * @dataProvider resultsThatWriteNothing
+   */
+  public function testAResultThatNamesNoReceiptOrNoKnownOutcomeWritesNothing(array $item, $result) {
+    $this->seedPendingReceipt(['status' => 'generated', 'pdf_fid' => 77, 'mail_to' => 'billing@example.com', 'mail_status' => 'queued', 'mail_time' => 1]);
+
+    myapi_payment_receipt_mail_result($item, $result);
+
+    $this->assertSame(['billing@example.com', 'queued', 1], $this->mailState());
+    $this->assertSame([], $GLOBALS['myapi_test_watchdog']);
+  }
+
+  public static function resultsThatWriteNothing() {
+    $item = ['to' => 'x@example.com', 'params' => ['receipt_id' => self::RECEIPT]];
+
+    return [
+      'no params'             => [['to' => 'x@example.com'], 'sent'],
+      'no receipt id'         => [['to' => 'x@example.com', 'params' => ['receipt_fid' => 77]], 'sent'],
+      'a zero receipt id'     => [['to' => 'x@example.com', 'params' => ['receipt_id' => 0]], 'sent'],
+      'another receipt'       => [['to' => 'x@example.com', 'params' => ['receipt_id' => 999]], 'sent'],
+      'queued is not a result' => [$item, 'queued'],
+      'skipped is not a result' => [$item, 'skipped'],
+      'an unknown outcome'    => [$item, 'delivered'],
+      'an empty outcome'      => [$item, ''],
+    ];
+  }
+
+  /**
+   * THE RECORD NEVER COSTS THE MAIL. Before `drush updb` runs the 7057 the
+   * columns do not exist and the write throws: it is logged, not propagated.
+   */
+  public function testAStatusThatCannotBeStoredIsLoggedAndDoesNotThrow() {
+    $this->seedPendingReceipt(['status' => 'generated', 'pdf_fid' => 77]);
+    myapi_test_db_fail_writes('myapi_payment_receipts');
+
+    $this->assertFalse(myapi_payment_receipt_issue_mail_status_write(self::RECEIPT, 'billing@example.com', 'queued'));
+    myapi_payment_receipt_mail_result(['to' => 'billing@example.com', 'params' => ['receipt_id' => self::RECEIPT]], 'sent');
+
+    $this->assertCount(2, $GLOBALS['myapi_test_watchdog']);
+    $this->assertSame(WATCHDOG_ERROR, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+    $this->assertStringContainsString('mail status "queued" could not be stored', $GLOBALS['myapi_test_watchdog'][0]['text']);
+  }
+
+  public function testTheMailIsStillEnqueuedWhenItsStatusCannotBeStored() {
+    $this->seedPendingReceipt(['status' => 'generated', 'pdf_fid' => 77]);
+    $receipt = myapi_payment_receipt_load(self::RECEIPT);
+    myapi_test_db_fail_writes('myapi_payment_receipts');
+
+    $this->assertTrue(myapi_payment_receipt_issue_enqueue_mail($receipt));
+
+    $this->assertCount(1, $this->mailItems());
+  }
+
+  /**
+   * The name that travels in the queue is one the mail queue will call: it
+   * has the module prefix and hook_cron_queue_info() loads its file.
+   */
+  public function testTheResultCallbackIsCallableByTheMailQueue() {
+    $this->assertSame('myapi_payment_receipt_mail_result', MYAPI_PAYMENT_RECEIPT_MAIL_RESULT_CALLBACK);
+    $this->assertTrue(function_exists(MYAPI_PAYMENT_RECEIPT_MAIL_RESULT_CALLBACK));
+    $this->assertSame(MYAPI_MAIL_RESULT_SENT, MYAPI_PAYMENT_RECEIPT_MAIL_SENT);
+    $this->assertSame(MYAPI_MAIL_RESULT_FAILED, MYAPI_PAYMENT_RECEIPT_MAIL_FAILED);
+    $this->assertSame(MYAPI_MAIL_RESULT_CANCELLED, MYAPI_PAYMENT_RECEIPT_MAIL_CANCELLED);
   }
 
   /* -------------------------------------------------------------------------

@@ -727,7 +727,9 @@ function myapi_mail_payment_admin_html($params) {
  * @param array $message  Mail message array, altered by reference.
  * @param array $params   'lang', 'receipt_fid', 'filename', 'number', 'code',
  *                        'reference', 'amount', 'date', 'condominium' and
- *                        'payer_name', already escaped.
+ *                        'payer_name', already escaped. 'receipt_id'
+ *                        (SPEC 150) also travels and is not used here: it is
+ *                        for the result callback of the mail queue.
  */
 function myapi_mail_format_payment_receipt(&$message, $params) {
   $lang = isset($params['lang']) && $params['lang'] === 'en' ? 'en' : 'es';

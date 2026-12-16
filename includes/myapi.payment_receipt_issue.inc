@@ -85,6 +85,26 @@ define('MYAPI_PAYMENT_RECEIPT_RETRY_NOT_NEEDED', 'not_needed');
 define('MYAPI_PAYMENT_RECEIPT_MAIL_KEY', 'payment_receipt');
 
 /**
+ * State of the last receipt mail, stored in mail_status (SPEC 150).
+ *
+ * QUEUED: enqueued, no outcome yet. SENT: the mail system accepted it.
+ * FAILED: dropped after the attempts of the mail queue. SKIPPED: there was no
+ * valid address, so nothing was enqueued. CANCELLED: the receipt was voided
+ * before the mail left (SPEC 145). SENT, FAILED and CANCELLED are the values
+ * the mail queue reports, MYAPI_MAIL_RESULT_*.
+ */
+define('MYAPI_PAYMENT_RECEIPT_MAIL_QUEUED', 'queued');
+define('MYAPI_PAYMENT_RECEIPT_MAIL_SENT', 'sent');
+define('MYAPI_PAYMENT_RECEIPT_MAIL_FAILED', 'failed');
+define('MYAPI_PAYMENT_RECEIPT_MAIL_SKIPPED', 'skipped');
+define('MYAPI_PAYMENT_RECEIPT_MAIL_CANCELLED', 'cancelled');
+
+/**
+ * Function the mail queue calls with the outcome of the receipt mail.
+ */
+define('MYAPI_PAYMENT_RECEIPT_MAIL_RESULT_CALLBACK', 'myapi_payment_receipt_mail_result');
+
+/**
  * Reserves the receipt of a payment that just reached "Completado".
  *
  * Runs inside the transaction of node_save(). It opens its own nested
@@ -936,6 +956,12 @@ function myapi_payment_receipt_issue_store_pdf($receipt, $pdf) {
  * Spanish. myapi_mail_queue_enqueue() skips an empty or invalid address with a
  * warning, and the receipt stays 'generated' anyway.
  *
+ * SPEC 150: the row records this send. It is written 'queued' with the address
+ * BEFORE the item is created, so the outcome the mail queue reports later
+ * (myapi_payment_receipt_mail_result()) is never overwritten by it; with an
+ * empty or invalid address it is written 'skipped'. If the item then cannot be
+ * created, the row moves to 'failed': nothing is going to send that mail.
+ *
  * @param object $receipt
  *   The receipt row, already 'generated' with its pdf_fid.
  *
@@ -964,11 +990,104 @@ function myapi_payment_receipt_issue_enqueue_mail($receipt) {
     $to = (string) $account->mail;
   }
 
-  return myapi_mail_queue_enqueue(
-    MYAPI_PAYMENT_RECEIPT_MAIL_KEY,
+  $params = myapi_payment_receipt_issue_mail_params($receipt, $payment, $snapshot, myapi_payment_receipt_issue_mail_lang($account));
+
+  $receipt_id = (int) $receipt->id;
+  myapi_payment_receipt_issue_mail_status_write(
+    $receipt_id,
     $to,
-    myapi_payment_receipt_issue_mail_params($receipt, $payment, $snapshot, myapi_payment_receipt_issue_mail_lang($account))
+    valid_email_address($to) ? MYAPI_PAYMENT_RECEIPT_MAIL_QUEUED : MYAPI_PAYMENT_RECEIPT_MAIL_SKIPPED
   );
+
+  try {
+    return myapi_mail_queue_enqueue(MYAPI_PAYMENT_RECEIPT_MAIL_KEY, $to, $params, MYAPI_PAYMENT_RECEIPT_MAIL_RESULT_CALLBACK);
+  }
+  catch (Throwable $e) {
+    myapi_payment_receipt_issue_mail_status_write($receipt_id, $to, MYAPI_PAYMENT_RECEIPT_MAIL_FAILED);
+    throw $e;
+  }
+}
+
+/**
+ * Stores the last send of the receipt mail on the row (SPEC 150).
+ *
+ * Never throws. These three columns are a record of the send, not a condition
+ * of it: a row that cannot be written (the columns are missing until
+ * `drush updb` runs myapi_update_7057()) must not keep the mail from going
+ * out. The failure is logged.
+ *
+ * @param int $receipt_id
+ *   The receipt id.
+ * @param string $to
+ *   The address the mail goes to, or was meant to. Empty is stored as NULL.
+ * @param string $status
+ *   One of the MYAPI_PAYMENT_RECEIPT_MAIL_* states.
+ *
+ * @return bool
+ *   TRUE when the row was written.
+ */
+function myapi_payment_receipt_issue_mail_status_write($receipt_id, $to, $status) {
+  $to = trim((string) $to);
+
+  try {
+    db_update('myapi_payment_receipts')
+      ->fields([
+        // Only an address that was not valid can be longer than the column.
+        'mail_to'     => $to !== '' ? drupal_substr($to, 0, 254) : NULL,
+        'mail_status' => $status,
+        'mail_time'   => REQUEST_TIME,
+      ])
+      ->condition('id', (int) $receipt_id)
+      ->execute();
+
+    return TRUE;
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Payment receipt @id: the mail status "@status" could not be stored: @message', [
+      '@id'      => (int) $receipt_id,
+      '@status'  => $status,
+      '@message' => $e->getMessage(),
+    ], WATCHDOG_ERROR);
+
+    return FALSE;
+  }
+}
+
+/**
+ * Receives the outcome of a receipt mail from the mail queue (SPEC 150).
+ *
+ * The result callback of every receipt mail item; see
+ * myapi_mail_queue_report_result(). The receipt is the one named in the item's
+ * params, and the address stored is the item's own: with two sends close
+ * together the row describes the one that finished last, address included.
+ *
+ * The row is written whatever its status: a mail cancelled because the
+ * receipt was voided (SPEC 145) is recorded on that voided version.
+ *
+ * An item without a receipt id, or an outcome that is not one of the three the
+ * queue reports, writes nothing.
+ *
+ * @param array $item
+ *   The mail queue item: 'to' and 'params' with 'receipt_id'.
+ * @param string $result
+ *   'sent', 'failed' or 'cancelled' (MYAPI_MAIL_RESULT_*).
+ */
+function myapi_payment_receipt_mail_result(array $item, $result) {
+  $statuses = [
+    MYAPI_PAYMENT_RECEIPT_MAIL_SENT,
+    MYAPI_PAYMENT_RECEIPT_MAIL_FAILED,
+    MYAPI_PAYMENT_RECEIPT_MAIL_CANCELLED,
+  ];
+  if (!in_array($result, $statuses, TRUE)) {
+    return;
+  }
+
+  $receipt_id = isset($item['params']['receipt_id']) ? (int) $item['params']['receipt_id'] : 0;
+  if ($receipt_id <= 0) {
+    return;
+  }
+
+  myapi_payment_receipt_issue_mail_status_write($receipt_id, isset($item['to']) ? $item['to'] : '', $result);
 }
 
 /**
@@ -1019,6 +1138,8 @@ function myapi_payment_receipt_issue_mail_params($receipt, $payment, array $snap
 
   return [
     'lang'        => $lang,
+    // SPEC 150. Not printed: it tells the result callback which row to update.
+    'receipt_id'  => (int) $receipt->id,
     'receipt_fid' => (int) $receipt->pdf_fid,
     'filename'    => ($lang === 'en' ? 'receipt-' : 'comprobante-') . $number . '.pdf',
     'number'      => $number,
