@@ -1,6 +1,6 @@
 # SPEC 153 — Manual del back office: comprobantes de pago y datos de facturación
 
-> **Estado:** Draft · **Depende de:** SPEC 133 (acceso al manual del back office), SPEC 140 (emisión del comprobante), SPEC 144 y 148 (bloque "Datos de facturación" del pago), SPEC 145 (comprobante anulado), SPEC 146 (listado y detalle de comprobantes), SPEC 147 (verificación pública) · **Fecha:** 2026-12-16
+> **Estado:** Approved · **Depende de:** SPEC 133 (acceso al manual del back office), SPEC 140 (emisión del comprobante), SPEC 144 y 148 (bloque "Datos de facturación" del pago), SPEC 145 (comprobante anulado), SPEC 146 (listado y detalle de comprobantes), SPEC 147 (verificación pública) · **Fecha:** 2026-12-16
 >
 > **Objetivo:** Que el manual del back office explique al operador, en su lenguaje, qué es un comprobante de pago, dónde verlo, qué significa cada estado y qué hacer en cada caso.
 
