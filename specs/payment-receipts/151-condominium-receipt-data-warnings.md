@@ -1,6 +1,6 @@
 # SPEC 151 — Avisos de datos fiscales incompletos y numeración de comprobantes por condominio
 
-> **Estado:** Draft · **Depende de:** SPEC 138 (campos fiscales del condominio, `field_receipt_start_number` y tabla `myapi_receipt_sequences`), SPEC 139 (qué imprime el PDF y qué logo acepta), SPEC 144 (bloque "Datos de facturación" del formulario de pago), SPEC 146 (listado de comprobantes) · **Fecha:** 2026-12-16
+> **Estado:** Approved · **Depende de:** SPEC 138 (campos fiscales del condominio, `field_receipt_start_number` y tabla `myapi_receipt_sequences`), SPEC 139 (qué imprime el PDF y qué logo acepta), SPEC 144 (bloque "Datos de facturación" del formulario de pago), SPEC 146 (listado de comprobantes) · **Fecha:** 2026-12-16
 >
 > **Objetivo:** Que el operador sepa, antes de que se emita un comprobante, que al condominio le faltan RUC, dirección, teléfono o logo, y que vea en el formulario del condominio cuál fue el último número de comprobante emitido.
 
