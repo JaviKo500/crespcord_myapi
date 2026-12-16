@@ -447,7 +447,10 @@ revalida en cada petición; `make restart` lo descarta del todo.
 
 **Imágenes rotas y ficheros que no descargan.**
 Esperado: `sites/default/files` y `/var/www/private` no se traen. Los ficheros que
-subas en local sí funcionan. El watchdog muestra una vez «JavaScript translation file
+subas en local sí funcionan. `make import` deja un fichero vacío por cada fila de
+`file_managed` sin fichero (`seed-missing-files.php`): sin ellos, subir un nombre que
+producción ya tiene da 500 «Duplicate entry … for key 'uri'», porque Drupal solo mira
+el disco para renombrar. El watchdog muestra una vez «JavaScript translation file
 … was lost»; Drupal lo regenera solo.
 
 **El buscador del back-office no encuentra nada.**
@@ -511,6 +514,7 @@ scripts/local/
   sanitize.sql               saneado (SQL)
   check-sanitized.sh         comprueba que no quedan emails reales
   post-import.php            contraseñas locales y verificación de mail_system
+  seed-missing-files.php     ficheros vacíos para las filas de file_managed sin fichero
   gen-settings.sh            genera el settings.php local
   drush.sh, shell.sh         acceso al contenedor
   deploy.sh, deploy-manual.sh, run-*.sh   equivalentes locales de scripts/

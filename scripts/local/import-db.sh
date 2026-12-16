@@ -114,6 +114,9 @@ drush_local updb -y
 drush_local cc all
 post_import verify
 
+echo "Creando ficheros vacíos para las filas de file_managed sin fichero en disco..."
+drush_local php-script /var/www/html/sites/all/modules/myapi/scripts/local/seed-missing-files.php
+
 case "$(basename "$DUMP")" in
   prod-raw-*)
     echo "Guardando el volcado saneado y borrando el de producción..."
