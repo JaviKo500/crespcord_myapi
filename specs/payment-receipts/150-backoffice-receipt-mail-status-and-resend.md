@@ -1,6 +1,6 @@
 # SPEC 150 — Estado del correo del comprobante y reenvío desde el back office
 
-> **Estado:** Draft · **Depende de:** SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 140 (correo del comprobante y cola de correo), SPEC 145 (un comprobante anulado no se envía), SPEC 146 (página de detalle del comprobante), SPEC 149 (`myapi_update_7056()`, que va antes) · **Fecha:** 2026-12-16
+> **Estado:** Approved · **Depende de:** SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 140 (correo del comprobante y cola de correo), SPEC 145 (un comprobante anulado no se envía), SPEC 146 (página de detalle del comprobante), SPEC 149 (`myapi_update_7056()`, que va antes) · **Fecha:** 2026-12-16
 >
 > **Objetivo:** Que el operador vea en el detalle de un comprobante a qué dirección se envió el correo y si salió, y pueda reenviarlo con un botón.
 
