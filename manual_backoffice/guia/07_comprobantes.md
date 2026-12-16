@@ -105,11 +105,10 @@ En **Comprobantes de pago**, pulsa el **Número**. También puedes llegar desde 
 1. **← Volver al listado**.
 2. **Comprobante**: número, versión, estado, **código de seguridad**, fecha de emisión y condominio.
 3. **PDF**: el enlace **Abrir PDF** abre el comprobante en otra pestaña. Si el PDF todavía no existe, aquí dice *PDF no disponible*.
-4. **Datos de facturación usados**: los seis datos que se imprimieron en el comprobante.
-5. **Relacionados**: enlaces al **Pago**, a la **Vivienda** y al **Usuario**.
-6. **Otras versiones de este pago**: aparece solo si el comprobante se emitió más de una vez. Pulsa el número de **Versión** para abrir esa otra versión.
-
-Debajo de **PDF** está además el bloque **Correo**, que dice a qué dirección se envió el comprobante y si salió, y el botón **Reenviar correo** (ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo)). La captura de arriba es anterior a este bloque.
+4. **Correo**: a qué dirección se envió el comprobante, si salió y cuándo. Debajo, el enlace **Reenviar correo** (ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo)).
+5. **Datos de facturación usados**: los seis datos que se imprimieron en el comprobante.
+6. **Relacionados**: enlaces al **Pago**, a la **Vivienda** y al **Usuario**.
+7. **Otras versiones de este pago**: aparece solo si el comprobante se emitió más de una vez. Pulsa el número de **Versión** para abrir esa otra versión.
 
 Cuando el PDF no se pudo generar, debajo de **Comprobante** aparecen además el bloque **Último error** y el botón **Reintentar** (ver [Si un comprobante falló](#si-un-comprobante-falló)).
 
@@ -190,11 +189,11 @@ En **Comprobantes de pago**, busca el comprobante y pulsa su **Número**.
 En el detalle, debajo del bloque **PDF**:
 
 1. **Correo**: el **Destinatario**, el **Estado** y la **Fecha** del último envío.
-2. **Reenviar correo**: el botón para enviarlo otra vez.
+2. **Reenviar correo**: el enlace para enviarlo otra vez.
 
 | Estado del correo | Qué significa | Qué hacer |
 |---|---|---|
-| **En cola** | El correo está esperando para salir. | Esperar un par de minutos y volver a abrir el comprobante. |
+| **En cola** | El correo está esperando para salir. | Esperar un par de minutos y volver a abrir el comprobante. Si sigue **En cola** después de diez minutos, reenviar; si vuelve a pasar, avisar a soporte. |
 | **Enviado** | El servidor de correo lo aceptó. No confirma que haya llegado a la bandeja. | Comprobar con el residente que la dirección es la suya y que mire el correo no deseado. Si hace falta, reenviar. |
 | **No enviado** | El envío falló después de tres intentos. | Reenviar. Si vuelve a fallar, avisar a soporte. |
 | **Sin dirección válida** | El comprobante no tenía un correo, o estaba mal escrito. | Reenviar, escribiendo la dirección correcta. |
