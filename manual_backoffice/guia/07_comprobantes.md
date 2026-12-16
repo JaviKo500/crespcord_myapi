@@ -87,7 +87,6 @@ Menú **Navegación** → **Comprobantes de pago**.
 
 - Al abrir la pantalla no hay ningún filtro puesto: se ven todos los comprobantes, los más recientes primero.
 - La tabla muestra 20 comprobantes por página.
-- En **Usuario**, escribe las tildes tal como están en el comprobante (*Ordóñez*, no *Ordonez*).
 - Este listado solo sirve para consultar. Un comprobante no se edita ni se borra.
 
 ## Detalle de un comprobante

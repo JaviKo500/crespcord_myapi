@@ -1,6 +1,6 @@
 # SPEC 153 — Manual del back office: comprobantes de pago y datos de facturación
 
-> **Estado:** Approved · **Depende de:** SPEC 133 (acceso al manual del back office), SPEC 140 (emisión del comprobante), SPEC 144 y 148 (bloque "Datos de facturación" del pago), SPEC 145 (comprobante anulado), SPEC 146 (listado y detalle de comprobantes), SPEC 147 (verificación pública) · **Fecha:** 2026-12-16
+> **Estado:** Implemented · **Depende de:** SPEC 133 (acceso al manual del back office), SPEC 140 (emisión del comprobante), SPEC 144 y 148 (bloque "Datos de facturación" del pago), SPEC 145 (comprobante anulado), SPEC 146 (listado y detalle de comprobantes), SPEC 147 (verificación pública) · **Fecha:** 2026-12-16
 >
 > **Objetivo:** Que el manual del back office explique al operador, en su lenguaje, qué es un comprobante de pago, dónde verlo, qué significa cada estado y qué hacer en cada caso.
 
@@ -94,14 +94,14 @@ Ninguna captura muestra datos reales de residentes ni un código de seguridad co
 
 ## Criterios de aceptación
 
-- [ ] `scripts/build-manual.sh` termina sin errores y genera `build/manual-backoffice/comprobantes/index.html`.
-- [ ] El índice del manual enlaza la página 7, y la página 2 la enlaza desde sus tres apartados.
-- [ ] Ningún enlace interno ni imagen de las dos páginas está roto.
-- [ ] La página 7 cubre los diez apartados de la tabla y los cinco estados.
-- [ ] Todo lo que el manual describe coincide con lo que se ve en el sitio local: nombres de menús, columnas, botones y textos.
-- [ ] El manual no usa términos técnicos: no aparecen `pending`, `failed`, "cola", "cron", "snapshot" ni nombres de tablas.
-- [ ] Ninguna captura muestra datos personales reales ni un código de seguridad completo.
-- [ ] Sin sesión de back office, la página nueva responde como el resto del manual (SPEC 133).
+- [x] `scripts/build-manual.sh` termina sin errores y genera `build/manual-backoffice/comprobantes/index.html`.
+- [x] El índice del manual enlaza la página 7, y la página 2 la enlaza desde sus tres apartados.
+- [x] Ningún enlace interno ni imagen de las dos páginas está roto.
+- [x] La página 7 cubre los diez apartados de la tabla y los cinco estados.
+- [x] Todo lo que el manual describe coincide con lo que se ve en el sitio local: nombres de menús, columnas, botones y textos.
+- [x] El manual no usa términos técnicos: no aparecen `pending`, `failed`, "cola", "cron", "snapshot" ni nombres de tablas.
+- [x] Ninguna captura muestra datos personales reales ni un código de seguridad completo.
+- [x] Sin sesión de back office, la página nueva responde como el resto del manual (SPEC 133).
 
 ---
 
