@@ -1,6 +1,6 @@
 # SPEC 149 — Reintentar un comprobante y ver por qué falló, desde el back office
 
-> **Estado:** Draft · **Depende de:** SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 139 (PDF del comprobante), SPEC 140 (emisión, cola y reintentos), SPEC 145 (PDF de un comprobante anulado), SPEC 146 (página de detalle del comprobante) · **Fecha:** 2026-12-16
+> **Estado:** Approved · **Depende de:** SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 139 (PDF del comprobante), SPEC 140 (emisión, cola y reintentos), SPEC 145 (PDF de un comprobante anulado), SPEC 146 (página de detalle del comprobante) · **Fecha:** 2026-12-16
 >
 > **Objetivo:** Que el operador vea en el detalle de un comprobante por qué no se generó su PDF, y pueda volver a generarlo con un botón, sin pedir ayuda técnica.
 
