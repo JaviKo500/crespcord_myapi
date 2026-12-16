@@ -28,6 +28,8 @@ const MYAPI_PAYMENT_BILLING_KEYS = ['first_name', 'last_name', 'document_number'
  *   app for the unit is loaded into the six inputs, with a note; when the
  *   payer has none, a read-only preview of the profile data the receipt would
  *   carry is shown under the empty inputs;
+ *   When the condominium of the payment's unit lacks receipt data, a notice
+ *   says what the receipt will go out without (SPEC 151);
  * - existing payment with a receipt, in any status: the snapshot of the
  *   current receipt, disabled, with a note. An issued receipt does not change
  *   (SPEC 142). An operator who may open the back office receipts list also
@@ -124,6 +126,18 @@ function myapi_payment_billing_form_alter(array &$form, array &$form_state) {
     }
 
     return;
+  }
+
+  // SPEC 151: while the receipt is not issued there is still time to complete
+  // the condominium's data. Text inside the block, never a blocker.
+  if ($payment_nid) {
+    module_load_include('inc', 'myapi', 'includes/myapi.condominium_receipt');
+    $condominium_notice = myapi_condominium_receipt_payment_form_notice($node);
+    if ($condominium_notice !== '') {
+      $form['myapi_billing']['condominium_notice'] = [
+        '#markup' => '<p class="myapi-billing-condominium-notice"><strong>' . $condominium_notice . '</strong></p>',
+      ];
+    }
   }
 
   // The prefill button. A Form API #ajax callback, served by system/ajax with

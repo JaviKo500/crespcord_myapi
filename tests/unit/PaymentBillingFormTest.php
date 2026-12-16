@@ -539,6 +539,114 @@ class PaymentBillingFormTest extends TestCase {
   }
 
   /* -------------------------------------------------------------------------
+   * The notice about the condominium's receipt data (SPEC 151).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * Unit 700 in condominium 12, which has RUC, address and phone but no logo.
+   */
+  private function seedCondominium(array $overrides = []) {
+    myapi_test_node_seed([
+      700 => ['nid' => 700, 'type' => 'vivienda', 'field_condominio' => [LANGUAGE_NONE => [['target_id' => 12]]]],
+      12  => $overrides + [
+        'nid'             => 12,
+        'type'            => 'condominio',
+        'title'           => 'Torres <b>del</b> Parque',
+        'field_ruc'       => [LANGUAGE_NONE => [['value' => '1790012345001']]],
+        'field_direccion' => [LANGUAGE_NONE => [['value' => 'Av. Amazonas N34-120']]],
+        'field_telefono'  => [LANGUAGE_NONE => [['value' => '022345678']]],
+      ],
+    ]);
+  }
+
+  private function clearCondominium() {
+    myapi_test_node_seed();
+    myapi_test_file_seed();
+    unset($GLOBALS['myapi_test_node_access']);
+  }
+
+  public function testAPaymentOfAnIncompleteCondominiumShowsTheNotice() {
+    $this->seedCondominium(['field_ruc' => [LANGUAGE_NONE => [['value' => '  ']]]]);
+    $GLOBALS['myapi_test_node_access']['update:12'] = TRUE;
+
+    $form = $this->buildForm($this->appPayment());
+    $this->clearCondominium();
+
+    $this->assertSame(
+      '<p class="myapi-billing-condominium-notice"><strong>El comprobante de este pago saldrá sin: RUC / Cédula, Logo.'
+      . ' Son datos del condominio <a href="/node/12/edit">Torres &lt;b&gt;del&lt;/b&gt; Parque</a>.</strong></p>',
+      $form['myapi_billing']['condominium_notice']['#markup']
+    );
+    $this->assertEditable($form);
+    $this->assertArrayHasKey('prefill', $form['myapi_billing']);
+  }
+
+  public function testTheNoticeHasNoLinkWithoutEditPermission() {
+    $this->seedCondominium();
+    $GLOBALS['myapi_test_node_access']['update:12'] = FALSE;
+
+    $form = $this->buildForm($this->appPayment());
+    $this->clearCondominium();
+
+    $markup = $form['myapi_billing']['condominium_notice']['#markup'];
+    $this->assertStringContainsString('saldrá sin: Logo. Son datos del condominio Torres &lt;b&gt;del&lt;/b&gt; Parque.', $markup);
+    $this->assertStringNotContainsString('<a ', $markup);
+  }
+
+  public function testNoNoticeWhenTheCondominiumIsComplete() {
+    $logo = tempnam(sys_get_temp_dir(), 'myapi_logo');
+    file_put_contents($logo, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC'));
+    try {
+      $this->seedCondominium(['field_logo' => [LANGUAGE_NONE => [['fid' => 77]]]]);
+      myapi_test_file_seed([77 => ['fid' => 77, 'uri' => $logo]]);
+
+      $form = $this->buildForm($this->appPayment());
+    }
+    finally {
+      @unlink($logo);
+      $this->clearCondominium();
+    }
+
+    $this->assertArrayNotHasKey('condominium_notice', $form['myapi_billing']);
+  }
+
+  public function testNoNoticeOnANewPaymentWithoutAUnitOrWithAReceipt() {
+    $this->seedCondominium();
+
+    $new = $this->appPayment();
+    unset($new->nid);
+    $new_form = $this->buildForm($new);
+
+    $no_unit_form = $this->buildForm($this->node());
+
+    myapi_test_db_seed([
+      'myapi_payment_receipts' => [
+        ['id' => 3, 'payment_nid' => 500, 'version' => 1, 'status' => 'generated', 'billing_snapshot' => json_encode(self::VALUES)],
+      ],
+    ]);
+    $receipt_form = $this->buildForm($this->appPayment());
+    $this->clearCondominium();
+
+    foreach (['new' => $new_form, 'no unit' => $no_unit_form, 'receipt' => $receipt_form] as $case => $form) {
+      $this->assertArrayNotHasKey('condominium_notice', $form['myapi_billing'], $case);
+    }
+  }
+
+  public function testNoNoticeWhenTheUnitOrItsCondominiumDoesNotLoad() {
+    myapi_test_node_seed();
+    $unit_missing = $this->buildForm($this->appPayment());
+
+    myapi_test_node_seed([
+      700 => ['nid' => 700, 'type' => 'vivienda', 'field_condominio' => [LANGUAGE_NONE => [['target_id' => 12]]]],
+    ]);
+    $condominium_missing = $this->buildForm($this->appPayment());
+    $this->clearCondominium();
+
+    $this->assertArrayNotHasKey('condominium_notice', $unit_missing['myapi_billing']);
+    $this->assertArrayNotHasKey('condominium_notice', $condominium_missing['myapi_billing']);
+  }
+
+  /* -------------------------------------------------------------------------
    * The validation.
    * ---------------------------------------------------------------------- */
 

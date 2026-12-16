@@ -299,3 +299,47 @@ function myapi_condominium_receipt_form_alter(array &$form) {
     }
   }
 }
+
+/**
+ * The notice the payment form shows about the condominium of a payment.
+ *
+ * For a stored payment that has no receipt yet (the caller knows that): when
+ * the payment has a unit and the unit's condominium lacks receipt data, the
+ * notice says what the receipt will go out without. The unit and its
+ * condominium are resolved with the functions the emission uses (SPEC 140).
+ *
+ * Never throws: a failure is logged and answered as "no notice", so it never
+ * stops the payment form from opening.
+ *
+ * @param object $payment
+ *   The stored 'pagos' node.
+ *
+ * @return string
+ *   HTML, already escaped. '' when there is nothing to say.
+ */
+function myapi_condominium_receipt_payment_form_notice($payment) {
+  try {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+
+    $unit_nid = myapi_payment_receipt_issue_unit_nid($payment);
+    if ($unit_nid === NULL) {
+      return '';
+    }
+
+    $condominium_nid = myapi_payment_receipt_issue_condominium_nid($unit_nid);
+    $condominium = $condominium_nid ? node_load($condominium_nid) : FALSE;
+    if (!$condominium) {
+      return '';
+    }
+
+    return myapi_condominium_receipt_payment_notice($condominium, myapi_condominium_receipt_missing($condominium));
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Condominium receipt notice failed for payment @nid: @message', [
+      '@nid'     => isset($payment->nid) ? (int) $payment->nid : 0,
+      '@message' => $e->getMessage(),
+    ], WATCHDOG_ERROR);
+
+    return '';
+  }
+}
