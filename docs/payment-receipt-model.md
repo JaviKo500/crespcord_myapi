@@ -100,7 +100,8 @@ One row per emitted version of a payment receipt.
 **`last_error` and `last_error_time` (SPEC 149).**
 
 - Written on every failed attempt, by the queue worker and by the operator's
-  retry, also on a `voided` row (which keeps its status).
+  retry, also on a `voided` row without a PDF (which keeps its status). A
+  `voided` row that already has its PDF is not written.
 - Set to `NULL` by the same `UPDATE` that stores `pdf_fid`.
 - Rows from before `myapi_update_7056()` keep both `NULL`: an old `failed`
   shows no reason.

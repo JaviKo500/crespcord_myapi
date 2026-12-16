@@ -201,7 +201,7 @@ names no receipt, answers **404**.
 | Block | Content |
 |---|---|
 | Comprobante | Number, version, status, security code, issue date, condominium |
-| Último error | Only when `last_error` is not null (SPEC 149): the date of the attempt (`d/m/Y H:i`), a fixed sentence telling the operator to retry and, if it fails again, to pass the detail to support, and the text of `last_error`, escaped |
+| Último error | Only when `last_error` is not null (SPEC 149): the date of the attempt (`d/m/Y H:i`), a fixed sentence and the text of `last_error`, escaped. With the *Reintentar* button on the page the sentence is "No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle."; without it (an earlier version that holds an error), "No se pudo generar el PDF. Avise a soporte con este detalle." |
 | *Reintentar* | Only when the receipt may be retried (below). A link to the confirmation form |
 | PDF | "Abrir PDF", the `file_create_url()` of the file of `pdf_fid`. Without `pdf_fid`, or without its file: "PDF no disponible" |
 | Datos de facturación usados | Names, last names, ID or RUC, e-mail, address and phone of `billing_snapshot`, each one escaped. Invalid JSON: "Datos no disponibles" |
@@ -346,7 +346,8 @@ cached, `fputcsv()` with an empty escape character. File name:
   - the CSV: header, row, empty cells, formula escape, no security code,
     batches of 500, the button's query string;
   - the retry (SPEC 149): the "Último error" block with its date, sentence
-    and reason, a `<script>` in it escaped, its place under "Comprobante";
+    and reason, the sentence without the button when there is none, a
+    `<script>` in it escaped, its place under "Comprobante";
     the button only with the three conditions, never on an earlier version;
     the 404s of the route; the confirmation form; the access callback; each
     of the five messages; the submit's redirect.

@@ -166,6 +166,8 @@ En el detalle, debajo del bloque **Comprobante**:
 
 No aparece en un comprobante **Generado**, ni en una versión anterior de un comprobante que se volvió a emitir.
 
+Si una versión anterior muestra el bloque **Último error**, verás el texto *«No se pudo generar el PDF. Avise a soporte con este detalle.»* y ningún botón: esa versión no se puede reintentar desde aquí. Avisa a soporte con el texto del error.
+
 **Consideraciones**
 
 - El comprobante conserva su **número** y su **código de seguridad**: solo se vuelve a crear el PDF.

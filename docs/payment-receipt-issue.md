@@ -170,8 +170,10 @@ retry (below).
   stays `voided` without a PDF, with the error in the watchdog.
 - **Reason of the failure (SPEC 149).** Every failed attempt writes
   `last_error` (the exception message, cut to 255 characters) and
-  `last_error_time` on the row, on a `voided` row too. A `generated` or
-  `superseded` row is never written. An empty message is stored as the class
+  `last_error_time` on the row, on a `voided` row without a PDF too. A
+  `generated` or `superseded` row is never written, and neither is a `voided`
+  one that already has its PDF (a stale queue item must not leave a reason on
+  a receipt that is complete). An empty message is stored as the class
   of the exception, and invalid UTF-8 is replaced before storing.
 - **Status changed during the render.** The final `UPDATE` is conditional on
   the status the row had when the worker started. If it matches no row, the
@@ -580,7 +582,8 @@ queue's `queue-run` releases the parked retries first.
 - **Reason of the failure (SPEC 149):** a failed attempt stores `last_error`
   and `last_error_time`, on a `voided` row too; the next failure overwrites
   it; 255 characters, not bytes; an empty or broken message; never written on
-  a `generated` or `superseded` row; a stored PDF, voided or not, clears both.
+  a `generated` or `superseded` row, nor on a `voided` one with its PDF; a
+  stored PDF, voided or not, clears both.
 - **Lock (SPEC 149):** the worker takes and releases the receipt's lock, also
   when the render fails; with the lock taken the item is parked with the same
   attempts and nothing is rendered; a lock backend that throws is a failed

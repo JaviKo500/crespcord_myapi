@@ -45,7 +45,7 @@ Dos columnas nuevas en `myapi_payment_receipts`:
 | `last_error` | `varchar(255)`, nulo | Mensaje de la excepción del último intento fallido, recortado a 255 caracteres |
 | `last_error_time` | `int`, nulo | Unix timestamp de ese intento |
 
-- Las escribe `myapi_payment_receipt_issue_fail()` en cada intento fallido, también cuando la fila es `voided` (que no cambia de estado).
+- Las escribe `myapi_payment_receipt_issue_fail()` en cada intento fallido, también cuando la fila es `voided` sin PDF (que no cambia de estado). Un `voided` que ya tiene su PDF no se escribe.
 - Las pone a `NULL` el mismo `UPDATE` que guarda `pdf_fid`.
 - `myapi_update_7056()` las crea con `db_add_field()`, leyendo la definición de `hook_schema()`, y no hace nada si ya existen.
 - Las filas anteriores quedan con las dos a `NULL`: un `failed` antiguo no muestra motivo.
@@ -59,7 +59,9 @@ Dos columnas nuevas en `myapi_payment_receipts`:
 Aparece en el detalle solo cuando `last_error` no es nulo, debajo del bloque "Comprobante":
 
 - La fecha del intento, `d/m/Y H:i`.
-- Una frase fija: "No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle."
+- Una frase fija, según haya o no botón *Reintentar* en la página:
+  - Con botón: "No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle."
+  - Sin botón (una versión anterior con error): "No se pudo generar el PDF. Avise a soporte con este detalle."
 - El texto de `last_error`, con `check_plain()`.
 
 ### Cuándo aparece *Reintentar*
