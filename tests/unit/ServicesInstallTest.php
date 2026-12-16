@@ -1088,6 +1088,10 @@ class ServicesInstallTest extends TestCase {
     // the new payment receipt mail goes through MyapiHtmlMailSystem, and 7054
     // adds myapi_payment_receipts.payer_uid.
     //
+    // 7055 IS SPEC 144's (the myapi_payment_billing_data table) and 7056 IS
+    // SPEC 149's: it adds last_error and last_error_time to
+    // myapi_payment_receipts.
+    //
     // WHICH IS WHY THE ASSERTIONS BELOW EARN THEIR LINES. They are not
     // bookkeeping: each pins a number some site has already recorded as
     // applied, and a test that fails when somebody edits one of these hooks
@@ -1114,7 +1118,8 @@ class ServicesInstallTest extends TestCase {
     $this->assertStringContainsString('function myapi_update_7053()', $source);
     $this->assertStringContainsString('function myapi_update_7054()', $source);
     $this->assertStringContainsString('function myapi_update_7055()', $source);
-    $this->assertStringNotContainsString('function myapi_update_7056', $source);
+    $this->assertStringContainsString('function myapi_update_7056()', $source);
+    $this->assertStringNotContainsString('function myapi_update_7057', $source);
     // 7028 is still SPEC 81's, not this spec's.
     $this->assertStringContainsString(
       '_myapi_services_install();',

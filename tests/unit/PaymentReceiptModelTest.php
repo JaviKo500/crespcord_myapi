@@ -3,6 +3,7 @@
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
+require_once __DIR__ . '/../../myapi.install';
 
 /**
  * Unit tests for the payment receipt data model (SPEC 138).
@@ -200,6 +201,38 @@ class PaymentReceiptModelTest extends TestCase {
     unset($GLOBALS['myapi_test_variables']);
 
     $this->assertSame(60, strlen(myapi_payment_receipt_verify_url(str_repeat('K', 20))));
+  }
+
+  /**
+   * SPEC 149. Both columns must be nullable: rows that never failed, and every
+   * row created before the update, hold NULL in them.
+   */
+  public function testSchemaDeclaresTheTwoNullableLastErrorColumns() {
+    $fields = myapi_schema()['myapi_payment_receipts']['fields'];
+
+    $this->assertSame('varchar', $fields['last_error']['type']);
+    $this->assertSame(255, $fields['last_error']['length']);
+    $this->assertFalse($fields['last_error']['not null']);
+
+    $this->assertSame('int', $fields['last_error_time']['type']);
+    $this->assertFalse($fields['last_error_time']['not null']);
+  }
+
+  /**
+   * Read as text, like ServicesInstallTest does: the hook needs a live site to
+   * run. What is pinned is that it reads the definition from hook_schema() and
+   * guards each column, so running it twice is harmless.
+   */
+  public function testUpdate7056AddsBothColumnsFromTheSchemaAndIsGuarded() {
+    $source = file_get_contents(__DIR__ . '/../../myapi.install');
+    $start = strpos($source, 'function myapi_update_7056()');
+    $this->assertNotFalse($start, 'myapi_update_7056() must exist in myapi.install');
+    $body = substr($source, $start);
+
+    $this->assertStringContainsString("drupal_get_schema_unprocessed('myapi', 'myapi_payment_receipts')", $body);
+    $this->assertStringContainsString("['last_error', 'last_error_time']", $body);
+    $this->assertStringContainsString("db_field_exists('myapi_payment_receipts', \$field)", $body);
+    $this->assertStringContainsString("db_add_field('myapi_payment_receipts', \$field, \$schema['fields'][\$field])", $body);
   }
 
 }

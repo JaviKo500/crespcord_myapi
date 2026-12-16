@@ -527,6 +527,17 @@ function myapi_schema() {
         'not null'    => TRUE,
         'default'     => 'pending',
       ],
+      'last_error' => [
+        'description' => 'Exception message of the last failed PDF attempt, cut to 255 characters (SPEC 149). NULL when no attempt failed or once a PDF is stored.',
+        'type'        => 'varchar',
+        'length'      => 255,
+        'not null'    => FALSE,
+      ],
+      'last_error_time' => [
+        'description' => 'Unix timestamp of the attempt that wrote last_error. NULL together with it.',
+        'type'        => 'int',
+        'not null'    => FALSE,
+      ],
       'created' => [
         'description' => 'Unix timestamp when the version was created.',
         'type'        => 'int',
@@ -5880,4 +5891,32 @@ function myapi_update_7055() {
   db_create_table('myapi_payment_billing_data', $schema);
 
   return t('SPEC 144: tabla myapi_payment_billing_data creada.');
+}
+
+/**
+ * SPEC 149: adds myapi_payment_receipts.last_error and last_error_time.
+ *
+ * The reason a PDF attempt failed used to live only in the watchdog. These two
+ * columns keep the last one on the row so the back office can show it. Both
+ * are nullable: rows created before this update, failed ones included, have no
+ * stored reason.
+ *
+ * Idempotent: each column is added only when it does not exist.
+ */
+function myapi_update_7056() {
+  $schema = drupal_get_schema_unprocessed('myapi', 'myapi_payment_receipts');
+  $added = [];
+
+  foreach (['last_error', 'last_error_time'] as $field) {
+    if (!db_field_exists('myapi_payment_receipts', $field)) {
+      db_add_field('myapi_payment_receipts', $field, $schema['fields'][$field]);
+      $added[] = $field;
+    }
+  }
+
+  if (!$added) {
+    return t('SPEC 149: las columnas de error de myapi_payment_receipts ya existían; nada que hacer.');
+  }
+
+  return t('SPEC 149: columnas creadas en myapi_payment_receipts: @fields.', ['@fields' => implode(', ', $added)]);
 }
