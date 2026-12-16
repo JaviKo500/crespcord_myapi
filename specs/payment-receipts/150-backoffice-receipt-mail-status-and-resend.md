@@ -1,6 +1,6 @@
 # SPEC 150 — Estado del correo del comprobante y reenvío desde el back office
 
-> **Estado:** Approved · **Depende de:** SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 140 (correo del comprobante y cola de correo), SPEC 145 (un comprobante anulado no se envía), SPEC 146 (página de detalle del comprobante), SPEC 149 (`myapi_update_7056()`, que va antes) · **Fecha:** 2026-12-16
+> **Estado:** Implemented · **Depende de:** SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 140 (correo del comprobante y cola de correo), SPEC 145 (un comprobante anulado no se envía), SPEC 146 (página de detalle del comprobante), SPEC 149 (`myapi_update_7056()`, que va antes) · **Fecha:** 2026-12-16
 >
 > **Objetivo:** Que el operador vea en el detalle de un comprobante a qué dirección se envió el correo y si salió, y pueda reenviarlo con un botón.
 
@@ -105,23 +105,23 @@ Las tres condiciones a la vez: la fila es la versión más alta de su pago, su e
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] Al generarse el PDF, la fila queda `queued` con la dirección; con una dirección vacía o inválida, `skipped`.
-- [ ] El worker de correo llama a la función con `sent`, `failed` (tras el tercer intento) y `cancelled`; no la llama en un intento que se va a reintentar.
-- [ ] Un ítem sin `result_callback`, o con una función inexistente o sin prefijo `myapi_`, se procesa sin error.
-- [ ] Una excepción en la función de resultado no pierde ni repite el correo.
-- [ ] El botón aparece solo en un `generated` vigente con archivo; no en `pending`, `failed`, `voided` ni `superseded`.
-- [ ] Un correo no válido en el formulario se rechaza y no encola nada.
-- [ ] El reenvío no modifica `billing_snapshot`.
-- [ ] `ModuleContractTest` y PHPStan pasan.
+- [x] Al generarse el PDF, la fila queda `queued` con la dirección; con una dirección vacía o inválida, `skipped`.
+- [x] El worker de correo llama a la función con `sent`, `failed` (tras el tercer intento) y `cancelled`; no la llama en un intento que se va a reintentar.
+- [x] Un ítem sin `result_callback`, o con una función inexistente o sin prefijo `myapi_`, se procesa sin error.
+- [x] Una excepción en la función de resultado no pierde ni repite el correo.
+- [x] El botón aparece solo en un `generated` vigente con archivo; no en `pending`, `failed`, `voided` ni `superseded`.
+- [x] Un correo no válido en el formulario se rechaza y no encola nada.
+- [x] El reenvío no modifica `billing_snapshot`.
+- [x] `ModuleContractTest` y PHPStan pasan.
 
 Manuales en local (`make up`):
 
-- [ ] Verificar un pago: tras `make queue`, el detalle muestra "Enviado" con la dirección y la fecha.
-- [ ] Reenviar a otra dirección: el correo llega a Mailpit con el PDF, y el detalle muestra la dirección nueva.
-- [ ] Anular un pago con el correo aún en cola: el detalle de esa versión muestra "Cancelado".
-- [ ] Un comprobante anterior a la 7057 muestra "Sin registro de envío" y se puede reenviar.
-- [ ] `…/resend` responde 403 al `administrador edificio` y 404 para un comprobante `voided`.
-- [ ] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] Verificar un pago: tras `make queue`, el detalle muestra "Enviado" con la dirección y la fecha.
+- [x] Reenviar a otra dirección: el correo llega a Mailpit con el PDF, y el detalle muestra la dirección nueva.
+- [x] Anular un pago con el correo aún en cola: el detalle de esa versión muestra "Cancelado".
+- [x] Un comprobante anterior a la 7057 muestra "Sin registro de envío" y se puede reenviar.
+- [x] `…/resend` responde 403 al `administrador edificio` y 404 para un comprobante `voided`.
+- [x] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
 
 ---
 
