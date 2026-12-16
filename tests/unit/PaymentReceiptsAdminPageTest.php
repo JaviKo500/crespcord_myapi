@@ -22,6 +22,7 @@ require_once __DIR__ . '/../../includes/myapi.payment_billing.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_issue.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipts_admin.inc';
 require_once __DIR__ . '/../../includes/myapi.mail.inc';
+require_once __DIR__ . '/../../includes/myapi.condominium_receipt.inc';
 
 /**
  * Unit tests for the back-office payment receipts list (SPEC 146):
@@ -1917,6 +1918,72 @@ class PaymentReceiptsAdminPageTest extends TestCase {
 
     $_GET = myapi_payment_receipts_admin_csv_query($filters);
     $this->assertSame($filters, myapi_payment_receipts_admin_list_filters($this->options));
+  }
+
+  /* -------------------------------------------------------------------------
+   * The notice of condominiums with incomplete receipt data (SPEC 151).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * A condominium with RUC, address, phone and a real PNG logo.
+   */
+  private function completeCondominium($nid, $title, $fid) {
+    $path = tempnam(sys_get_temp_dir(), 'myapi_logo');
+    file_put_contents($path, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC'));
+    $this->tempFiles[] = $path;
+    $GLOBALS['myapi_test_files'][$fid] = (object) ['fid' => $fid, 'uri' => $path];
+
+    return [
+      'nid'             => $nid,
+      'type'            => 'condominio',
+      'title'           => $title,
+      'field_ruc'       => [LANGUAGE_NONE => [['value' => '1790012345001']]],
+      'field_direccion' => [LANGUAGE_NONE => [['value' => 'Av. Amazonas N34-120']]],
+      'field_telefono'  => [LANGUAGE_NONE => [['value' => '022345678']]],
+      'field_logo'      => [LANGUAGE_NONE => [['fid' => $fid]]],
+    ];
+  }
+
+  public function testTheIncompleteBlockDoesNotExistWhenEveryCondominiumIsComplete() {
+    myapi_test_node_seed([
+      12 => $this->completeCondominium(12, 'Edificio El Sáuco', 81),
+      14 => $this->completeCondominium(14, 'Torres del Río', 82),
+    ]);
+
+    $this->assertSame([], myapi_condominium_receipt_list_block([12, 14]));
+    $this->assertSame([], myapi_condominium_receipt_list_block([]));
+  }
+
+  public function testTheIncompleteBlockIsACollapsedFieldsetWithOneLinePerCondominium() {
+    myapi_test_node_seed([
+      12 => ['field_ruc' => []] + $this->completeCondominium(12, 'Edificio <i>El Sáuco</i>', 81),
+      13 => $this->completeCondominium(13, 'Completo', 82),
+      14 => ['nid' => 14, 'type' => 'condominio', 'title' => 'Torres del Río'],
+    ]);
+    $GLOBALS['myapi_test_node_access'] = ['update:12' => TRUE, 'update:14' => FALSE];
+
+    $block = myapi_condominium_receipt_list_block([12, 13, 14, 99]);
+
+    $this->assertSame('fieldset', $block['#type']);
+    $this->assertSame('Condominios con datos incompletos (2)', $block['#title']);
+    $this->assertTrue($block['#collapsible']);
+    $this->assertTrue($block['#collapsed']);
+    $this->assertContains('collapsed', $block['#attributes']['class']);
+    $this->assertSame([
+      '<a href="/node/12/edit">Edificio &lt;i&gt;El Sáuco&lt;/i&gt;</a>: RUC / Cédula',
+      'Torres del Río: RUC / Cédula, Dirección, Teléfono, Logo',
+    ], $block['list']['#items']);
+    $this->assertSame([], $GLOBALS['myapi_test_messages'], 'text in the page, not a message');
+  }
+
+  public function testAFailureBuildingTheIncompleteBlockIsLoggedAndThePageGoesWithoutIt() {
+    // A node whose title cannot be turned into a string breaks the line.
+    myapi_test_node_seed([
+      12 => ['nid' => 12, 'type' => 'condominio', 'title' => new stdClass()],
+    ]);
+
+    $this->assertSame([], myapi_condominium_receipt_list_block([12]));
+    $this->assertStringContainsString('Condominium receipt list block failed', $GLOBALS['myapi_test_watchdog'][0]['text']);
   }
 
 }

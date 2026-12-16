@@ -343,3 +343,91 @@ function myapi_condominium_receipt_payment_form_notice($payment) {
     return '';
   }
 }
+
+/**
+ * The condominiums that lack receipt data, among the given ones.
+ *
+ * Evaluating the logo opens one file per condominium. The number of
+ * condominiums is low; nothing is cached.
+ *
+ * @param array $condominium_nids
+ *   Condominium node ids, in the order the result must keep.
+ *
+ * @return array
+ *   One entry per incomplete condominium: 'node' (the loaded node) and
+ *   'missing' (what myapi_condominium_receipt_missing() returned). A nid that
+ *   does not load is skipped.
+ */
+function myapi_condominium_receipt_incomplete(array $condominium_nids) {
+  $condominium_nids = array_values(array_map('intval', $condominium_nids));
+  if (!$condominium_nids) {
+    return [];
+  }
+
+  $nodes = node_load_multiple($condominium_nids);
+
+  $incomplete = [];
+  foreach ($condominium_nids as $nid) {
+    if (!isset($nodes[$nid])) {
+      continue;
+    }
+    $missing = myapi_condominium_receipt_missing($nodes[$nid]);
+    if ($missing) {
+      $incomplete[] = ['node' => $nodes[$nid], 'missing' => $missing];
+    }
+  }
+
+  return $incomplete;
+}
+
+/**
+ * The collapsed block of the receipts list: condominiums with incomplete data.
+ *
+ * A collapsed fieldset titled "Condominios con datos incompletos (N)" with one
+ * line per condominium: its name, linked to its edit form when the operator
+ * may edit it, and what it lacks. Markup inside the page, not
+ * drupal_set_message().
+ *
+ * Never throws: a failure is logged and answered as "no block", so it never
+ * stops the list from opening.
+ *
+ * @param array $condominium_nids
+ *   The condominiums the list offers, in display order.
+ *
+ * @return array
+ *   A render array. Empty when no condominium is incomplete.
+ */
+function myapi_condominium_receipt_list_block(array $condominium_nids) {
+  try {
+    $items = [];
+    foreach (myapi_condominium_receipt_incomplete($condominium_nids) as $entry) {
+      $items[] = myapi_condominium_receipt_list_line($entry['node'], $entry['missing']);
+    }
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Condominium receipt list block failed: @message', [
+      '@message' => $e->getMessage(),
+    ], WATCHDOG_ERROR);
+
+    return [];
+  }
+
+  if (!$items) {
+    return [];
+  }
+
+  // A fieldset outside a form is not processed by the Form API, so the
+  // collapse behaviour is asked for by hand: the two classes and the library.
+  return [
+    '#type'        => 'fieldset',
+    '#title'       => 'Condominios con datos incompletos (' . count($items) . ')',
+    '#collapsible' => TRUE,
+    '#collapsed'   => TRUE,
+    '#attributes'  => ['class' => ['collapsible', 'collapsed', 'myapi-condominium-receipt-incomplete']],
+    '#attached'    => ['library' => [['system', 'drupal.collapse']]],
+    'list'         => [
+      '#theme' => 'item_list',
+      '#items' => $items,
+    ],
+  ];
+}

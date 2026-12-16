@@ -875,8 +875,9 @@ function myapi_payment_receipts_admin_clear_link() {
 /**
  * Page callback of admin/content/payment-receipts.
  *
- * Read-only from end to end: the filter form, a 'Descargar CSV' button that
- * carries the active filters, one paginated table and the pager.
+ * Read-only from end to end: the collapsed notice of condominiums with
+ * incomplete receipt data (SPEC 151), the filter form, a 'Descargar CSV'
+ * button that carries the active filters, one paginated table and the pager.
  */
 function myapi_payment_receipts_admin_page() {
   drupal_add_css(drupal_get_path('module', 'myapi') . '/css/myapi.claims.css');
@@ -885,6 +886,14 @@ function myapi_payment_receipts_admin_page() {
   $filters = myapi_payment_receipts_admin_list_filters($condominium_options);
 
   $build = [];
+
+  // SPEC 151: above the filters, collapsed, the condominiums whose receipts
+  // go out with a hole. Absent when none is incomplete.
+  module_load_include('inc', 'myapi', 'includes/myapi.condominium_receipt');
+  $incomplete = myapi_condominium_receipt_list_block(array_keys($condominium_options));
+  if ($incomplete) {
+    $build['condominium_receipt'] = $incomplete;
+  }
 
   $build['filters'] = drupal_get_form('myapi_payment_receipts_admin_filter_form', $filters, $condominium_options);
 
