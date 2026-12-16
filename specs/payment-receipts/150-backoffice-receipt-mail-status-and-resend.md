@@ -127,7 +127,7 @@ Manuales en local (`make up`):
 
 ## Decisiones
 
-Todas son propuestas, pendientes de que el usuario las confirme.
+Confirmadas por el usuario al aprobar la spec.
 
 1. **Sí: el operador puede cambiar la dirección del reenvío; no: solo a la dirección original.** El caso más común es "me equivoqué de correo". El operador ya puede descargar el PDF y mandarlo a mano; aquí queda registrado quién lo envió y a dónde.
 2. **Sí: se guarda solo el último envío; no: un historial.** Responde a la pregunta del operador ("¿salió?") con tres columnas. El historial completo sigue en el watchdog.
