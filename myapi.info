@@ -102,3 +102,4 @@ files[] = includes/myapi.service_ratings_admin.inc
 files[] = includes/myapi.payments_admin.inc
 files[] = includes/myapi.payment_receipts_admin.inc
 files[] = includes/myapi.backoffice_manual.inc
+files[] = includes/myapi.condominium_receipt.inc
