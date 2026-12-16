@@ -6,8 +6,10 @@
  *
  * Serves admin/content/payment-receipts — a read-only, server-rendered list of
  * {myapi_payment_receipts}, one row per receipt version, with GET filters — and
- * admin/content/payment-receipts/%, the read-only detail of one receipt, plus
- * admin/content/payment-receipts/csv, the filtered list as a download. It
+ * admin/content/payment-receipts/%, the detail of one receipt, plus
+ * admin/content/payment-receipts/csv, the filtered list as a download, and
+ * admin/content/payment-receipts/%/retry, the one action of these pages: the
+ * confirmation form that generates again a PDF that failed (SPEC 149). It
  * is NOT an API endpoint — nothing here returns the JSON envelope, and no
  * resource under resources/ calls into it. Same placement and same division of
  * labour as includes/myapi.payments_admin.inc (SPEC 132), the page it is
@@ -995,6 +997,7 @@ function myapi_payment_receipts_admin_csv_send(array $filters, $now) {
  *   - payer: ['uid' => int, 'name' => string|NULL], name NULL when the
  *     account is gone; NULL when the receipt has no payer_uid.
  *   - versions: the other rows of the same payment, highest version first.
+ *   - can_retry: bool, myapi_payment_receipt_retry_allowed() (SPEC 149).
  */
 function myapi_payment_receipts_admin_detail_load($receipt_id) {
   $receipt = myapi_payment_receipt_load($receipt_id);
@@ -1010,7 +1013,11 @@ function myapi_payment_receipts_admin_detail_load($receipt_id) {
     'unit'              => NULL,
     'payer'             => NULL,
     'versions'          => [],
+    'can_retry'         => FALSE,
   ];
+
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+  $detail['can_retry'] = myapi_payment_receipt_retry_allowed($receipt);
 
   $condominium = node_load((int) $receipt->condominium_nid);
   if ($condominium && $condominium->type === 'condominio') {
@@ -1110,6 +1117,61 @@ function myapi_payment_receipts_admin_detail_receipt_rows($receipt, $condominium
     myapi_payment_receipts_admin_detail_row(t('Fecha de emisión'), check_plain(myapi_payment_receipts_admin_created_text($receipt))),
     myapi_payment_receipts_admin_detail_row(t('Condominio'), myapi_payments_admin_text_label($condominium_title)),
   ];
+}
+
+/**
+ * The "Último error" block: when the last PDF attempt failed, what to do and
+ * the technical reason (SPEC 149).
+ *
+ * The reason is the exception message stored as it came, so it is escaped
+ * here like any other text of the row.
+ *
+ * @param object $receipt
+ *   The {myapi_payment_receipts} row.
+ *
+ * @return string|null
+ *   NULL when the row has no last_error: the block is not shown.
+ */
+function myapi_payment_receipts_admin_detail_error_markup($receipt) {
+  if (!isset($receipt->last_error) || $receipt->last_error === NULL) {
+    return NULL;
+  }
+
+  $markup = '';
+  if (!empty($receipt->last_error_time)) {
+    $markup .= '<p>' . check_plain(format_date((int) $receipt->last_error_time, 'custom', 'd/m/Y H:i')) . '</p>';
+  }
+  $markup .= '<p>' . check_plain(t('No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle.')) . '</p>';
+  $markup .= '<pre>' . check_plain((string) $receipt->last_error) . '</pre>';
+
+  return $markup;
+}
+
+/**
+ * The path of the retry confirmation of a receipt.
+ *
+ * @param int $receipt_id
+ *   The {myapi_payment_receipts} id.
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_retry_path($receipt_id) {
+  return myapi_payment_receipts_admin_detail_path($receipt_id) . '/retry';
+}
+
+/**
+ * The "Reintentar" button: a link to the confirmation form, where the action
+ * itself travels by POST with the form token.
+ *
+ * @param int $receipt_id
+ *   The {myapi_payment_receipts} id.
+ *
+ * @return string
+ */
+function myapi_payment_receipts_admin_detail_retry_markup($receipt_id) {
+  return l(t('Reintentar'), myapi_payment_receipts_admin_retry_path($receipt_id), [
+    'attributes' => ['class' => ['button']],
+  ]);
 }
 
 /**
@@ -1262,7 +1324,8 @@ function myapi_payment_receipts_admin_detail_version_rows(array $versions) {
  *
  * @return array
  *   A render array. The 'versions' block exists only when the payment has
- *   other versions.
+ *   other versions, 'last_error' only when the last PDF attempt failed and
+ *   'retry' only when the receipt may be retried.
  */
 function myapi_payment_receipts_admin_detail_build(array $detail) {
   $receipt = $detail['receipt'];
@@ -1277,6 +1340,19 @@ function myapi_payment_receipts_admin_detail_build(array $detail) {
     '#prefix' => '<h2>' . t('Comprobante') . '</h2>',
     '#rows'   => myapi_payment_receipts_admin_detail_receipt_rows($receipt, $detail['condominium_title']),
   ];
+
+  $error_markup = myapi_payment_receipts_admin_detail_error_markup($receipt);
+  if ($error_markup !== NULL) {
+    $build['last_error'] = [
+      '#markup' => '<h2>' . t('Último error') . '</h2>' . $error_markup,
+    ];
+  }
+
+  if (!empty($detail['can_retry'])) {
+    $build['retry'] = [
+      '#markup' => '<p>' . myapi_payment_receipts_admin_detail_retry_markup($receipt->id) . '</p>',
+    ];
+  }
 
   $build['pdf'] = [
     '#markup' => '<h2>' . t('PDF') . '</h2><p>' . myapi_payment_receipts_admin_detail_pdf_markup($detail['pdf_url']) . '</p>',
@@ -1321,7 +1397,7 @@ function myapi_payment_receipts_admin_detail_build(array $detail) {
 /**
  * Page callback of admin/content/payment-receipts/%.
  *
- * Read-only. An id that is not a positive integer, or that names no receipt,
+ * Reads only. An id that is not a positive integer, or that names no receipt,
  * is a 404.
  *
  * @param string $receipt_id
@@ -1342,4 +1418,113 @@ function myapi_payment_receipts_admin_detail_page($receipt_id) {
   ]));
 
   return myapi_payment_receipts_admin_detail_build($detail);
+}
+
+/* ---------------------------------------------------------------------------
+ * Retry (SPEC 149).
+ * ------------------------------------------------------------------------ */
+
+/**
+ * Page callback of admin/content/payment-receipts/%/retry.
+ *
+ * The confirmation form, only for a receipt that may be retried: an id that is
+ * not a positive integer, names no receipt, or names one that fails
+ * myapi_payment_receipt_retry_allowed(), is a 404.
+ *
+ * @param string $receipt_id
+ *   The raw path argument.
+ *
+ * @return array|int
+ *   The form, or MENU_NOT_FOUND.
+ */
+function myapi_payment_receipts_admin_retry_page($receipt_id) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+
+  $id = myapi_calendar_positive_int($receipt_id);
+  $receipt = $id !== NULL ? myapi_payment_receipt_load($id) : FALSE;
+  if (!myapi_payment_receipt_retry_allowed($receipt)) {
+    return MENU_NOT_FOUND;
+  }
+
+  return drupal_get_form('myapi_payment_receipts_admin_retry_form', $receipt);
+}
+
+/**
+ * Confirmation form of the retry.
+ *
+ * confirm_form() is Drupal core's: the question, the two buttons, the cancel
+ * link back to the detail, and the POST with the form token.
+ *
+ * @param array $form
+ * @param array $form_state
+ * @param object $receipt
+ *   The {myapi_payment_receipts} row.
+ *
+ * @return array
+ */
+function myapi_payment_receipts_admin_retry_form($form, &$form_state, $receipt) {
+  $form['receipt_id'] = ['#type' => 'value', '#value' => (int) $receipt->id];
+
+  $number = myapi_payment_receipt_number_label($receipt->number);
+
+  return confirm_form(
+    $form,
+    t('¿Reintentar el comprobante @number?', ['@number' => $number]),
+    myapi_payment_receipts_admin_detail_path($receipt->id),
+    t('Se volverá a generar el PDF del comprobante @number. El número y el código de seguridad no cambian.', ['@number' => $number]),
+    t('Reintentar'),
+    t('Cancelar')
+  );
+}
+
+/**
+ * Submit handler of myapi_payment_receipts_admin_retry_form().
+ *
+ * Generates the PDF in this request, tells the operator what happened and
+ * goes back to the detail, whatever the result.
+ */
+function myapi_payment_receipts_admin_retry_form_submit($form, &$form_state) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_issue');
+
+  $receipt_id = (int) $form_state['values']['receipt_id'];
+  $message = myapi_payment_receipts_admin_retry_message(myapi_payment_receipt_retry($receipt_id));
+
+  drupal_set_message($message['text'], $message['type']);
+  $form_state['redirect'] = myapi_payment_receipts_admin_detail_path($receipt_id);
+}
+
+/**
+ * What the operator is told after a retry.
+ *
+ * @param array $outcome
+ *   What myapi_payment_receipt_retry() answered: 'result' and 'error'.
+ *
+ * @return array
+ *   ['text' => ALREADY ESCAPED markup for drupal_set_message(),
+ *    'type' => 'status', 'warning' or 'error'].
+ */
+function myapi_payment_receipts_admin_retry_message(array $outcome) {
+  $result = isset($outcome['result']) ? (string) $outcome['result'] : '';
+
+  switch ($result) {
+    case MYAPI_PAYMENT_RECEIPT_RETRY_GENERATED:
+      return ['text' => check_plain(t('Comprobante generado. El correo al pagador sale en un minuto.')), 'type' => 'status'];
+
+    case MYAPI_PAYMENT_RECEIPT_RETRY_VOIDED_GENERATED:
+      return ['text' => check_plain(t('PDF del comprobante anulado generado.')), 'type' => 'status'];
+
+    case MYAPI_PAYMENT_RECEIPT_RETRY_LOCKED:
+      return ['text' => check_plain(t('El comprobante se está generando en este momento. Vuelva a abrirlo en un minuto.')), 'type' => 'warning'];
+
+    case MYAPI_PAYMENT_RECEIPT_RETRY_NOT_NEEDED:
+      return ['text' => check_plain(t('El comprobante ya no necesita reintento.')), 'type' => 'warning'];
+  }
+
+  // The technical reason is the exception message as it came: escaped here.
+  $error = isset($outcome['error']) ? trim((string) $outcome['error']) : '';
+
+  return [
+    'text' => check_plain(t('No se pudo generar el comprobante:')) . ($error !== '' ? ' ' . check_plain($error) : ''),
+    'type' => 'error',
+  ];
 }

@@ -19,6 +19,7 @@ require_once __DIR__ . '/../../includes/myapi.payment_workflow.inc';
 require_once __DIR__ . '/../../includes/myapi.payments_admin.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_billing.inc';
+require_once __DIR__ . '/../../includes/myapi.payment_receipt_issue.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipts_admin.inc';
 
 /**
@@ -60,6 +61,11 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     $GLOBALS['myapi_test_node_access'] = [];
     $GLOBALS['myapi_test_node_access_calls'] = [];
     unset($GLOBALS['myapi_test_node_access_default'], $GLOBALS['myapi_test_profile_fields']);
+    $GLOBALS['myapi_test_messages'] = [];
+    $GLOBALS['myapi_test_watchdog'] = [];
+    $GLOBALS['myapi_test_locks'] = [];
+    $GLOBALS['myapi_test_locks_taken'] = [];
+    $GLOBALS['myapi_test_lock_log'] = [];
     $_GET = [];
   }
 
@@ -922,6 +928,206 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     $this->assertSame(['Versión', 'Estado', 'Emitido', 'PDF'], $build['versions']['#header']);
     $this->assertSame('<a href="/admin/content/payment-receipts/31">1</a>', $build['versions']['#rows'][0][0]);
     $this->assertSame('Anulado', $build['versions']['#rows'][0][1]);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The detail: the last error and the retry button (SPEC 149).
+   * ---------------------------------------------------------------------- */
+
+  const ERROR_PHRASE = 'No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle.';
+
+  private function failedReceipt(array $overrides = []) {
+    return $this->receipt($overrides + [
+      'status'          => 'failed',
+      'pdf_fid'         => NULL,
+      'last_error'      => 'TCPDF library not found.',
+      'last_error_time' => mktime(14, 7, 0, 12, 1, 2026),
+    ]);
+  }
+
+  public function testWithoutALastErrorThereIsNoErrorBlock() {
+    $this->assertNull(myapi_payment_receipts_admin_detail_error_markup($this->receipt()));
+    $this->assertNull(myapi_payment_receipts_admin_detail_error_markup($this->receipt(['last_error' => NULL, 'last_error_time' => NULL])));
+    $this->assertArrayNotHasKey('last_error', myapi_payment_receipts_admin_detail_build($this->detail()));
+  }
+
+  public function testTheErrorBlockCarriesTheDateThePhraseAndTheReason() {
+    $markup = myapi_payment_receipts_admin_detail_error_markup($this->failedReceipt());
+
+    $this->assertSame(
+      '<p>01/12/2026 14:07</p><p>' . self::ERROR_PHRASE . '</p><pre>TCPDF library not found.</pre>',
+      $markup
+    );
+  }
+
+  public function testAScriptInTheLastErrorIsEscaped() {
+    $markup = myapi_payment_receipts_admin_detail_error_markup($this->failedReceipt([
+      'last_error' => '<script>alert(1)</script> & "quotes"',
+    ]));
+
+    $this->assertStringNotContainsString('<script>', $markup);
+    $this->assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;', $markup);
+
+    $build = myapi_payment_receipts_admin_detail_build($this->detail([
+      'receipt' => $this->failedReceipt(['last_error' => '<script>alert(1)</script>']),
+    ]));
+    $this->assertStringNotContainsString('<script>', $this->flatten($build));
+  }
+
+  public function testTheErrorBlockSitsRightUnderTheReceiptBlock() {
+    $build = myapi_payment_receipts_admin_detail_build($this->detail([
+      'receipt'   => $this->failedReceipt(),
+      'pdf_url'   => NULL,
+      'can_retry' => TRUE,
+    ]));
+
+    $this->assertSame(['back', 'receipt', 'last_error', 'retry', 'pdf', 'billing', 'related'], array_keys($build));
+    $this->assertStringStartsWith('<h2>Último error</h2>', $build['last_error']['#markup']);
+    $this->assertSame('<p><a href="/admin/content/payment-receipts/31/retry">Reintentar</a></p>', $build['retry']['#markup']);
+  }
+
+  public function testTheButtonFollowsCanRetryAndNotTheError() {
+    // A pending receipt whose queue item was lost: no error, and a button.
+    $build = myapi_payment_receipts_admin_detail_build($this->detail([
+      'receipt'   => $this->receipt(['status' => 'pending', 'pdf_fid' => NULL]),
+      'pdf_url'   => NULL,
+      'can_retry' => TRUE,
+    ]));
+    $this->assertSame(['back', 'receipt', 'retry', 'pdf', 'billing', 'related'], array_keys($build));
+
+    // An earlier version that failed: its error, and no button.
+    $build = myapi_payment_receipts_admin_detail_build($this->detail([
+      'receipt'   => $this->failedReceipt(),
+      'can_retry' => FALSE,
+    ]));
+    $this->assertArrayHasKey('last_error', $build);
+    $this->assertArrayNotHasKey('retry', $build);
+    $this->assertStringNotContainsString('/retry', $this->flatten($build));
+  }
+
+  /**
+   * @dataProvider canRetryCases
+   */
+  public function testTheDetailOffersTheRetryOnlyWithTheThreeConditions($expected, array $receipt) {
+    $this->seedDetail([$this->receiptRow($receipt)]);
+
+    $detail = myapi_payment_receipts_admin_detail_load(31);
+
+    $this->assertSame($expected, $detail['can_retry']);
+    $this->assertSame($expected, array_key_exists('retry', myapi_payment_receipts_admin_detail_build($detail)));
+  }
+
+  public static function canRetryCases() {
+    return [
+      'failed without PDF'  => [TRUE, ['status' => 'failed', 'pdf_fid' => NULL]],
+      'pending without PDF' => [TRUE, ['status' => 'pending', 'pdf_fid' => NULL]],
+      'voided without PDF'  => [TRUE, ['status' => 'voided', 'pdf_fid' => NULL]],
+      'generated'           => [FALSE, ['status' => 'generated']],
+      'superseded'          => [FALSE, ['status' => 'superseded', 'pdf_fid' => NULL]],
+      'voided with PDF'     => [FALSE, ['status' => 'voided']],
+    ];
+  }
+
+  public function testAnEarlierVersionIsNeverOfferedTheRetry() {
+    $this->seedDetail([
+      $this->receiptRow(['status' => 'voided', 'pdf_fid' => NULL]),
+      $this->receiptRow(['id' => 32, 'version' => 2, 'status' => 'failed', 'pdf_fid' => NULL, 'security_code' => 'BBBBBBBBBBBBBBBBBBBB']),
+    ]);
+
+    $this->assertFalse(myapi_payment_receipts_admin_detail_load(31)['can_retry']);
+    $this->assertTrue(myapi_payment_receipts_admin_detail_load(32)['can_retry']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The retry route, its form and its messages (SPEC 149).
+   * ---------------------------------------------------------------------- */
+
+  public function testTheRetryRouteIsA404ForWhatMayNotBeRetried() {
+    $this->seedDetail([$this->receiptRow()]);
+
+    $this->assertSame(MENU_NOT_FOUND, myapi_payment_receipts_admin_retry_page('31'), 'a generated receipt');
+    $this->assertSame(MENU_NOT_FOUND, myapi_payment_receipts_admin_retry_page('999'), 'no such receipt');
+    $this->assertSame(MENU_NOT_FOUND, myapi_payment_receipts_admin_retry_page('abc'));
+    $this->assertSame(MENU_NOT_FOUND, myapi_payment_receipts_admin_retry_page('0'));
+    $this->assertSame(MENU_NOT_FOUND, myapi_payment_receipts_admin_retry_page('csv'));
+  }
+
+  public function testTheRetryRouteIsA404ForAnEarlierVersion() {
+    $this->seedDetail([
+      $this->receiptRow(['status' => 'failed', 'pdf_fid' => NULL]),
+      $this->receiptRow(['id' => 32, 'version' => 2, 'status' => 'generated', 'security_code' => 'BBBBBBBBBBBBBBBBBBBB']),
+    ]);
+
+    $this->assertSame(MENU_NOT_FOUND, myapi_payment_receipts_admin_retry_page('31'));
+  }
+
+  public function testTheRetryRouteAnswersTheConfirmationWithTheReceiptNumber() {
+    $this->seedDetail([$this->receiptRow(['status' => 'failed', 'pdf_fid' => NULL])]);
+
+    $form = myapi_payment_receipts_admin_retry_page('31');
+
+    $this->assertSame('myapi_payment_receipts_admin_retry_form', $form['#form_id']);
+    $this->assertSame(['#type' => 'value', '#value' => 31], $form['receipt_id']);
+    $this->assertSame('¿Reintentar el comprobante 000277?', $form['#myapi_test_confirm']['question']);
+    $this->assertSame('admin/content/payment-receipts/31', $form['#myapi_test_confirm']['path'], 'cancel goes back to the detail');
+    $this->assertSame('Reintentar', $form['#myapi_test_confirm']['yes']);
+    $this->assertSame('Cancelar', $form['#myapi_test_confirm']['no']);
+  }
+
+  public function testTheRetryRouteHasTheAccessOfTheListing() {
+    $items = myapi_menu();
+
+    $retry = $items['admin/content/payment-receipts/%/retry'];
+    $this->assertSame('myapi_payments_admin_access', $retry['access callback']);
+    $this->assertSame($items['admin/content/payment-receipts']['access callback'], $retry['access callback']);
+    $this->assertSame('myapi_payment_receipts_admin_retry_page', $retry['page callback']);
+    $this->assertSame([3], $retry['page arguments']);
+    $this->assertSame(MENU_CALLBACK, $retry['type']);
+  }
+
+  /**
+   * @dataProvider retryMessages
+   */
+  public function testEachRetryResultHasItsMessage(array $outcome, $text, $type) {
+    $this->assertSame(['text' => $text, 'type' => $type], myapi_payment_receipts_admin_retry_message($outcome));
+  }
+
+  public static function retryMessages() {
+    return [
+      'generated' => [['result' => 'generated', 'error' => NULL], 'Comprobante generado. El correo al pagador sale en un minuto.', 'status'],
+      'voided'    => [['result' => 'voided_generated', 'error' => NULL], 'PDF del comprobante anulado generado.', 'status'],
+      'failed'    => [['result' => 'failed', 'error' => 'TCPDF library not found.'], 'No se pudo generar el comprobante: TCPDF library not found.', 'error'],
+      'locked'    => [['result' => 'locked', 'error' => NULL], 'El comprobante se está generando en este momento. Vuelva a abrirlo en un minuto.', 'warning'],
+      'unneeded'  => [['result' => 'not_needed', 'error' => NULL], 'El comprobante ya no necesita reintento.', 'warning'],
+      'escaped'   => [['result' => 'failed', 'error' => '<script>x</script>'], 'No se pudo generar el comprobante: &lt;script&gt;x&lt;/script&gt;', 'error'],
+      'no reason' => [['result' => 'failed', 'error' => NULL], 'No se pudo generar el comprobante:', 'error'],
+    ];
+  }
+
+  /**
+   * The submit handler end to end, on the two results that need no PDF: it
+   * runs the retry, says what happened and always lands on the detail.
+   */
+  public function testTheSubmitTellsTheResultAndGoesBackToTheDetail() {
+    $this->seedDetail([$this->receiptRow()]);
+    $form_state = ['values' => ['receipt_id' => 31]];
+
+    myapi_payment_receipts_admin_retry_form_submit([], $form_state);
+
+    $this->assertSame('admin/content/payment-receipts/31', $form_state['redirect']);
+    $this->assertSame([['message' => 'El comprobante ya no necesita reintento.', 'type' => 'warning']], $GLOBALS['myapi_test_messages']);
+  }
+
+  public function testTheSubmitOfALockedReceiptSaysSo() {
+    $this->seedDetail([$this->receiptRow(['status' => 'failed', 'pdf_fid' => NULL])]);
+    $GLOBALS['myapi_test_locks_taken'] = ['myapi_payment_receipt_31'];
+    $form_state = ['values' => ['receipt_id' => 31]];
+
+    myapi_payment_receipts_admin_retry_form_submit([], $form_state);
+
+    $this->assertSame('admin/content/payment-receipts/31', $form_state['redirect']);
+    $this->assertSame('warning', $GLOBALS['myapi_test_messages'][0]['type']);
+    $this->assertStringContainsString('se está generando', $GLOBALS['myapi_test_messages'][0]['message']);
   }
 
   /* -------------------------------------------------------------------------

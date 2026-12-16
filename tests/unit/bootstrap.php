@@ -3626,6 +3626,52 @@ if (!function_exists('drupal_dirname')) {
   }
 }
 
+if (!defined('MENU_NOT_FOUND')) {
+  // Drupal 7's own value (includes/menu.inc).
+  define('MENU_NOT_FOUND', 2);
+}
+
+if (!function_exists('drupal_set_message')) {
+  /**
+   * Records the message instead of queueing it in the session (SPEC 149).
+   */
+  function drupal_set_message($message = NULL, $type = 'status', $repeat = TRUE) {
+    $GLOBALS['myapi_test_messages'][] = ['message' => $message, 'type' => $type];
+  }
+}
+
+if (!function_exists('drupal_get_form')) {
+  /**
+   * Calls the form builder with its extra arguments and answers its array:
+   * enough to assert WHICH form a page callback returns (SPEC 149).
+   */
+  function drupal_get_form($form_id, ...$arguments) {
+    $form_state = [];
+    $form = $form_id([], $form_state, ...$arguments);
+    $form['#form_id'] = $form_id;
+
+    return $form;
+  }
+}
+
+if (!function_exists('confirm_form')) {
+  /**
+   * Answers what the caller passed, so a test can read the question, the
+   * cancel path and the texts without Drupal's Form API (SPEC 149).
+   */
+  function confirm_form($form, $question, $path, $description = NULL, $yes = NULL, $no = NULL, $name = 'confirm') {
+    $form['#myapi_test_confirm'] = [
+      'question'    => $question,
+      'path'        => $path,
+      'description' => $description,
+      'yes'         => $yes,
+      'no'          => $no,
+    ];
+
+    return $form;
+  }
+}
+
 if (!function_exists('lock_acquire')) {
   /**
    * Drupal's lock API, as far as one process can see it (SPEC 149).

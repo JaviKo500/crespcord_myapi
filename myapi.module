@@ -1009,6 +1009,17 @@ function myapi_menu() {
     'type'             => MENU_CALLBACK,
     'file'             => 'includes/myapi.payment_receipts_admin.inc',
   ];
+  // Retry of a receipt whose PDF failed (SPEC 149): a confirmation form. Same
+  // access as the detail; the callback answers 404 for a receipt that may not
+  // be retried.
+  $items['admin/content/payment-receipts/%/retry'] = [
+    'title'            => 'Reintentar comprobante',
+    'page callback'    => 'myapi_payment_receipts_admin_retry_page',
+    'page arguments'   => [3],
+    'access callback'  => 'myapi_payments_admin_access',
+    'type'             => MENU_CALLBACK,
+    'file'             => 'includes/myapi.payment_receipts_admin.inc',
+  ];
   // A literal segment outranks the wildcard above, so 'csv' never reaches the
   // detail callback.
   $items['admin/content/payment-receipts/csv'] = [
