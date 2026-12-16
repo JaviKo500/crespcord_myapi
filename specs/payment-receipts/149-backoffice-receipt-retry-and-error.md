@@ -1,6 +1,6 @@
 # SPEC 149 — Reintentar un comprobante y ver por qué falló, desde el back office
 
-> **Estado:** Approved · **Depende de:** SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 139 (PDF del comprobante), SPEC 140 (emisión, cola y reintentos), SPEC 145 (PDF de un comprobante anulado), SPEC 146 (página de detalle del comprobante) · **Fecha:** 2026-12-16
+> **Estado:** Implemented · **Depende de:** SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_payment_receipts`), SPEC 139 (PDF del comprobante), SPEC 140 (emisión, cola y reintentos), SPEC 145 (PDF de un comprobante anulado), SPEC 146 (página de detalle del comprobante) · **Fecha:** 2026-12-16
 >
 > **Objetivo:** Que el operador vea en el detalle de un comprobante por qué no se generó su PDF, y pueda volver a generarlo con un botón, sin pedir ayuda técnica.
 
@@ -111,22 +111,22 @@ Las tres condiciones a la vez:
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] Un intento fallido guarda `last_error` (máximo 255 caracteres) y `last_error_time`, también en una fila `voided`.
-- [ ] Un PDF generado deja las dos columnas a `NULL`.
-- [ ] `myapi_payment_receipt_retry()` devuelve cada uno de los cinco resultados de la tabla y nunca lanza.
-- [ ] Un reintento fallido no crea ítems en la cola de reintentos.
-- [ ] El botón aparece solo con las tres condiciones; no aparece en un `generated`, un `superseded`, un `voided` con PDF ni en una versión anterior.
-- [ ] Un `<script>` dentro de `last_error` sale escapado.
-- [ ] `ModuleContractTest` y PHPStan pasan.
+- [x] Un intento fallido guarda `last_error` (máximo 255 caracteres) y `last_error_time`, también en una fila `voided`.
+- [x] Un PDF generado deja las dos columnas a `NULL`.
+- [x] `myapi_payment_receipt_retry()` devuelve cada uno de los cinco resultados de la tabla y nunca lanza.
+- [x] Un reintento fallido no crea ítems en la cola de reintentos.
+- [x] El botón aparece solo con las tres condiciones; no aparece en un `generated`, un `superseded`, un `voided` con PDF ni en una versión anterior.
+- [x] Un `<script>` dentro de `last_error` sale escapado.
+- [x] `ModuleContractTest` y PHPStan pasan.
 
 Manuales en local (`make up`):
 
-- [ ] Los cinco comprobantes `failed` del 1 de diciembre se generan con *Reintentar* y pasan a "Generado".
-- [ ] Un `pending` sin ítem en la cola se genera con *Reintentar*.
-- [ ] Tras un reintento correcto, el correo llega a Mailpit con el PDF adjunto.
-- [ ] Con la librería TCPDF renombrada, *Reintentar* muestra el error y el bloque "Último error" lo conserva al recargar.
-- [ ] `…/retry` responde 403 al `administrador edificio` y 404 para un comprobante `generated`.
-- [ ] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] Los cinco comprobantes `failed` del 1 de diciembre se generan con *Reintentar* y pasan a "Generado".
+- [x] Un `pending` sin ítem en la cola se genera con *Reintentar*.
+- [x] Tras un reintento correcto, el correo llega a Mailpit con el PDF adjunto.
+- [x] Con la librería TCPDF renombrada, *Reintentar* muestra el error y el bloque "Último error" lo conserva al recargar.
+- [x] `…/retry` responde 403 al `administrador edificio` y 404 para un comprobante `generated`.
+- [x] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
 
 ---
 
