@@ -55,6 +55,10 @@ class PaymentReceiptIssueTest extends TestCase {
     $GLOBALS['myapi_test_receipt_sequences'] = [];
     $GLOBALS['myapi_test_receipt_sequence_locks'] = [];
     $GLOBALS['myapi_test_transactions_open'] = 0;
+    $GLOBALS['myapi_test_locks'] = [];
+    $GLOBALS['myapi_test_locks_taken'] = [];
+    $GLOBALS['myapi_test_lock_log'] = [];
+    unset($GLOBALS['myapi_test_lock_throws'], $GLOBALS['user']);
     myapi_test_node_seed();
     myapi_test_file_seed();
     $GLOBALS['myapi_test_taxonomy_terms'] = [];
@@ -85,6 +89,8 @@ class PaymentReceiptIssueTest extends TestCase {
     unset($GLOBALS['myapi_test_receipt_sequences'], $GLOBALS['myapi_test_receipt_sequence_locks']);
     $GLOBALS['myapi_test_transactions_open'] = 0;
     unset($GLOBALS['myapi_test_profile_fields'], $GLOBALS['myapi_test_users']);
+    unset($GLOBALS['myapi_test_locks'], $GLOBALS['myapi_test_locks_taken'], $GLOBALS['myapi_test_lock_log']);
+    unset($GLOBALS['myapi_test_lock_throws'], $GLOBALS['user']);
   }
 
   private function assertSixStringKeys(array $snapshot) {
@@ -1322,6 +1328,318 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame('generated', $this->receipt()['status']);
     $this->assertNull($this->receipt()['last_error']);
     $this->assertNull($this->receipt()['last_error_time']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The lock and the operator's retry (SPEC 149).
+   * ---------------------------------------------------------------------- */
+
+  const LOCK = 'myapi_payment_receipt_812';
+
+  private function seedOperator() {
+    $GLOBALS['user'] = (object) ['uid' => 7];
+  }
+
+  private function lockOps() {
+    return array_map(function ($entry) {
+      return $entry['op'] . ' ' . $entry['name'];
+    }, $GLOBALS['myapi_test_lock_log']);
+  }
+
+  private function retryLog() {
+    $entry = end($GLOBALS['myapi_test_watchdog']);
+    $this->assertStringContainsString('retried by user 7', $entry['text']);
+
+    return $entry;
+  }
+
+  public function testTheLockNameIsPerReceipt() {
+    $this->assertSame(812, self::RECEIPT, 'the LOCK constant of this test spells the id out');
+    $this->assertSame(self::LOCK, myapi_payment_receipt_issue_lock_name(self::RECEIPT));
+    $this->assertNotSame(self::LOCK, myapi_payment_receipt_issue_lock_name(self::RECEIPT + 1));
+  }
+
+  public function testTheWorkerTakesAndReleasesTheLockOfTheReceipt() {
+    $this->seedPendingReceipt();
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame(['acquire ' . self::LOCK, 'release ' . self::LOCK], $this->lockOps());
+    $this->assertSame([], $GLOBALS['myapi_test_locks']);
+  }
+
+  public function testTheWorkerReleasesTheLockWhenTheRenderFails() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame('failed', $this->receipt()['status']);
+    $this->assertSame([], $GLOBALS['myapi_test_locks']);
+  }
+
+  public function testTheWorkerParksAnItemWhoseReceiptIsLockedWithoutSpendingAnAttempt() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_locks_taken'] = [self::LOCK];
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 1]);
+
+    $this->assertSame('pending', $this->receipt()['status'], 'the row is not touched');
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data'], 'nothing is rendered');
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 1]], $this->requeued(), 'same attempts');
+    $this->assertSame(['acquire ' . self::LOCK], $this->lockOps(), 'a lock that was not taken is not released');
+    $this->assertSame([WATCHDOG_INFO], array_column($GLOBALS['myapi_test_watchdog'], 'severity'));
+  }
+
+  public function testTheWorkerDoesNotThrowWhenTheLockBackendIsDown() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_lock_throws'] = TRUE;
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 1]], $this->requeued());
+  }
+
+  /**
+   * @dataProvider statusesTheRetryGenerates
+   */
+  public function testARetryGeneratesThePdfInTheSameCall($status) {
+    $this->seedPendingReceipt(['status' => $status, 'last_error' => 'An older reason.', 'last_error_time' => 1]);
+    $this->seedOperator();
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame(['result' => 'generated', 'error' => NULL], $result);
+    $row = $this->receipt();
+    $this->assertSame('generated', $row['status']);
+    $this->assertSame(1, $row['pdf_fid']);
+    $this->assertNull($row['last_error']);
+    $this->assertNull($row['last_error_time']);
+    $this->assertSame(277, $row['number'], 'the number is reused');
+    $this->assertSame('K7M2AAAAAAAAAAAAAAAB', $row['security_code'], 'the security code is reused');
+
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'the mail, as in the regular emission');
+    $this->assertCount(1, myapi_test_db_writes('myapi_notifications'));
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE));
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertSame([], $this->requeued());
+
+    $this->assertSame(['acquire ' . self::LOCK, 'release ' . self::LOCK], $this->lockOps());
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $log = $this->retryLog();
+    $this->assertSame(WATCHDOG_INFO, $log['severity']);
+    $this->assertSame('Payment receipt 812 retried by user 7: generated', $log['text']);
+  }
+
+  public static function statusesTheRetryGenerates() {
+    return [['failed'], ['pending']];
+  }
+
+  public function testARetryOfAVoidedRowStoresItsPdfAndSendsNothing() {
+    $this->seedPendingReceipt(['status' => 'voided', 'last_error' => 'An older reason.', 'last_error_time' => 1]);
+    $this->seedOperator();
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame(['result' => 'voided_generated', 'error' => NULL], $result);
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status']);
+    $this->assertSame(1, $row['pdf_fid']);
+    $this->assertNull($row['last_error']);
+    $this->assertNothingWasSent();
+    $this->assertStringEndsWith(': voided_generated', $this->retryLog()['text']);
+  }
+
+  public function testAFailedRetryStoresTheReasonAndSchedulesNothing() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+    $this->seedOperator();
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $reason = 'The directory private://payment_receipts/42/2026/07 cannot be created or is not writable.';
+    $this->assertSame(['result' => 'failed', 'error' => $reason], $result);
+    $row = $this->receipt();
+    $this->assertSame('failed', $row['status']);
+    $this->assertNull($row['pdf_fid']);
+    $this->assertSame($reason, $row['last_error']);
+    $this->assertSame(REQUEST_TIME, $row['last_error_time']);
+
+    $this->assertSame([], $this->requeued(), 'no automatic retry');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE));
+    $this->assertNothingWasSent();
+    $this->assertSame([], $GLOBALS['myapi_test_locks'], 'the lock is released');
+
+    $log = $this->retryLog();
+    $this->assertSame(WATCHDOG_ERROR, $log['severity']);
+    $this->assertStringContainsString(': failed (' . $reason . ')', $log['text']);
+  }
+
+  public function testAFailedRetryOfAPendingRowMarksItFailed() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_file_save_fails'] = TRUE;
+
+    $this->assertSame('failed', myapi_payment_receipt_retry(self::RECEIPT)['result']);
+    $this->assertSame('failed', $this->receipt()['status']);
+  }
+
+  public function testAFailedRetryOfAVoidedRowKeepsItVoided() {
+    $this->seedPendingReceipt(['status' => 'voided']);
+    $GLOBALS['myapi_test_file_save_fails'] = TRUE;
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame('failed', $result['result']);
+    $this->assertSame('voided', $this->receipt()['status']);
+    $this->assertSame($result['error'], $this->receipt()['last_error']);
+    $this->assertSame([], $this->requeued());
+  }
+
+  public function testAnOperatorRetryLeavesTheAutomaticAttemptsAlone() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_RETRY_QUEUE)->createItem(['receipt_id' => self::RECEIPT, 'attempts' => 2]);
+
+    myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 2]], $this->requeued(), 'neither counted nor restarted');
+  }
+
+  public function testARetryWhileTheLockIsTakenChangesNothing() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+    $this->seedOperator();
+    $GLOBALS['myapi_test_locks_taken'] = [self::LOCK];
+    $before = $this->receipt();
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame(['result' => 'locked', 'error' => NULL], $result);
+    $this->assertSame($before, $this->receipt());
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+    $this->assertSame(['acquire ' . self::LOCK], $this->lockOps(), 'somebody else\'s lock is not released');
+    $this->assertStringEndsWith(': locked', $this->retryLog()['text']);
+  }
+
+  /**
+   * @dataProvider rowsThatNeedNoRetry
+   */
+  public function testARetryOfARowThatNoLongerQualifiesChangesNothing(array $receipt) {
+    $this->seedPendingReceipt($receipt);
+    $this->seedOperator();
+    $before = $this->receipt();
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame(['result' => 'not_needed', 'error' => NULL], $result);
+    $this->assertSame($before, $this->receipt());
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+    $this->assertNothingWasSent();
+    $this->assertSame([], $GLOBALS['myapi_test_locks']);
+    $this->assertStringEndsWith(': not_needed', $this->retryLog()['text']);
+  }
+
+  public static function rowsThatNeedNoRetry() {
+    return [
+      'generated'         => [['status' => 'generated', 'pdf_fid' => 77]],
+      'superseded'        => [['status' => 'superseded']],
+      'voided with PDF'   => [['status' => 'voided', 'pdf_fid' => 77]],
+      'failed with a PDF' => [['status' => 'failed', 'pdf_fid' => 77]],
+    ];
+  }
+
+  public function testARetryOfAnEarlierVersionChangesNothing() {
+    $this->seedPendingReceipt(['status' => 'voided']);
+    $GLOBALS['myapi_test_db']['myapi_payment_receipts'][] = ['id' => 813, 'version' => 2, 'status' => 'generated', 'pdf_fid' => 78]
+      + $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0];
+
+    $this->assertSame('not_needed', myapi_payment_receipt_retry(self::RECEIPT)['result']);
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+  }
+
+  public function testARetryOfAReceiptThatDoesNotExistIsNotNeeded() {
+    $this->seedPendingReceipt();
+
+    $this->assertSame('not_needed', myapi_payment_receipt_retry(999)['result']);
+    $this->assertSame('not_needed', myapi_payment_receipt_retry(0)['result']);
+    $this->assertSame('pending', $this->receipt()['status']);
+  }
+
+  public function testARowThatChangesDuringTheRetryIsLeftToTheQueue() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+    $GLOBALS['myapi_test_file_prepare_callback'] = function () {
+      unset($GLOBALS['myapi_test_file_prepare_callback']);
+      $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0]['status'] = 'voided';
+    };
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame(['result' => 'not_needed', 'error' => NULL], $result);
+    $this->assertSame('voided', $this->receipt()['status']);
+    $this->assertNull($this->receipt()['pdf_fid']);
+    $this->assertNothingWasSent();
+    $this->assertSame([['receipt_id' => self::RECEIPT, 'attempts' => 0]], array_column(myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE), 'data'));
+  }
+
+  public function testARetryNeverThrowsWhenTheLockBackendIsDown() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+    $GLOBALS['myapi_test_lock_throws'] = TRUE;
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame(['result' => 'failed', 'error' => 'The lock backend is not available.'], $result);
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data']);
+  }
+
+  public function testARetryNeverThrowsWhenTheReceiptsCannotBeRead() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+    myapi_test_db_fail_reads('myapi_payment_receipts');
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame('failed', $result['result']);
+    $this->assertNotSame('', (string) $result['error']);
+    $this->assertSame([], $GLOBALS['myapi_test_locks'], 'the lock is released');
+  }
+
+  public function testARetryNeverThrowsWhenTheRowCannotBeWritten() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+    myapi_test_db_fail_writes('myapi_payment_receipts');
+
+    $result = myapi_payment_receipt_retry(self::RECEIPT);
+
+    $this->assertSame('failed', $result['result']);
+    $this->assertSame([], $this->requeued());
+    $this->assertSame([], $GLOBALS['myapi_test_locks']);
+  }
+
+  /**
+   * @dataProvider retryAllowedCases
+   */
+  public function testRetryIsAllowedOnlyWithTheThreeConditions($expected, array $receipt) {
+    $this->seedPendingReceipt($receipt);
+
+    $this->assertSame($expected, myapi_payment_receipt_retry_allowed(myapi_payment_receipt_load(self::RECEIPT)));
+  }
+
+  public static function retryAllowedCases() {
+    return [
+      'failed'             => [TRUE, ['status' => 'failed']],
+      'pending'            => [TRUE, ['status' => 'pending']],
+      'voided without PDF' => [TRUE, ['status' => 'voided']],
+      'voided with PDF'    => [FALSE, ['status' => 'voided', 'pdf_fid' => 77]],
+      'generated'          => [FALSE, ['status' => 'generated', 'pdf_fid' => 77]],
+      'superseded'         => [FALSE, ['status' => 'superseded']],
+    ];
+  }
+
+  public function testRetryIsNotAllowedOnAnEarlierVersionNorWithoutARow() {
+    $this->seedPendingReceipt(['status' => 'failed']);
+    $GLOBALS['myapi_test_db']['myapi_payment_receipts'][] = ['id' => 813, 'version' => 2, 'status' => 'pending']
+      + $GLOBALS['myapi_test_db']['myapi_payment_receipts'][0];
+
+    $this->assertFalse(myapi_payment_receipt_retry_allowed(myapi_payment_receipt_load(self::RECEIPT)));
+    $this->assertTrue(myapi_payment_receipt_retry_allowed(myapi_payment_receipt_load(813)));
+    $this->assertFalse(myapi_payment_receipt_retry_allowed(FALSE));
   }
 
   /* -------------------------------------------------------------------------

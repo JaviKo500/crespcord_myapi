@@ -3626,6 +3626,36 @@ if (!function_exists('drupal_dirname')) {
   }
 }
 
+if (!function_exists('lock_acquire')) {
+  /**
+   * Drupal's lock API, as far as one process can see it (SPEC 149).
+   *
+   * Every acquire is recorded in $GLOBALS['myapi_test_locks'] and released by
+   * lock_release(). A test simulates another process holding a lock by
+   * listing its name in $GLOBALS['myapi_test_locks_taken'], and a lock backend
+   * that is down by setting $GLOBALS['myapi_test_lock_throws'].
+   */
+  function lock_acquire($name, $timeout = 30.0) {
+    if (!empty($GLOBALS['myapi_test_lock_throws'])) {
+      throw new RuntimeException('The lock backend is not available.');
+    }
+    $GLOBALS['myapi_test_lock_log'][] = ['op' => 'acquire', 'name' => $name, 'timeout' => $timeout];
+    if (in_array($name, $GLOBALS['myapi_test_locks_taken'] ?? [], TRUE)) {
+      return FALSE;
+    }
+    $GLOBALS['myapi_test_locks'][$name] = TRUE;
+
+    return TRUE;
+  }
+}
+
+if (!function_exists('lock_release')) {
+  function lock_release($name) {
+    $GLOBALS['myapi_test_lock_log'][] = ['op' => 'release', 'name' => $name];
+    unset($GLOBALS['myapi_test_locks'][$name]);
+  }
+}
+
 if (!function_exists('file_prepare_directory')) {
   /**
    * Records the directory and answers what the test says (SPEC 140): TRUE

@@ -785,6 +785,20 @@ function language_default(...$arguments) {}
  *
  * @return mixed
  */
+function lock_acquire(...$arguments) {}
+
+/**
+ * @param mixed ...$arguments
+ *
+ * @return mixed
+ */
+function lock_release(...$arguments) {}
+
+/**
+ * @param mixed ...$arguments
+ *
+ * @return mixed
+ */
 function module_invoke_all(...$arguments) {}
 
 /**
