@@ -18,11 +18,6 @@ require_once __DIR__ . '/../../includes/myapi.condominium_receipt.inc';
 class CondominiumReceiptTest extends TestCase {
 
   /**
-   * A 1x1 PNG, the smallest logo the PDF accepts.
-   */
-  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC';
-
-  /**
    * Temporary files to remove after each test.
    *
    * @var string[]
@@ -32,7 +27,9 @@ class CondominiumReceiptTest extends TestCase {
   protected function setUp(): void {
     myapi_test_db_seed();
     myapi_test_file_seed();
+    myapi_test_db_fail_reads();
     $GLOBALS['myapi_test_realpath_map'] = [];
+    $GLOBALS['myapi_test_watchdog'] = [];
     unset($GLOBALS['myapi_test_node_access'], $GLOBALS['myapi_test_node_access_default']);
   }
 
@@ -43,7 +40,9 @@ class CondominiumReceiptTest extends TestCase {
     $this->tmp = [];
 
     myapi_test_db_seed();
+    myapi_test_db_fail_reads();
     myapi_test_file_seed();
+    $GLOBALS['myapi_test_watchdog'] = [];
     unset(
       $GLOBALS['myapi_test_realpath_map'],
       $GLOBALS['myapi_test_node_access'],
@@ -55,7 +54,7 @@ class CondominiumReceiptTest extends TestCase {
    * A condominium with the four data, a real PNG as logo.
    */
   private function completeCondominium(array $overrides = []) {
-    $this->seedLogo(77, base64_decode(self::PNG), '.png');
+    $this->seedLogo(77, base64_decode(MYAPI_TEST_PNG_BASE64), '.png');
 
     return (object) ($overrides + [
       'nid'             => 10,
@@ -319,6 +318,33 @@ class CondominiumReceiptTest extends TestCase {
       'Los comprobantes de este condominio saldrán sin: RUC / Cédula, Logo. Complete esos datos en este formulario.',
       $form['myapi_condominium_receipt']['missing']['#markup']
     );
+  }
+
+  public function testAFailureBuildingTheFormBlockIsLoggedAndTheFormGoesWithoutIt(): void {
+    myapi_test_db_seed(['myapi_receipt_sequences' => [
+      ['condominium_nid' => 10, 'last_number' => 26, 'changed' => 1],
+    ]]);
+    myapi_test_db_fail_reads('myapi_receipt_sequences');
+    $form = $this->condominiumForm($this->completeCondominium());
+    $before = $form;
+
+    myapi_condominium_receipt_form_alter($form);
+
+    $this->assertSame($before, $form, 'no block and the start number left alone');
+    $this->assertStringContainsString(
+      'Condominium receipt block failed for node 10',
+      $GLOBALS['myapi_test_watchdog'][0]['text']
+    );
+  }
+
+  public function testTheModuleWiresTheCondominiumForm(): void {
+    require_once __DIR__ . '/../../myapi.module';
+    $form = $this->condominiumForm($this->completeCondominium());
+    $form_state = [];
+
+    myapi_form_condominio_node_form_alter($form, $form_state, 'condominio_node_form');
+
+    $this->assertSame('Comprobantes de pago', $form['myapi_condominium_receipt']['#title']);
   }
 
   public static function editPermissions(): array {

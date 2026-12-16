@@ -3389,6 +3389,13 @@ function myapi_test_node_seed(array $nodes = []) {
   }
 }
 
+/**
+ * A 1x1 PNG, base64-encoded: the smallest logo the receipt PDF accepts.
+ *
+ * One copy for every test that needs a real image on disk (SPEC 139, 151).
+ */
+const MYAPI_TEST_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC';
+
 function myapi_test_file_seed(array $files = []) {
   $GLOBALS['myapi_test_files'] = [];
   foreach ($files as $fid => $file) {

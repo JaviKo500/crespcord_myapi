@@ -595,7 +595,7 @@ class PaymentBillingFormTest extends TestCase {
 
   public function testNoNoticeWhenTheCondominiumIsComplete() {
     $logo = tempnam(sys_get_temp_dir(), 'myapi_logo');
-    file_put_contents($logo, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC'));
+    file_put_contents($logo, base64_decode(MYAPI_TEST_PNG_BASE64));
     try {
       $this->seedCondominium(['field_logo' => [LANGUAGE_NONE => [['fid' => 77]]]]);
       myapi_test_file_seed([77 => ['fid' => 77, 'uri' => $logo]]);
@@ -630,6 +630,20 @@ class PaymentBillingFormTest extends TestCase {
     foreach (['new' => $new_form, 'no unit' => $no_unit_form, 'receipt' => $receipt_form] as $case => $form) {
       $this->assertArrayNotHasKey('condominium_notice', $form['myapi_billing'], $case);
     }
+  }
+
+  public function testAFailureBuildingTheNoticeIsLoggedAndTheFormStillBuilds() {
+    // A title that cannot be turned into a string breaks the notice.
+    $this->seedCondominium(['title' => new stdClass()]);
+
+    $form = $this->buildForm($this->appPayment());
+    $this->clearCondominium();
+
+    $this->assertArrayNotHasKey('condominium_notice', $form['myapi_billing']);
+    $this->assertEditable($form);
+    $this->assertArrayHasKey('prefill', $form['myapi_billing']);
+    $texts = array_column($GLOBALS['myapi_test_watchdog'], 'text');
+    $this->assertCount(1, preg_grep('/Condominium receipt notice failed for payment 500/', $texts));
   }
 
   public function testNoNoticeWhenTheUnitOrItsCondominiumDoesNotLoad() {

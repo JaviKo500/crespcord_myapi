@@ -1929,7 +1929,7 @@ class PaymentReceiptsAdminPageTest extends TestCase {
    */
   private function completeCondominium($nid, $title, $fid) {
     $path = tempnam(sys_get_temp_dir(), 'myapi_logo');
-    file_put_contents($path, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC'));
+    file_put_contents($path, base64_decode(MYAPI_TEST_PNG_BASE64));
     $this->tempFiles[] = $path;
     $GLOBALS['myapi_test_files'][$fid] = (object) ['fid' => $fid, 'uri' => $path];
 
@@ -1974,6 +1974,26 @@ class PaymentReceiptsAdminPageTest extends TestCase {
       'Torres del Río: RUC / Cédula, Dirección, Teléfono, Logo',
     ], $block['list']['#items']);
     $this->assertSame([], $GLOBALS['myapi_test_messages'], 'text in the page, not a message');
+  }
+
+  /**
+   * The page callback only assembles pieces around Drupal and is not run by
+   * this suite, so its wiring is read from the source: without this, deleting
+   * the block from the page would leave every test green.
+   */
+  public function testThePagePutsTheIncompleteBlockAboveTheFilters() {
+    $function = new ReflectionFunction('myapi_payment_receipts_admin_page');
+    $lines = array_slice(file($function->getFileName()), $function->getStartLine() - 1, $function->getEndLine() - $function->getStartLine() + 1);
+    $source = implode('', $lines);
+
+    $call = strpos($source, 'myapi_condominium_receipt_list_block(array_keys($condominium_options))');
+    $block = strpos($source, '$build[\'condominium_receipt\']');
+    $filters = strpos($source, '$build[\'filters\']');
+
+    $this->assertNotFalse($call, 'the page builds the block from the condominiums of the filter');
+    $this->assertNotFalse($block);
+    $this->assertNotFalse($filters);
+    $this->assertLessThan($filters, $block, 'the block goes above the filters');
   }
 
   public function testAFailureBuildingTheIncompleteBlockIsLoggedAndThePageGoesWithoutIt() {
