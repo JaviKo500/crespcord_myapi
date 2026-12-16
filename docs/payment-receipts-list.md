@@ -302,7 +302,7 @@ same address or to another one.
 |---|---|
 | The row is the highest version of its payment | An earlier version is never mailed again |
 | The status is `generated` | A voided receipt is never mailed (SPEC 145) |
-| The file of the PDF exists | There is something to attach |
+| The file of the PDF exists and is readable | There is something to attach |
 
 It does not depend on `mail_status`: a receipt from before SPEC 150, with "Sin
 registro de envío", can be resent. In any other case (`pending`, `failed`,
@@ -401,6 +401,13 @@ cached, `fputcsv()` with an empty escape character. File name:
   the mail server reports, and the block says so.
 - **Two resends close together:** the block shows the one that finished last.
   Only the last send is stored.
+- **The resend has no rate limit** (accepted): every submit enqueues one mail.
+  It is a form with a token for two trusted roles, and each resend is in the
+  watchdog with the operator and the address. A flood control per operator
+  and receipt would be another spec.
+- **"En cola" can stay for ever** (accepted) if the queue item is lost or its
+  outcome cannot be written: nothing reconciles old `queued` rows. The
+  operator resends, which starts a new send.
 
 ---
 
@@ -436,7 +443,8 @@ cached, `fputcsv()` with an empty escape character. File name:
     send without address; a `<script>` in the address escaped; the one line
     without `mail_status`; the block under "PDF" and the button under it;
     the button and the route only for a current `generated` receipt with its
-    file on disk, never on an earlier version; the 404s; the access callback;
+    file on disk and readable, never on an earlier version; the shared PDF
+    path helper; the 404s; the access callback;
     the form's default address from `mail_to` or from the snapshot; an
     invalid address rejected with nothing enqueued; the submit's mail item,
     row, message, watchdog entry and redirect; `billing_snapshot`, the PDF

@@ -134,6 +134,10 @@ watchdog.
 - `mail_to` holds what was tried even when it was not a valid address
   (`skipped`), cut to 254 characters; it is `NULL` when there was none.
 - A `cancelled` mail is recorded on the voided version it belonged to.
+- The five values are the `MYAPI_PAYMENT_RECEIPT_MAIL_*` constants of
+  `includes/myapi.payment_receipt.inc`.
+- A row can stay `queued` if its queue item is lost: nothing reconciles it.
+  The operator's resend starts a new send.
 - `myapi_update_7057()` does not fill existing rows: the outcome of a past
   send cannot be recovered.
 - The back office shows them in the "Correo" block of the receipt's detail

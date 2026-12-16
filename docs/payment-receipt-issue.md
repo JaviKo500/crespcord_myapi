@@ -394,6 +394,7 @@ answer "did the mail leave, and to which address?" without the watchdog.
 | The mail is enqueued (after the PDF is stored, or on a resend) | `myapi_payment_receipt_issue_enqueue_mail()` | `queued` |
 | There is no address, or it is not valid | the same | `skipped`; nothing is enqueued |
 | The queue item cannot be created | the same | `failed` |
+| The mail queue refuses an address this function took for valid | the same | `skipped`, corrected from `queued` |
 | The mail server accepted the message | `myapi_payment_receipt_mail_result()` | `sent` |
 | The third attempt of the mail queue failed | the same | `failed` |
 | The formatter cancelled it: the receipt was voided (SPEC 145) | the same | `cancelled` |
@@ -407,6 +408,10 @@ answer "did the mail leave, and to which address?" without the watchdog.
   exist until `myapi_update_7057()` runs) is logged as an error and the mail
   is enqueued or sent anyway.
 - **A voided PDF records nothing:** it is never mailed.
+- **`queued` is not reconciled.** If the queue item is lost, or the outcome
+  cannot be written, the row stays `queued`: nothing looks for old `queued`
+  rows. The way out is the operator's resend, which starts a new send. A
+  receipt "En cola" for more than a few minutes is the sign.
 
 **How the outcome comes back.** `includes/myapi.mail_queue.inc` stays generic
 transport. `myapi_mail_queue_enqueue($key, $to, $params, $result_callback = NULL)`
@@ -417,12 +422,17 @@ outcome the worker calls it with the item and `sent`, `failed` or `cancelled`
 - Only a string that starts with `myapi_` and names an existing function is
   called. The name travels serialized in the queue table, so anything else is
   ignored in silence.
+- A name with the prefix that does not exist is ignored too, but with a
+  `WATCHDOG_WARNING` ("result callback … does not exist; "sent" was not
+  reported"): the mail is unaffected and its outcome is lost. It means the
+  cron request did not load the callback's file.
 - An exception (any `Throwable`) inside the function is logged and changes
   nothing about the mail: it is neither lost nor sent again.
 - Items without a callback, including those already enqueued at deploy time,
   are processed as before. No other mail of the module uses it.
 - The callback must live in a file the cron request has loaded:
-  `myapi_cron_queue_info()` loads `myapi.payment_receipt_issue.inc`.
+  `myapi_cron_queue_info()` loads `myapi.payment_receipt_issue.inc`, and
+  `ModuleContractTest` pins that line.
 
 ### Operator's resend — `myapi_payment_receipt_resend_mail($receipt_id, $to)` (SPEC 150)
 
@@ -439,7 +449,11 @@ is `TRUE`, the three conditions at once:
 |---|---|
 | The row is the highest version of its payment | An earlier version is never mailed again |
 | The status is `generated` | A voided receipt is never mailed (SPEC 145); the others have no PDF |
-| The file of `pdf_fid` exists on disk | There is something to attach |
+| The file of `pdf_fid` exists on disk and is readable | There is something to attach |
+
+The file check is `myapi_payment_receipt_pdf_path($fid)`
+(`includes/myapi.payment_receipt.inc`), the same one the mail formatter uses
+before attaching the PDF.
 
 - It returns `TRUE` when the mail was enqueued and never throws. An address
   that fails `valid_email_address()`, or a receipt that fails the three
@@ -690,13 +704,15 @@ queue's `queue-run` releases the parked retries first.
   attempt that will be retried. `cancelled` lands on a voided row; the result
   stores the address of the item that finished; an item without a receipt id,
   or an outcome that is not one of the three, writes nothing; a state that
-  cannot be stored is logged and the mail is enqueued anyway.
+  cannot be stored is logged and the mail is enqueued anyway; a row written
+  `queued` is corrected to `skipped` when the queue refuses the address.
 
 `tests/unit/MailQueueResultCallbackTest.php` covers the result callback of the
 mail queue (SPEC 150): the item with and without it; `sent`, `failed` only
 after the third attempt and `cancelled`; nothing on an attempt that is
 requeued; a missing function, one without the `myapi_` prefix, a built-in and
-a value that is not a string are never called; an exception or an `Error`
+a value that is not a string are never called, and a missing function with
+the prefix leaves one warning per lost outcome; an exception or an `Error`
 inside the callback neither loses nor repeats the mail.
 
 `tests/unit/PaymentReceiptsAdminPageTest.php` covers the resend (SPEC 150):
@@ -705,4 +721,5 @@ see [payment-receipts-list.md](payment-receipts-list.md#tests).
 `tests/unit/PaymentReceiptVoidTest.php` covers `myapi_payment_receipt_void()`
 and its call from `hook_node_update()` (SPEC 145).
 
-`ModuleContractTest` covers the include and the queue's worker.
+`ModuleContractTest` covers the include, the queue's worker, and that
+`myapi_cron_queue_info()` loads the file of the mail result callback.
