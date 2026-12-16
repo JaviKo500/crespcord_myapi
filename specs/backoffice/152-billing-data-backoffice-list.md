@@ -92,26 +92,26 @@ Mismo orden que la SPEC 131: test en rojo → helpers puros → consulta → pá
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] Las tres claves de estado tienen etiqueta; un valor fuera de catálogo se muestra crudo.
-- [ ] Sin `status` se filtra por `active`; `status=all` no filtra; `status=xyz` se trata como ausente.
-- [ ] `condominium` ajeno a las opciones y los parámetros en forma de array se ignoran sin error.
-- [ ] Los filtros de texto se recortan, a 64 caracteres como máximo, y `%` y `_` se buscan como literales.
-- [ ] Una fila sin usuario muestra `Usuario eliminado (#uid)`; sin vivienda, `Vivienda eliminada (#nid)`; sin condominio, `—`.
-- [ ] La única celda enlazada es el usuario.
-- [ ] Un `<script>` en la dirección o en los nombres sale escapado.
-- [ ] *Limpiar* apunta a `admin/content/billing-data` sin parámetros.
-- [ ] `ModuleContractTest` y PHPStan pasan.
+- [x] Las tres claves de estado tienen etiqueta; un valor fuera de catálogo se muestra crudo.
+- [x] Sin `status` se filtra por `active`; `status=all` no filtra; `status=xyz` se trata como ausente.
+- [x] `condominium` ajeno a las opciones y los parámetros en forma de array se ignoran sin error.
+- [x] Los filtros de texto se recortan, a 64 caracteres como máximo, y `%` y `_` se buscan como literales.
+- [x] Una fila sin usuario muestra `Usuario eliminado (#uid)`; sin vivienda, `Vivienda eliminada (#nid)`; sin condominio, `—`.
+- [x] La única celda enlazada es el usuario.
+- [x] Un `<script>` en la dirección o en los nombres sale escapado.
+- [x] *Limpiar* apunta a `admin/content/billing-data` sin parámetros.
+- [x] `ModuleContractTest` y PHPStan pasan.
 
 Manuales en local (`make up`):
 
-- [ ] La página responde 200 para `administrator`, `backend` y `uid 1`; 403 para `administrador edificio` y para un autenticado sin roles.
-- [ ] Sin filtros muestra solo registros "Activo"; con estado "Todos", el total coincide con `SELECT COUNT(*) FROM myapi_receipt_billing_data`.
-- [ ] Cada filtro por separado reduce el listado a lo esperado.
-- [ ] Un registro creado desde la app (`POST /api/v1/units/%/billing-data`) aparece arriba del listado.
-- [ ] Un registro borrado desde la app aparece solo con estado "Eliminado" o "Todos".
-- [ ] Los filtros sobreviven al pasar de página.
-- [ ] `git diff -- resources/ myapi.install` está vacío.
-- [ ] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] La página responde 200 para `administrator`, `backend` y `uid 1`; 403 para `administrador edificio` y para un autenticado sin roles.
+- [x] Sin filtros muestra solo registros "Activo"; con estado "Todos", el total coincide con `SELECT COUNT(*) FROM myapi_receipt_billing_data`.
+- [x] Cada filtro por separado reduce el listado a lo esperado.
+- [x] Un registro creado desde la app (`POST /api/v1/units/%/billing-data`) aparece arriba del listado.
+- [x] Un registro borrado desde la app aparece solo con estado "Eliminado" o "Todos".
+- [x] Los filtros sobreviven al pasar de página.
+- [x] `git diff -- resources/ myapi.install` está vacío.
+- [x] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
 
 ---
 
