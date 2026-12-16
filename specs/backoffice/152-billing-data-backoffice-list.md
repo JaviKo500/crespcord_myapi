@@ -1,6 +1,6 @@
 # SPEC 152 — Listado de datos de facturación de la app en el back office
 
-> **Estado:** Approved · **Depende de:** SPEC 131 (molde de listado y reglas comunes), SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_receipt_billing_data`), SPEC 142 (endpoints de datos de facturación por vivienda y sus estados), SPEC 146 (listado de comprobantes, del que copia la forma) · **Fecha:** 2026-12-16
+> **Estado:** Implemented · **Depende de:** SPEC 131 (molde de listado y reglas comunes), SPEC 132 (`myapi_payments_admin_access()`), SPEC 138 (tabla `myapi_receipt_billing_data`), SPEC 142 (endpoints de datos de facturación por vivienda y sus estados), SPEC 146 (listado de comprobantes, del que copia la forma) · **Fecha:** 2026-12-16
 >
 > **Objetivo:** Añadir al back office una página de solo lectura en `admin/content/billing-data` que liste los datos de facturación que los usuarios guardaron en la app, con filtros por condominio, vivienda, usuario y estado.
 
