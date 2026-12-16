@@ -37,10 +37,59 @@ Si después de unos minutos sigue en *Pendiente*, mira [Preguntas frecuentes](#p
 El comprobante sale a nombre de una persona, con su cédula o RUC, correo, dirección y teléfono. El sistema busca esos datos en este orden y usa los primeros que encuentra:
 
 1. **Lo que se escribió en el pago**: el bloque **Datos de facturación** del formulario del pago (ver [Datos de facturación](02_pagos.md#datos-de-facturación)).
-2. **Los datos que el usuario guardó en la app** para esa vivienda.
+2. **Los datos que el usuario guardó en la app** para esa vivienda (ver [Ver los datos de facturación de una vivienda](#ver-los-datos-de-facturación-de-una-vivienda)).
 3. **El perfil del usuario**: nombres, apellidos, cédula, correo y teléfono de su cuenta. En este caso el comprobante sale **sin dirección**.
 
 Los datos se toman **en el momento de verificar el pago**. Si el residente los cambia después en la app, el comprobante ya emitido no cambia.
+
+## Ver los datos de facturación de una vivienda
+
+**¿Para qué sirve?**
+Para ver qué datos de facturación guardaron los usuarios en la app, y revisar si están bien escritos **antes** de que lleguen a un comprobante.
+
+**Cómo acceder**
+Menú **Navegación** → **Datos de facturación**.
+
+**Interfaz**
+
+1. **Filtros**:
+   - **Condominio** y **Vivienda**.
+   - **Usuario**: busca por el nombre de usuario o el correo de la cuenta, y por los nombres, apellidos, cédula o RUC y correo de los datos de facturación.
+   - **Estado**: al entrar viene puesto en *Activo*. Elige *- Todos -* para ver todos los registros.
+2. **Filtrar**: aplica los filtros.
+3. **Limpiar**: quita los filtros y vuelve a mostrar solo los registros activos.
+4. **Tabla**, con una fila por cada registro guardado:
+   - **Usuario**: la cuenta que guardó los datos. Abre la ficha del usuario.
+   - **Condominio** y **Vivienda**.
+   - **Facturar a**: los nombres, los apellidos y la cédula o RUC.
+   - **Contacto**: el correo y el teléfono.
+   - **Dirección**.
+   - **Estado**:
+     - *Activo (se usa en los comprobantes)*: son los datos que saldrán en el próximo comprobante de esa vivienda para ese usuario.
+     - *Guardado, sin usar*: el usuario los tiene guardados, pero eligió otros.
+     - *Eliminado por el usuario*: el usuario los borró en la app.
+   - **Actualizado**: la última vez que el usuario los cambió.
+
+**Cómo utilizarla**
+
+1. Escribe el nombre de la vivienda en **Vivienda**, o elige el **Condominio**.
+2. Pulsa **Filtrar**.
+3. Revisa la fila en estado *Activo*: esos son los datos con los que saldrá el comprobante.
+
+**Si un dato está mal escrito**
+
+Desde esta pantalla no se puede corregir: son los datos que declaró el usuario. Hay dos salidas:
+
+- Pide al usuario que los corrija en la app, o
+- escribe los datos correctos en el bloque **Datos de facturación** del pago **antes** de verificarlo (ver [Datos de facturación](02_pagos.md#datos-de-facturación)). Lo que escribas ahí vale solo para ese pago.
+
+**Consideraciones**
+
+- Este listado solo sirve para consultar. Los datos no se crean, editan ni borran desde aquí.
+- La tabla muestra 20 registros por página, los cambiados más recientemente primero.
+- Los datos de facturación que se escriben a mano en un pago no aparecen aquí: se ven en ese pago.
+- Los registros *Eliminado por el usuario* se pueden consultar porque los comprobantes ya emitidos con ellos no cambian.
+- Si el usuario cambia sus datos, los comprobantes ya emitidos no cambian.
 
 ## Listado de comprobantes
 
@@ -323,7 +372,7 @@ Cuando a un condominio le falta alguno de esos cuatro datos, el sistema también
 Un comprobante emitido no se puede corregir: el bloque **Datos de facturación** del pago queda bloqueado. Para que los próximos comprobantes salgan bien:
 
 - Escribe los datos correctos en el bloque **Datos de facturación** del siguiente pago **antes** de verificarlo, o
-- pide al residente que corrija sus datos de facturación en la app.
+- pide al residente que corrija sus datos de facturación en la app. Puedes ver los que tiene guardados en [Ver los datos de facturación de una vivienda](#ver-los-datos-de-facturación-de-una-vivienda).
 
 Si hace falta rehacer un comprobante ya emitido, avisa a soporte.
 

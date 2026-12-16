@@ -530,6 +530,42 @@ sudo crontab -u www-data -e
 - [ ] Comprobar: `…/payment-receipts/<id>/resend` de un comprobante
   **Anulado** responde 404, y con `administrador edificio`, 403.
 
+### Datos de facturación de la app (SPEC 152)
+- [ ] Tras subir el código, `drush cc all`. No hace falta `drush updb`.
+- [ ] En `admin/structure/menu/manage/navigation`, añadir este enlace **debajo
+  de *Comprobantes de pago***:
+
+  | Título | Ruta |
+  |---|---|
+  | Datos de facturación | `admin/content/billing-data` |
+
+  Drupal oculta el enlace a quien no puede entrar en la ruta: lo ven
+  `administrator` y `backend`, y **no** el `administrador edificio`. No hace
+  falta ninguna visibilidad por rol.
+
+  Lo mismo con un comando (cuelga el enlace del mismo padre que *Comprobantes
+  de pago*, con el peso justo detrás del suyo, y no lo duplica si ya existe):
+
+  ```bash
+  drush php-eval "
+  \$ref = db_query(\"SELECT mlid, plid, weight FROM {menu_links} WHERE menu_name = 'navigation' AND link_path = 'admin/content/payment-receipts'\")->fetchObject();
+  if (!\$ref) { print 'No encuentro Comprobantes de pago en navigation' . PHP_EOL; return; }
+  if (db_query(\"SELECT 1 FROM {menu_links} WHERE menu_name = 'navigation' AND link_path = 'admin/content/billing-data'\")->fetchField()) { print 'Ya existe' . PHP_EOL; return; }
+  \$link = array('menu_name' => 'navigation', 'link_path' => 'admin/content/billing-data', 'link_title' => 'Datos de facturación', 'plid' => \$ref->plid, 'weight' => \$ref->weight + 1, 'module' => 'menu');
+  menu_link_save(\$link);
+  menu_cache_clear_all();
+  print 'OK' . PHP_EOL;
+  " && drush cc all
+  ```
+
+  Si un hermano posterior tiene el mismo peso, Drupal ordena el empate por
+  título: revisar el orden en la pantalla del menú y arrastrar si hace falta.
+- [ ] Comprobar: con `backend` aparece *Datos de facturación* debajo de
+  *Comprobantes de pago*; con `administrador edificio` no.
+- [ ] Comprobar: al abrirla solo salen registros **Activo**; con el estado
+  *- Todos -*, el total coincide con
+  `drush sqlq "SELECT COUNT(*) FROM dr_myapi_receipt_billing_data"`.
+
 ### Roles
 - [ ] Revisar los permisos de `administrador edificio` y la advertencia en
   `admin/reports/status`.
