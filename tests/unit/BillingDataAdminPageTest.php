@@ -326,4 +326,245 @@ class BillingDataAdminPageTest extends TestCase {
     );
   }
 
+  /* -------------------------------------------------------------------------
+   * The query.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * A {myapi_receipt_billing_data} fixture row. The columns a filter reads
+   * through a join are seeded under their QUALIFIED names; the rest under the
+   * alias the row helpers read.
+   */
+  private function record(array $overrides = []) {
+    return $overrides + [
+      'id'                => 7,
+      'uid'               => 45,
+      'unit_nid'          => 302,
+      'first_name'        => 'María',
+      'last_name'         => 'Muñoz',
+      'document_number'   => '0102030405',
+      'email'             => 'maria@example.com',
+      'address'           => 'Av. Solano 1-23',
+      'phone'             => '0991234567',
+      'status'            => 'active',
+      'created'           => mktime(9, 0, 0, 12, 1, 2026),
+      'changed'           => mktime(9, 5, 0, 12, 3, 2026),
+      'unit_id'           => 302,
+      'condominium_title' => 'Edificio El Sáuco',
+      'u.name'                          => 'apena',
+      'u.mail'                          => 'ana.pena@example.com',
+      'nv.title'                        => 'VIV-0302',
+      'fnv.field_nombre_vivienda_value' => 'Torre B 302',
+      'fc.field_condominio_target_id'   => 12,
+    ];
+  }
+
+  private function noFilters(array $overrides = []) {
+    return $overrides + ['condominium' => NULL, 'unit' => NULL, 'user' => NULL, 'status' => NULL];
+  }
+
+  private function pageIds(array $filters) {
+    return array_map('intval', array_column(myapi_billing_data_admin_fetch_page($this->noFilters($filters)), 'id'));
+  }
+
+  /**
+   * The base table is not {node} and both roles see every condominium, so the
+   * query carries no node_access tag.
+   */
+  public function testThePageQueryHasThePagerAndNoNodeAccessTag() {
+    myapi_test_db_seed(['myapi_receipt_billing_data' => [$this->record()]]);
+
+    myapi_billing_data_admin_fetch_page($this->noFilters());
+
+    $query = myapi_test_db_queries('myapi_receipt_billing_data')[0];
+    $this->assertSame([], $query['tags']);
+    $this->assertSame(['PagerDefault'], $query['extenders']);
+    $this->assertSame(['start' => 0, 'length' => 20], $query['range']);
+  }
+
+  public function testEveryJoinIsLeft() {
+    myapi_test_db_seed(['myapi_receipt_billing_data' => [$this->record()]]);
+
+    myapi_billing_data_admin_fetch_page($this->noFilters());
+
+    $joins = myapi_test_db_queries('myapi_receipt_billing_data')[0]['joins'];
+    $this->assertSame(['u', 'nv', 'fnv', 'fc', 'nc'], array_column($joins, 'alias'));
+    $this->assertSame(['LEFT'], array_values(array_unique(array_column($joins, 'type'))));
+  }
+
+  /**
+   * The record changed last comes first; on a tie, the higher id.
+   */
+  public function testTheOrderIsChangedThenIdDescending() {
+    myapi_test_db_seed(['myapi_receipt_billing_data' => [
+      $this->record(['id' => 1, 'changed' => mktime(9, 0, 0, 12, 3, 2026)]),
+      $this->record(['id' => 2, 'changed' => mktime(9, 0, 0, 12, 1, 2026)]),
+      $this->record(['id' => 3, 'changed' => mktime(9, 0, 0, 12, 3, 2026)]),
+    ]]);
+
+    $this->assertSame([3, 1, 2], $this->pageIds([]));
+  }
+
+  /**
+   * The fetched rows are the ones the table helpers read.
+   */
+  public function testAFetchedRowFeedsTheTable() {
+    myapi_test_db_seed(['myapi_receipt_billing_data' => [$this->record()]]);
+
+    $this->assertSame([[
+      '<a href="/user/45">apena</a>',
+      'Edificio El Sáuco',
+      'Torre B 302',
+      'María Muñoz (0102030405)',
+      'maria@example.com<br />0991234567',
+      'Av. Solano 1-23',
+      'Activo (se usa en los comprobantes)',
+      '03/12/2026 09:05',
+    ]], myapi_billing_data_admin_table_rows(myapi_billing_data_admin_fetch_page($this->noFilters())));
+  }
+
+  public function testTheCondominiumAndStatusFiltersAreExact() {
+    myapi_test_db_seed(['myapi_receipt_billing_data' => [
+      $this->record(['id' => 1]),
+      $this->record(['id' => 2, 'fc.field_condominio_target_id' => 14, 'status' => 'deleted']),
+      $this->record(['id' => 3, 'status' => 'inactive']),
+    ]]);
+
+    $this->assertSame([3, 2, 1], $this->pageIds([]), 'no status filter: every record');
+    $this->assertSame([2], $this->pageIds(['condominium' => 14]));
+    $this->assertSame([1], $this->pageIds(['status' => 'active']));
+    $this->assertSame([2], $this->pageIds(['status' => 'deleted']));
+    $this->assertSame([3], $this->pageIds(['condominium' => 12, 'status' => 'inactive']));
+    $this->assertSame([], $this->pageIds(['condominium' => 14, 'status' => 'active']));
+
+    $this->pageIds(['condominium' => 14]);
+    $queries = myapi_test_db_queries('myapi_receipt_billing_data');
+    $this->assertSame('fc.field_condominio_target_id', end($queries)['conditions'][0]['field']);
+  }
+
+  /**
+   * The bare page end to end: the default status reaches the query.
+   */
+  public function testTheBarePageFetchesOnlyTheActiveRecords() {
+    myapi_test_db_seed(['myapi_receipt_billing_data' => [
+      $this->record(['id' => 1]),
+      $this->record(['id' => 2, 'status' => 'inactive']),
+      $this->record(['id' => 3, 'status' => 'deleted']),
+    ]]);
+
+    $ids = function () {
+      return array_map('intval', array_column(
+        myapi_billing_data_admin_fetch_page(myapi_billing_data_admin_list_filters($this->options)),
+        'id'
+      ));
+    };
+
+    $this->assertSame([1], $ids());
+    $_GET = ['status' => 'xyz'];
+    $this->assertSame([1], $ids());
+    $_GET = ['status' => 'all'];
+    $this->assertSame([3, 2, 1], $ids());
+  }
+
+  /**
+   * The unit is searched in its title and in its name.
+   */
+  public function testTheUnitFilterSearchesTheTitleAndTheName() {
+    myapi_test_db_seed(['myapi_receipt_billing_data' => [
+      $this->record(['id' => 1]),
+      $this->record(['id' => 2, 'fc.field_condominio_target_id' => 14]),
+      $this->record(['id' => 3, 'nv.title' => 'VIV-0101', 'fnv.field_nombre_vivienda_value' => 'Torre A 101']),
+    ]]);
+
+    $this->assertSame([2, 1], $this->pageIds(['unit' => 'Torre B']));
+    $this->assertSame([3], $this->pageIds(['unit' => 'VIV-0101']));
+    $this->assertSame([1], $this->pageIds(['unit' => '302', 'condominium' => 12]));
+
+    $group = myapi_test_db_queries('myapi_receipt_billing_data')[0]['conditions'][0]['group'];
+    $this->assertSame('OR', $group->conjunction());
+    $this->assertSame(['nv.title', 'fnv.field_nombre_vivienda_value'], array_column($group->conditions(), 'field'));
+  }
+
+  /**
+   * One box, six columns: the account that saved the record and the person
+   * it bills to.
+   */
+  public function testTheUserFilterSearchesTheAccountAndTheBilledPerson() {
+    myapi_test_db_seed(['myapi_receipt_billing_data' => [
+      // Saved by the account of Ana Peña, bills to María Muñoz.
+      $this->record(['id' => 1]),
+      // The owner's account is gone.
+      $this->record([
+        'id' => 2, 'first_name' => 'José', 'last_name' => 'Ordóñez', 'document_number' => '1717171717',
+        'email' => 'jose@correo.ec', 'u.name' => NULL, 'u.mail' => NULL,
+      ]),
+    ]]);
+
+    $this->assertSame([1], $this->pageIds(['user' => 'apena']), 'the account name');
+    $this->assertSame([1], $this->pageIds(['user' => 'ana.pena@']), 'the account mail');
+    $this->assertSame([1], $this->pageIds(['user' => 'María']), 'the first names');
+    $this->assertSame([2], $this->pageIds(['user' => 'Ordóñez']), 'the last names');
+    $this->assertSame([2], $this->pageIds(['user' => '171717']), 'the document');
+    $this->assertSame([2], $this->pageIds(['user' => 'correo.ec']), 'the billing email');
+    $this->assertSame([], $this->pageIds(['user' => 'Zambrano']));
+    $this->assertSame([], $this->pageIds(['user' => 'Solano']), 'the address is not searched');
+
+    $group = myapi_test_db_queries('myapi_receipt_billing_data')[0]['conditions'][0]['group'];
+    $this->assertSame('OR', $group->conjunction());
+    $this->assertSame(
+      ['u.name', 'u.mail', 'b.first_name', 'b.last_name', 'b.document_number', 'b.email'],
+      array_column($group->conditions(), 'field')
+    );
+  }
+
+  /**
+   * A typed '%' or '_' is the character, not a wildcard: 'a_b' must not find
+   * 'axb', and '%' must not find everything.
+   */
+  public function testTypedWildcardsAreSearchedLiterally() {
+    myapi_test_db_seed(['myapi_receipt_billing_data' => [$this->record()]]);
+
+    foreach (['unit' => ['nv.title', 'fnv.field_nombre_vivienda_value'], 'user' => ['u.name', 'u.mail', 'b.first_name', 'b.last_name', 'b.document_number', 'b.email']] as $key => $fields) {
+      myapi_billing_data_admin_fetch_page($this->noFilters([$key => '50%_a\\']));
+
+      $queries = myapi_test_db_queries('myapi_receipt_billing_data');
+      $conditions = end($queries)['conditions'][0]['group']->conditions();
+      $this->assertSame($fields, array_column($conditions, 'field'));
+      foreach ($conditions as $condition) {
+        $this->assertSame('LIKE', $condition['operator'], $key);
+        $this->assertSame('%50\\%\\_a\\\\%', $condition['value'], $key);
+      }
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+   * The filter form and the page.
+   * ---------------------------------------------------------------------- */
+
+  public function testTheClearLinkGoesToTheListWithoutFilters() {
+    $_GET = ['status' => 'all', 'user' => 'xyz', 'unit' => '302'];
+
+    $this->assertSame(
+      '<a href="/admin/content/billing-data">Limpiar</a>',
+      myapi_billing_data_admin_clear_link()
+    );
+  }
+
+  /**
+   * "Todos" is a value of its own: an empty option would come back as "no
+   * parameter", which here means 'active'.
+   */
+  public function testTheStatusSelectOffersTheThreeStatusesAndAll() {
+    $state = [];
+    $form = myapi_billing_data_admin_filter_form([], $state, $this->noFilters(['status' => 'active']), $this->options);
+
+    $this->assertSame('get', $form['#method']);
+    $this->assertSame(['active', 'inactive', 'deleted', 'all'], array_keys($form['status']['#options']));
+    $this->assertSame('active', $form['status']['#default_value']);
+    $this->assertSame(['', 12, 14], array_keys($form['condominium']['#options']));
+
+    $form = myapi_billing_data_admin_filter_form([], $state, $this->noFilters(), $this->options);
+    $this->assertSame('all', $form['status']['#default_value']);
+  }
+
 }

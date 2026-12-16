@@ -15,8 +15,8 @@
  * .myapi-service-requests-filters, .myapi-reservations-filters,
  * .myapi-providers-filters, .myapi-service-offers-filters,
  * .myapi-service-ratings-filters, .myapi-payments-filters,
- * .myapi-payment-receipts-filters — so a rule can still be given to one alone
- * the day they stop being identical.
+ * .myapi-payment-receipts-filters, .myapi-billing-data-filters — so a rule can
+ * still be given to one alone the day they stop being identical.
  *
  * Everything is namespaced under .myapi-* so it cannot leak into the admin
  * theme, and no rule targets a bare element selector.
@@ -39,7 +39,8 @@
 .myapi-service-offers-filters,
 .myapi-service-ratings-filters,
 .myapi-payments-filters,
-.myapi-payment-receipts-filters {
+.myapi-payment-receipts-filters,
+.myapi-billing-data-filters {
   margin: 1em 0 0.5em;
   padding: 12px 14px;
   border: 1px solid #e0e0e0;
@@ -57,7 +58,8 @@
 .myapi-service-offers-filters > div,
 .myapi-service-ratings-filters > div,
 .myapi-payments-filters > div,
-.myapi-payment-receipts-filters > div {
+.myapi-payment-receipts-filters > div,
+.myapi-billing-data-filters > div {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -70,7 +72,8 @@
 .myapi-service-offers-filters .form-item,
 .myapi-service-ratings-filters .form-item,
 .myapi-payments-filters .form-item,
-.myapi-payment-receipts-filters .form-item {
+.myapi-payment-receipts-filters .form-item,
+.myapi-billing-data-filters .form-item {
   margin: 0 14px 0 0;
   padding: 0;
 }
@@ -82,7 +85,8 @@
 .myapi-service-offers-filters label,
 .myapi-service-ratings-filters label,
 .myapi-payments-filters label,
-.myapi-payment-receipts-filters label {
+.myapi-payment-receipts-filters label,
+.myapi-billing-data-filters label {
   display: block;
   margin-bottom: 3px;
   font-size: 0.82em;

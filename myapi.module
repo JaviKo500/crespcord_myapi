@@ -999,6 +999,16 @@ function myapi_menu() {
     'type'             => MENU_NORMAL_ITEM,
     'file'             => 'includes/myapi.payment_receipts_admin.inc',
   ];
+  // Back-office list of the app's billing data (SPEC 152): read-only, one row
+  // per record of {myapi_receipt_billing_data}. Same access as the receipts
+  // list.
+  $items['admin/content/billing-data'] = [
+    'title'            => 'Datos de facturación',
+    'page callback'    => 'myapi_billing_data_admin_page',
+    'access callback'  => 'myapi_payments_admin_access',
+    'type'             => MENU_NORMAL_ITEM,
+    'file'             => 'includes/myapi.billing_data_admin.inc',
+  ];
   // The argument is the receipt id, validated by the callback: a value that
   // is not a positive integer, or names no receipt, is a 404.
   $items['admin/content/payment-receipts/%'] = [
