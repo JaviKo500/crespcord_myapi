@@ -44,6 +44,11 @@ file_put_contents($some_private_path, $pdf_bytes); // storing it is point 3, not
   (`setPrintHeader(false)`, `setPrintFooter(false)`), and `Powered by TCPDF`
   is removed with a `MyapiReceiptPdf extends TCPDF` subclass whose protected
   `$tcpdflink = false`. Nothing else loads TCPDF.
+- **Missing library:** `myapi_payment_receipt_pdf_tcpdf_path()` throws a
+  `RuntimeException` ("The TCPDF library was not found at …") when
+  `tcpdf.php` is in neither location, before `require_once` is reached. PHP
+  therefore logs no `Warning`, and that message is what the receipt stores in
+  `last_error` and the back office shows (SPEC 149).
 - **PHPStan:** `lib/` is excluded from analysis; a names-only stub
   `tests/stubs/tcpdf.stub.php` declares `TCPDF` for PHPStan.
 - **Deploy:** `scripts/deploy.sh` / `scripts/deploy.ps1` upload `lib/` and

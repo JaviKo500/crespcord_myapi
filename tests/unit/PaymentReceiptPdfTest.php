@@ -629,4 +629,26 @@ class PaymentReceiptPdfTest extends TestCase {
     $this->assertSame(33, (int) $matrix['num_cols']);
   }
 
+  /**
+   * A missing library throws our own exception, naming where it was looked
+   * for, instead of reaching require_once: PHP would log a Warning first, and
+   * the back office shows this message to the operator (SPEC 149).
+   */
+  public function testAMissingLibraryThrowsNamingThePathsTried(): void {
+    try {
+      myapi_payment_receipt_pdf_tcpdf_path(['/nowhere/a/tcpdf.php', '/nowhere/b/tcpdf.php']);
+      $this->fail('Expected a RuntimeException for a library that is not there.');
+    }
+    catch (RuntimeException $e) {
+      $this->assertSame('The TCPDF library was not found at /nowhere/a/tcpdf.php or /nowhere/b/tcpdf.php.', $e->getMessage());
+    }
+  }
+
+  public function testTheFirstCandidateThatExistsIsTheLibraryPath(): void {
+    $real = myapi_payment_receipt_pdf_tcpdf_path();
+
+    $this->assertFileExists($real);
+    $this->assertSame($real, myapi_payment_receipt_pdf_tcpdf_path(['/nowhere/tcpdf.php', $real]));
+  }
+
 }

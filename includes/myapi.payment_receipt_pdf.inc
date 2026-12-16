@@ -990,22 +990,37 @@ function myapi_payment_receipt_pdf_temp_dir() {
  * Preferred source is drupal_get_path('module', 'myapi') as the spec states;
  * falls back to this include's own location so the file also loads outside a
  * bootstrapped Drupal site (unit tests).
+ *
+ * A missing library throws here instead of being left to require_once: PHP
+ * would log a Warning before its own Error, and the receipt's last_error
+ * would carry PHP's wording instead of ours (SPEC 149).
+ *
+ * @param array|null $candidates
+ *   Paths to try, in order. NULL for the two real locations; a test passes
+ *   its own.
+ *
+ * @return string
+ *
+ * @throws RuntimeException
+ *   When tcpdf.php is in none of the candidates.
  */
-function myapi_payment_receipt_pdf_tcpdf_path() {
-  $candidates = [];
-  if (function_exists('drupal_get_path')) {
-    $module_path = drupal_get_path('module', 'myapi');
-    if (is_string($module_path) && $module_path !== '') {
-      $candidates[] = $module_path . '/lib/tcpdf/tcpdf.php';
+function myapi_payment_receipt_pdf_tcpdf_path(?array $candidates = NULL) {
+  if ($candidates === NULL) {
+    $candidates = [];
+    if (function_exists('drupal_get_path')) {
+      $module_path = drupal_get_path('module', 'myapi');
+      if (is_string($module_path) && $module_path !== '') {
+        $candidates[] = $module_path . '/lib/tcpdf/tcpdf.php';
+      }
     }
+    $candidates[] = __DIR__ . '/../lib/tcpdf/tcpdf.php';
   }
-  $candidates[] = __DIR__ . '/../lib/tcpdf/tcpdf.php';
 
   foreach ($candidates as $candidate) {
     if (@is_file($candidate)) {
       return $candidate;
     }
   }
-  // Return the canonical location anyway; require_once will report it.
-  return end($candidates);
+
+  throw new RuntimeException('The TCPDF library was not found at ' . implode(' or ', $candidates) . '.');
 }
