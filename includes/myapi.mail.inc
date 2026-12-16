@@ -804,13 +804,10 @@ function myapi_mail_payment_receipt_is_current($fid) {
  * @return string|NULL  The PDF bytes.
  */
 function myapi_mail_payment_receipt_pdf($fid) {
-  $file = (int) $fid > 0 ? file_load((int) $fid) : FALSE;
-  if (!$file || empty($file->uri)) {
-    return NULL;
-  }
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
 
-  $path = drupal_realpath($file->uri);
-  if (!$path || !is_file($path) || !is_readable($path)) {
+  $path = myapi_payment_receipt_pdf_path($fid);
+  if ($path === NULL) {
     return NULL;
   }
 

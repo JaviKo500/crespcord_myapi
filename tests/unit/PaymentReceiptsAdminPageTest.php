@@ -21,6 +21,7 @@ require_once __DIR__ . '/../../includes/myapi.payment_receipt.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_billing.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipt_issue.inc';
 require_once __DIR__ . '/../../includes/myapi.payment_receipts_admin.inc';
+require_once __DIR__ . '/../../includes/myapi.mail.inc';
 
 /**
  * Unit tests for the back-office payment receipts list (SPEC 146):
@@ -1178,6 +1179,11 @@ class PaymentReceiptsAdminPageTest extends TestCase {
       'cancelled' => 'Cancelado',
     ], myapi_payment_receipts_admin_mail_status_options());
     $this->assertSame('bounced', myapi_payment_receipts_admin_mail_status_label('bounced'), 'an unknown value prints raw');
+    // The catalogue is keyed by the stored values, wherever they are defined.
+    $this->assertSame(
+      [MYAPI_PAYMENT_RECEIPT_MAIL_QUEUED, MYAPI_PAYMENT_RECEIPT_MAIL_SENT, MYAPI_PAYMENT_RECEIPT_MAIL_FAILED, MYAPI_PAYMENT_RECEIPT_MAIL_SKIPPED, MYAPI_PAYMENT_RECEIPT_MAIL_CANCELLED],
+      array_keys(myapi_payment_receipts_admin_mail_status_options())
+    );
   }
 
   public function testTheMailBlockCarriesTheRecipientTheStatusAndTheDate() {
@@ -1313,6 +1319,45 @@ class PaymentReceiptsAdminPageTest extends TestCase {
       'voided without PDF'               => [FALSE, ['status' => 'voided', 'pdf_fid' => NULL]],
       'superseded'                       => [FALSE, ['status' => 'superseded']],
     ];
+  }
+
+  /**
+   * The path of the PDF is one question with one answer, asked by the button
+   * and by the mail formatter alike.
+   */
+  public function testThePdfPathIsNullUnlessTheFileIsThereAndReadable() {
+    $this->seedDetail([$this->receiptRow()]);
+
+    $this->assertNull(myapi_payment_receipt_pdf_path(NULL));
+    $this->assertNull(myapi_payment_receipt_pdf_path(0));
+    $this->assertNull(myapi_payment_receipt_pdf_path(901), 'no managed file');
+    $this->assertNull(myapi_payment_receipt_pdf_path(900), 'a managed file whose file is not on disk');
+
+    $GLOBALS['myapi_test_realpath_map'][self::PDF_URI] = sys_get_temp_dir();
+    $this->assertNull(myapi_payment_receipt_pdf_path(900), 'a directory is not a PDF');
+
+    $this->storePdf();
+    $this->assertSame($this->tempFiles[0], myapi_payment_receipt_pdf_path(900));
+    $this->assertSame('%PDF-1.7 test', myapi_mail_payment_receipt_pdf(900), 'the formatter reads that same file');
+  }
+
+  /**
+   * A PDF THAT CANNOT BE READ HAS NO BUTTON: the formatter would refuse to
+   * attach it and the mail would end 'failed' after three attempts.
+   */
+  public function testAnUnreadablePdfIsNotOfferedTheResend() {
+    $this->seedDetail([$this->receiptRow()]);
+    $this->storePdf();
+    chmod($this->tempFiles[0], 0000);
+    clearstatcache();
+    if (is_readable($this->tempFiles[0])) {
+      $this->markTestSkipped('This user reads any file (root): an unreadable file cannot be simulated.');
+    }
+
+    $this->assertNull(myapi_payment_receipt_pdf_path(900));
+    $this->assertNull(myapi_mail_payment_receipt_pdf(900));
+    $this->assertFalse(myapi_payment_receipts_admin_detail_load(31)['can_resend']);
+    $this->assertSame(MENU_NOT_FOUND, myapi_payment_receipts_admin_resend_page('31'));
   }
 
   public function testAnEarlierVersionIsNeverOfferedTheResend() {

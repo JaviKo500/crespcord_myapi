@@ -166,8 +166,10 @@ function myapi_mail_queue_worker($item) {
  *
  * The name comes out of a serialized queue row, so it is not trusted: it is
  * called only when it is a string, starts with 'myapi_' and is a function that
- * exists. Anything else is ignored in silence, which is also what happens to
- * the items with no callback at all.
+ * exists. A value that is not one of the module's names is ignored in silence,
+ * which is also what happens to the items with no callback at all. A name with
+ * the prefix that does not exist is ignored too, with a warning: the mail is
+ * unaffected, but its outcome is lost.
  *
  * Never throws. By the time this runs the send is already decided; an
  * exception escaping from here would make cron keep the item and send the same
@@ -182,7 +184,20 @@ function myapi_mail_queue_report_result(array $item, $result) {
   }
 
   $callback = $item['result_callback'];
-  if (strpos($callback, 'myapi_') !== 0 || !function_exists($callback)) {
+  if (strpos($callback, 'myapi_') !== 0) {
+    return;
+  }
+
+  if (!function_exists($callback)) {
+    // One of the module's own names that this request cannot call: its file
+    // was not loaded (hook_cron_queue_info() must load it) or the function
+    // was renamed. Whoever enqueued the mail is waiting for an outcome that
+    // will never arrive, so this one is not silent.
+    watchdog('myapi', 'Mail "@key": result callback @callback does not exist; "@result" was not reported.', [
+      '@key'      => isset($item['key']) ? $item['key'] : '',
+      '@callback' => $callback,
+      '@result'   => $result,
+    ], WATCHDOG_WARNING);
     return;
   }
 

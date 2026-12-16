@@ -85,21 +85,6 @@ define('MYAPI_PAYMENT_RECEIPT_RETRY_NOT_NEEDED', 'not_needed');
 define('MYAPI_PAYMENT_RECEIPT_MAIL_KEY', 'payment_receipt');
 
 /**
- * State of the last receipt mail, stored in mail_status (SPEC 150).
- *
- * QUEUED: enqueued, no outcome yet. SENT: the mail system accepted it.
- * FAILED: dropped after the attempts of the mail queue. SKIPPED: there was no
- * valid address, so nothing was enqueued. CANCELLED: the receipt was voided
- * before the mail left (SPEC 145). SENT, FAILED and CANCELLED are the values
- * the mail queue reports, MYAPI_MAIL_RESULT_*.
- */
-define('MYAPI_PAYMENT_RECEIPT_MAIL_QUEUED', 'queued');
-define('MYAPI_PAYMENT_RECEIPT_MAIL_SENT', 'sent');
-define('MYAPI_PAYMENT_RECEIPT_MAIL_FAILED', 'failed');
-define('MYAPI_PAYMENT_RECEIPT_MAIL_SKIPPED', 'skipped');
-define('MYAPI_PAYMENT_RECEIPT_MAIL_CANCELLED', 'cancelled');
-
-/**
  * Function the mail queue calls with the outcome of the receipt mail.
  */
 define('MYAPI_PAYMENT_RECEIPT_MAIL_RESULT_CALLBACK', 'myapi_payment_receipt_mail_result');
@@ -960,7 +945,9 @@ function myapi_payment_receipt_issue_store_pdf($receipt, $pdf) {
  * BEFORE the item is created, so the outcome the mail queue reports later
  * (myapi_payment_receipt_mail_result()) is never overwritten by it; with an
  * empty or invalid address it is written 'skipped'. If the item then cannot be
- * created, the row moves to 'failed': nothing is going to send that mail.
+ * created, the row moves to 'failed': nothing is going to send that mail. And
+ * if the mail queue itself refuses the address, the row is corrected to
+ * 'skipped'.
  *
  * @param object $receipt
  *   The receipt row, already 'generated' with its pdf_fid.
@@ -977,6 +964,7 @@ function myapi_payment_receipt_issue_store_pdf($receipt, $pdf) {
  */
 function myapi_payment_receipt_issue_enqueue_mail($receipt, $to = NULL) {
   module_load_include('inc', 'myapi', 'includes/myapi.mail_queue');
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
 
   $payment = node_load((int) $receipt->payment_nid);
   if (!$payment) {
@@ -1000,19 +988,25 @@ function myapi_payment_receipt_issue_enqueue_mail($receipt, $to = NULL) {
   $params = myapi_payment_receipt_issue_mail_params($receipt, $payment, $snapshot, myapi_payment_receipt_issue_mail_lang($account));
 
   $receipt_id = (int) $receipt->id;
-  myapi_payment_receipt_issue_mail_status_write(
-    $receipt_id,
-    $to,
-    valid_email_address($to) ? MYAPI_PAYMENT_RECEIPT_MAIL_QUEUED : MYAPI_PAYMENT_RECEIPT_MAIL_SKIPPED
-  );
+  $status = valid_email_address($to) ? MYAPI_PAYMENT_RECEIPT_MAIL_QUEUED : MYAPI_PAYMENT_RECEIPT_MAIL_SKIPPED;
+  myapi_payment_receipt_issue_mail_status_write($receipt_id, $to, $status);
 
   try {
-    return myapi_mail_queue_enqueue(MYAPI_PAYMENT_RECEIPT_MAIL_KEY, $to, $params, MYAPI_PAYMENT_RECEIPT_MAIL_RESULT_CALLBACK);
+    $queued = myapi_mail_queue_enqueue(MYAPI_PAYMENT_RECEIPT_MAIL_KEY, $to, $params, MYAPI_PAYMENT_RECEIPT_MAIL_RESULT_CALLBACK);
   }
   catch (Throwable $e) {
     myapi_payment_receipt_issue_mail_status_write($receipt_id, $to, MYAPI_PAYMENT_RECEIPT_MAIL_FAILED);
     throw $e;
   }
+
+  // The queue has the last word on whether there is an item. If it refused
+  // one this function took for valid, the row must not stay 'queued' with
+  // nothing behind it.
+  if (!$queued && $status === MYAPI_PAYMENT_RECEIPT_MAIL_QUEUED) {
+    myapi_payment_receipt_issue_mail_status_write($receipt_id, $to, MYAPI_PAYMENT_RECEIPT_MAIL_SKIPPED);
+  }
+
+  return (bool) $queued;
 }
 
 /**
@@ -1080,6 +1074,8 @@ function myapi_payment_receipt_issue_mail_status_write($receipt_id, $to, $status
  *   'sent', 'failed' or 'cancelled' (MYAPI_MAIL_RESULT_*).
  */
 function myapi_payment_receipt_mail_result(array $item, $result) {
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+
   $statuses = [
     MYAPI_PAYMENT_RECEIPT_MAIL_SENT,
     MYAPI_PAYMENT_RECEIPT_MAIL_FAILED,
@@ -1101,7 +1097,8 @@ function myapi_payment_receipt_mail_result(array $item, $result) {
  * Whether the operator may resend the mail of a receipt (SPEC 150).
  *
  * The three conditions at once: the row is the highest version of its payment,
- * its status is 'generated', and the file of its PDF exists. They are the
+ * its status is 'generated', and the file of its PDF exists and can be read
+ * (myapi_payment_receipt_pdf_path()). They are the
  * conditions under which the formatter would attach the PDF: a voided or
  * superseded receipt is never mailed (SPEC 145), and without the file there is
  * nothing to attach.
@@ -1118,12 +1115,9 @@ function myapi_payment_receipt_resend_allowed($receipt) {
     return FALSE;
   }
 
-  $file = file_load((int) $receipt->pdf_fid);
-  if (!$file || empty($file->uri)) {
-    return FALSE;
-  }
-  $path = drupal_realpath($file->uri);
-  if (!$path || !is_file($path)) {
+  // The same check the mail formatter makes before attaching the PDF: a
+  // button must not promise a mail the formatter is going to refuse.
+  if (myapi_payment_receipt_pdf_path($receipt->pdf_fid) === NULL) {
     return FALSE;
   }
 

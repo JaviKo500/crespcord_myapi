@@ -43,7 +43,8 @@ function unprefixed_mail_result_recorder(array $item, $result) {
  *  - ONLY FINAL OUTCOMES ARE REPORTED. A failed attempt that will be retried
  *    is not an outcome yet.
  *  - THE NAME IS NOT TRUSTED. It comes out of a serialized queue row, so only
- *    an existing function with the module's prefix is ever called.
+ *    an existing function with the module's prefix is ever called. A name with
+ *    the prefix that does not exist is the one case that is logged.
  *  - A BROKEN CALLBACK CHANGES NOTHING ABOUT THE MAIL. It neither loses a mail
  *    that was sent nor makes the queue send it again.
  */
@@ -224,7 +225,6 @@ class MailQueueResultCallbackTest extends TestCase {
 
   public static function uncallableCallbacks() {
     return [
-      'a function that does not exist'    => ['myapi_test_mail_result_nobody_wrote'],
       'a real function without the prefix' => ['unprefixed_mail_result_recorder'],
       'a PHP built-in'                    => ['phpinfo'],
       'the prefix in the middle'          => ['x_myapi_test_mail_result_recorder'],
@@ -233,6 +233,51 @@ class MailQueueResultCallbackTest extends TestCase {
       'not a string: a number'            => [7],
       'NULL'                              => [NULL],
     ];
+  }
+
+  /**
+   * ONE OF THE MODULE'S OWN NAMES THAT DOES NOT EXIST IS NOT SILENT. It means
+   * the cron request did not load the callback's file, or the function was
+   * renamed: the mail is unaffected, but whoever enqueued it waits for an
+   * outcome that never arrives. Nothing is called, nothing is requeued, and
+   * each lost outcome leaves one warning that names it.
+   */
+  public function testAPrefixedCallbackThatDoesNotExistIsIgnoredWithAWarning() {
+    $callback = 'myapi_test_mail_result_nobody_wrote';
+
+    myapi_mail_queue_worker($this->item(['result_callback' => $callback]));
+
+    $this->assertCount(1, myapi_test_mails(), 'the mail was sent');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_MAIL_QUEUE));
+    $this->assertSame([], $GLOBALS['myapi_test_mail_results']);
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $this->assertSame(WATCHDOG_WARNING, $GLOBALS['myapi_test_watchdog'][0]['severity']);
+    $this->assertSame(
+      'Mail "payment_receipt": result callback myapi_test_mail_result_nobody_wrote does not exist; "sent" was not reported.',
+      $GLOBALS['myapi_test_watchdog'][0]['text']
+    );
+
+    // The other two outcomes are lost the same way, and say so.
+    $GLOBALS['myapi_test_watchdog'] = [];
+    myapi_test_mail_reset(FALSE);
+    $GLOBALS['myapi_test_mail_message'] = ['send' => FALSE, 'myapi_cancelled' => TRUE];
+    myapi_mail_queue_worker($this->item(['result_callback' => $callback]));
+
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog']);
+    $this->assertStringContainsString('"cancelled" was not reported', $GLOBALS['myapi_test_watchdog'][0]['text']);
+  }
+
+  /**
+   * A requeued attempt has no outcome to lose yet: no warning for it.
+   */
+  public function testAMissingCallbackIsNotReportedOnAnAttemptThatWillBeRetried() {
+    myapi_test_mail_reset(FALSE);
+
+    myapi_mail_queue_worker($this->item(['result_callback' => 'myapi_test_mail_result_nobody_wrote']));
+
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE));
+    $this->assertCount(1, $GLOBALS['myapi_test_watchdog'], 'only the retry warning');
+    $this->assertStringContainsString('retry 1 queued', $GLOBALS['myapi_test_watchdog'][0]['text']);
   }
 
   /**

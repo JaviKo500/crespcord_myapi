@@ -3185,6 +3185,12 @@ if (!function_exists('valid_email_address')) {
    * one, answer the same here as there.
    */
   function valid_email_address($mail) {
+    // A test can force the next answers, in order (SPEC 150): the only way to
+    // make two callers of this function disagree about the same address.
+    if (!empty($GLOBALS['myapi_test_valid_email_answers'])) {
+      return (bool) array_shift($GLOBALS['myapi_test_valid_email_answers']);
+    }
+
     return is_string($mail) && (bool) filter_var($mail, FILTER_VALIDATE_EMAIL);
   }
 }

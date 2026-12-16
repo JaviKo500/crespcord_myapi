@@ -1215,11 +1215,11 @@ function myapi_payment_receipts_admin_detail_pdf_markup($url) {
  */
 function myapi_payment_receipts_admin_mail_status_options() {
   return [
-    'queued'    => t('En cola'),
-    'sent'      => t('Enviado'),
-    'failed'    => t('No enviado'),
-    'skipped'   => t('Sin dirección válida'),
-    'cancelled' => t('Cancelado'),
+    MYAPI_PAYMENT_RECEIPT_MAIL_QUEUED    => t('En cola'),
+    MYAPI_PAYMENT_RECEIPT_MAIL_SENT      => t('Enviado'),
+    MYAPI_PAYMENT_RECEIPT_MAIL_FAILED    => t('No enviado'),
+    MYAPI_PAYMENT_RECEIPT_MAIL_SKIPPED   => t('Sin dirección válida'),
+    MYAPI_PAYMENT_RECEIPT_MAIL_CANCELLED => t('Cancelado'),
   ];
 }
 
@@ -1256,7 +1256,7 @@ function myapi_payment_receipts_admin_detail_mail_rows($receipt) {
 
   $to = isset($receipt->mail_to) ? trim((string) $receipt->mail_to) : '';
   $status = check_plain(myapi_payment_receipts_admin_mail_status_label($receipt->mail_status));
-  if ((string) $receipt->mail_status === 'sent') {
+  if ((string) $receipt->mail_status === MYAPI_PAYMENT_RECEIPT_MAIL_SENT) {
     $status .= '<div class="description">' . check_plain(t('El servidor de correo lo aceptó. No confirma que haya llegado a la bandeja.')) . '</div>';
   }
 

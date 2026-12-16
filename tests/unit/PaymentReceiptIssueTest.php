@@ -58,7 +58,7 @@ class PaymentReceiptIssueTest extends TestCase {
     $GLOBALS['myapi_test_locks'] = [];
     $GLOBALS['myapi_test_locks_taken'] = [];
     $GLOBALS['myapi_test_lock_log'] = [];
-    unset($GLOBALS['myapi_test_lock_throws'], $GLOBALS['user']);
+    unset($GLOBALS['myapi_test_lock_throws'], $GLOBALS['user'], $GLOBALS['myapi_test_valid_email_answers']);
     myapi_test_node_seed();
     myapi_test_file_seed();
     $GLOBALS['myapi_test_taxonomy_terms'] = [];
@@ -2074,6 +2074,24 @@ class PaymentReceiptIssueTest extends TestCase {
 
     $this->assertSame('generated', $this->receipt()['status'], 'the receipt itself is not failed');
     $this->assertSame(['billing@example.com', 'failed', REQUEST_TIME], $this->mailState());
+  }
+
+  /**
+   * THE QUEUE HAS THE LAST WORD. Both sides validate with the same function
+   * today, so they agree; if the queue ever refuses an address this side took
+   * for valid, the row must not stay 'queued' with no item behind it.
+   */
+  public function testARowWrittenQueuedIsCorrectedWhenTheQueueRefusesTheAddress() {
+    $this->seedPendingReceipt(['status' => 'generated', 'pdf_fid' => 77]);
+    $receipt = myapi_payment_receipt_load(self::RECEIPT);
+    // Valid for the receipt, refused by the mail queue.
+    $GLOBALS['myapi_test_valid_email_answers'] = [TRUE, FALSE];
+
+    $this->assertFalse(myapi_payment_receipt_issue_enqueue_mail($receipt));
+
+    $this->assertSame([], $GLOBALS['myapi_test_valid_email_answers'], 'both sides asked');
+    $this->assertSame([], $this->mailItems());
+    $this->assertSame(['billing@example.com', 'skipped', REQUEST_TIME], $this->mailState());
   }
 
   /**

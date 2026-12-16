@@ -266,6 +266,31 @@ class ModuleContractTest extends TestCase {
   }
 
   /**
+   * The mail worker can call the receipt's result callback (SPEC 150).
+   *
+   * The callback travels in the queue item as a plain name and the mail
+   * worker calls it only if the function exists in the cron request. Nothing
+   * loads its file for it: hook_cron_queue_info() does. Without that line the
+   * mail still leaves and every receipt stays "En cola" for ever, while every
+   * unit test stays green, because the bootstrap loads everything.
+   */
+  public function testTheHookLoadsTheFileOfTheReceiptMailResultCallback() {
+    $file = 'includes/myapi.payment_receipt_issue.inc';
+    $source = file_get_contents($this->root() . '/' . $file);
+
+    $this->assertSame(1, preg_match("/define\\('MYAPI_PAYMENT_RECEIPT_MAIL_RESULT_CALLBACK', '(\\w+)'\\);/", $source, $name));
+    $this->assertStringStartsWith('myapi_', $name[1], 'the mail queue only calls the module\'s own functions');
+    $this->assertStringContainsString('function ' . $name[1] . '(', $source, $name[1] . '() is not in ' . $file);
+
+    $this->assertSame(1, preg_match('/function myapi_cron_queue_info\(\) \{.*?\n\}/s', file_get_contents($this->root() . '/myapi.module'), $hook));
+    $this->assertStringContainsString(
+      "module_load_include('inc', 'myapi', '" . substr($file, 0, -4) . "')",
+      $hook[0],
+      'hook_cron_queue_info() does not load ' . $file . ': the outcome of every receipt mail would be lost'
+    );
+  }
+
+  /**
    * The two receipt verification pages are public MENU_CALLBACKs (SPEC 147).
    *
    * Whoever scans the QR has no account: an access callback other than TRUE

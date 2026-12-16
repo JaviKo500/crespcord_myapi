@@ -64,6 +64,24 @@ define('MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED', 'voided');
 define('MYAPI_PAYMENT_RECEIPT_STATUS_SUPERSEDED', 'superseded');
 
 /**
+ * State of the last receipt mail, stored in mail_status (SPEC 150).
+ *
+ * QUEUED: enqueued, no outcome yet. SENT: the mail system accepted it.
+ * FAILED: dropped after the attempts of the mail queue. SKIPPED: there was no
+ * valid address, so nothing was enqueued. CANCELLED: the receipt was voided
+ * before the mail left (SPEC 145). SENT, FAILED and CANCELLED are the values
+ * the mail queue reports, MYAPI_MAIL_RESULT_*.
+ *
+ * They live here, with the receipt statuses, because the back office labels
+ * them without loading the emission code.
+ */
+define('MYAPI_PAYMENT_RECEIPT_MAIL_QUEUED', 'queued');
+define('MYAPI_PAYMENT_RECEIPT_MAIL_SENT', 'sent');
+define('MYAPI_PAYMENT_RECEIPT_MAIL_FAILED', 'failed');
+define('MYAPI_PAYMENT_RECEIPT_MAIL_SKIPPED', 'skipped');
+define('MYAPI_PAYMENT_RECEIPT_MAIL_CANCELLED', 'cancelled');
+
+/**
  * Directory of the receipt PDFs, under the private stream wrapper.
  *
  * Not private://comprobantes_pago: that folder holds the images residents
@@ -264,6 +282,33 @@ function myapi_payment_receipt_current_multiple(array $payment_nids) {
   }
 
   return $current;
+}
+
+/**
+ * The local path of a receipt's PDF, when the file is there and readable.
+ *
+ * The one answer to "can this PDF be attached to a mail?", shared by the mail
+ * formatter, which reads the file, and by the back office, which decides
+ * whether to offer the resend (SPEC 150).
+ *
+ * @param int|null $fid
+ *   The pdf_fid of the receipt.
+ *
+ * @return string|null
+ *   NULL without a managed file, or when its file is missing or unreadable.
+ */
+function myapi_payment_receipt_pdf_path($fid) {
+  $file = (int) $fid > 0 ? file_load((int) $fid) : FALSE;
+  if (!$file || empty($file->uri)) {
+    return NULL;
+  }
+
+  $path = drupal_realpath($file->uri);
+  if (!$path || !is_file($path) || !is_readable($path)) {
+    return NULL;
+  }
+
+  return $path;
 }
 
 /**
