@@ -26,6 +26,7 @@ El back office muestra cosas distintas según el rol de tu usuario:
 4. [Reservas, calendario y áreas comunes](guia/04_reservas.md)
 5. [Servicios de proveedores](guia/05_servicios.md)
 6. [Boletines](guia/06_boletines.md)
+7. [Comprobantes de pago](guia/07_comprobantes.md) · *solo backend*
 
 ## Otros manuales
 

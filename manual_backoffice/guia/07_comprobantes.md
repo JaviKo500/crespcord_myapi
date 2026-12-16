@@ -1,0 +1,221 @@
+[← Boletines](06_boletines.md) · [Índice](../USER_GUIDE.md)
+
+# 7. Comprobantes de pago
+
+> Este capítulo es **solo para backend**. El administrador edificio no tiene acceso a los comprobantes.
+
+Cuando la administración verifica un pago, el sistema emite un **comprobante de pago**: un PDF con el número del comprobante, los datos de quien pagó y los del pago. Aquí se explica qué es, dónde verlo y qué hacer en cada caso.
+
+> En las capturas de este capítulo, el código de seguridad y el código QR aparecen difuminados a propósito.
+
+## Qué es un comprobante
+
+Es el documento que respalda un pago verificado. **Nadie lo crea a mano**: se emite solo cuando un pago queda **Completado** (ver [Verificar un pago](02_pagos.md#verificar-un-pago)).
+
+![PDF de un comprobante de pago](../assets/comprobante_pdf.png)
+
+1. **Datos del condominio**: logo, nombre, RUC, teléfono y dirección (ver [Datos del condominio](#datos-del-condominio)).
+2. **N.º**: el número del comprobante. Cada condominio lleva su propia numeración: *000001*, *000002*…
+3. **Valor pagado**, en números y en letras, y la **Fecha de pago**.
+4. **Datos del propietario**: a nombre de quién sale el comprobante (ver [De dónde salen los datos del pagador](#de-dónde-salen-los-datos-del-pagador)).
+5. **Datos de la transacción**: forma de pago, banco, referencia y código del comprobante.
+6. **Código QR** y **código de barras**: sirven para comprobar que el comprobante es auténtico (ver [Verificar un comprobante](#verificar-un-comprobante)).
+
+El residente lo recibe de dos formas:
+
+- **Por correo**: el PDF llega adjunto al correo de los datos de facturación.
+- **En la app**: puede descargarlo desde el pago.
+
+## Cuánto tarda
+
+El comprobante **no es inmediato**. Al verificar el pago, el comprobante aparece en el listado como **Pendiente**, y el PDF se genera **uno o dos minutos después**. Entonces pasa a **Generado** y se envía el correo.
+
+Si después de unos minutos sigue en *Pendiente*, mira [Preguntas frecuentes](#preguntas-frecuentes).
+
+## De dónde salen los datos del pagador
+
+El comprobante sale a nombre de una persona, con su cédula o RUC, correo, dirección y teléfono. El sistema busca esos datos en este orden y usa los primeros que encuentra:
+
+1. **Lo que se escribió en el pago**: el bloque **Datos de facturación** del formulario del pago (ver [Datos de facturación](02_pagos.md#datos-de-facturación)).
+2. **Los datos que el usuario guardó en la app** para esa vivienda.
+3. **El perfil del usuario**: nombres, apellidos, cédula, correo y teléfono de su cuenta. En este caso el comprobante sale **sin dirección**.
+
+Los datos se toman **en el momento de verificar el pago**. Si el residente los cambia después en la app, el comprobante ya emitido no cambia.
+
+## Listado de comprobantes
+
+**¿Para qué sirve?**
+Para encontrar cualquier comprobante emitido y ver en qué estado está.
+
+**Cómo acceder**
+Menú **Navegación** → **Comprobantes de pago**.
+
+**Interfaz**
+
+![Listado de comprobantes de pago](../assets/comprobantes_listado.png)
+
+1. **Filtros**:
+   - **Pago (ID o referencia)**: el número de registro del pago o su referencia.
+   - **Número**: el número del comprobante. Puedes escribirlo sin los ceros (*27* en vez de *000027*).
+   - **Condominio** y **Vivienda**.
+   - **Usuario**: busca por nombre, apellidos, cédula o correo, tanto en los datos impresos en el comprobante como en la cuenta del usuario.
+   - **Estado**: ver [Qué significa cada estado](#qué-significa-cada-estado).
+   - **Emitido desde / hasta**: la fecha en que se emitió el comprobante.
+2. **Filtrar**: aplica los filtros.
+3. **Limpiar**: quita todos los filtros y vuelve a mostrar todos los comprobantes.
+4. **Descargar CSV**: descarga en un archivo los comprobantes que cumplen los filtros.
+5. **Tabla**, con una fila por cada versión de cada comprobante:
+   - **Número**: abre el detalle del comprobante.
+   - **Versión**: *1* la primera vez. Sube si el comprobante se vuelve a emitir (ver [Comprobante anulado y versiones](#comprobante-anulado-y-versiones)).
+   - **Estado** y **Emitido** (fecha y hora).
+   - **Condominio** y **Vivienda**.
+   - **Pago**: el ID del pago y su referencia.
+   - **Facturado a**: el nombre y la cédula o RUC que salen en el comprobante.
+   - **PDF**: *Sí* cuando el PDF ya existe, *No* cuando todavía no.
+
+**Cómo utilizarla**
+
+1. Escribe o elige los filtros que necesites. Por ejemplo, para ver los comprobantes de hoy de un condominio: **Condominio** y **Emitido desde** con la fecha de hoy.
+2. Pulsa **Filtrar**.
+3. Pulsa el **Número** de un comprobante para abrirlo.
+
+**El archivo CSV**
+
+**Descargar CSV** baja un archivo con **los mismos comprobantes que muestra la pantalla con esos filtros**, todos en un solo archivo. Trae las columnas de la tabla, la **Referencia** del pago aparte y los seis datos de facturación, cada uno en su columna. El código de seguridad no se incluye.
+
+**Consideraciones**
+
+- Al abrir la pantalla no hay ningún filtro puesto: se ven todos los comprobantes, los más recientes primero.
+- La tabla muestra 20 comprobantes por página.
+- En **Usuario**, escribe las tildes tal como están en el comprobante (*Ordóñez*, no *Ordonez*).
+- Este listado solo sirve para consultar. Un comprobante no se edita ni se borra.
+
+## Detalle de un comprobante
+
+**¿Para qué sirve?**
+Para ver todos los datos de un comprobante, abrir su PDF y llegar al pago, a la vivienda y al usuario.
+
+**Cómo acceder**
+En **Comprobantes de pago**, pulsa el **Número**. También puedes llegar desde el pago, con el enlace **Ver comprobante** (ver [Datos de facturación](02_pagos.md#datos-de-facturación)).
+
+**Interfaz**
+
+![Detalle de un comprobante](../assets/comprobante_detalle.png)
+
+1. **← Volver al listado**.
+2. **Comprobante**: número, versión, estado, **código de seguridad**, fecha de emisión y condominio.
+3. **PDF**: el enlace **Abrir PDF** abre el comprobante en otra pestaña. Si el PDF todavía no existe, aquí dice *PDF no disponible*.
+4. **Datos de facturación usados**: los seis datos que se imprimieron en el comprobante.
+5. **Relacionados**: enlaces al **Pago**, a la **Vivienda** y al **Usuario**.
+6. **Otras versiones de este pago**: aparece solo si el comprobante se emitió más de una vez. Pulsa el número de **Versión** para abrir esa otra versión.
+
+**Consideraciones**
+
+- El **código de seguridad** es lo que demuestra que un comprobante es auténtico. No lo compartas con nadie que no sea el titular del comprobante.
+
+## Qué significa cada estado
+
+| Estado | Qué significa | Qué hacer |
+|---|---|---|
+| **Pendiente** | El pago está verificado y el PDF se está generando. | Esperar un par de minutos. Si sigue igual, avisar a soporte. |
+| **Generado** | El PDF existe y se envió el correo. | Nada. |
+| **Fallido** | El PDF no se pudo generar. | Avisar a soporte. |
+| **Anulado** | El pago se anuló. El PDF lleva la marca «ANULADO». | Nada. |
+| **Reemplazado** | Hay una versión más nueva del mismo comprobante. | Abrir la versión nueva desde **Otras versiones de este pago**. |
+
+**Consideraciones**
+
+- **Reemplazado** está en la lista del filtro **Estado**, pero hoy ningún comprobante se muestra así: cuando un comprobante se vuelve a emitir, la versión anterior sigue apareciendo como **Anulado**. Si filtras por *Reemplazado*, la tabla sale vacía.
+
+## Comprobante anulado y versiones
+
+**Al anular un pago**
+
+Si anulas un pago que ya tenía comprobante (ver [Anular un pago](02_pagos.md#anular-un-pago)), el comprobante pasa a **Anulado**. Uno o dos minutos después, su PDF se sustituye por el mismo documento con la marca «ANULADO»:
+
+![PDF de un comprobante anulado](../assets/comprobante_pdf_anulado.png)
+
+El número del comprobante anulado no se vuelve a usar para otro pago.
+
+**Si el pago vuelve a completarse**
+
+Si un pago anulado se aprueba otra vez y queda **Completado**, sale un comprobante nuevo con **el mismo número** y la **Versión** siguiente (*2*, *3*…). En el listado verás las dos filas:
+
+- La versión nueva, en **Generado**. Es la que vale.
+- La versión anterior, en **Anulado**, con su PDF marcado.
+
+Desde el detalle de cualquiera de las dos puedes abrir la otra, en **Otras versiones de este pago**.
+
+## Verificar un comprobante
+
+**¿Para qué sirve?**
+Para comprobar que un comprobante que alguien presenta es auténtico y sigue siendo válido. Es una página pública: no hace falta iniciar sesión, y también la puede usar el residente o un tercero.
+
+**Cómo acceder**
+Hay dos formas:
+
+- **Escanear el código QR** del comprobante con la cámara del teléfono.
+- Abrir la página **/verificar** del sitio y escribir el **código del comprobante**.
+
+**Resultado**
+
+![Página pública de verificación de un comprobante](../assets/comprobante_verificar.png)
+
+| Mensaje | Qué significa |
+|---|---|
+| **Comprobante válido** | El comprobante es auténtico y su pago sigue en pie. |
+| **Comprobante anulado** | El comprobante existió, pero ya no vale: el pago se anuló o hay una versión más nueva. |
+| **Comprobante no encontrado** | El código no corresponde a ningún comprobante. Revisa que esté bien escrito. |
+
+Cuando el comprobante existe, la página muestra su número, la fecha de pago, la versión, la fecha de emisión, el importe y el condominio. Compara esos datos con los del documento que te presentan. La página **no** muestra el nombre ni la cédula del pagador.
+
+**Consideraciones**
+
+- Después de varios intentos seguidos, la página responde *«Demasiados intentos. Inténtalo de nuevo más tarde.»* Espera un rato y vuelve a probar.
+
+## Datos del condominio
+
+**¿Para qué sirve?**
+Para que el comprobante salga con el logo, el RUC, la dirección y el teléfono del condominio.
+
+**Cómo acceder**
+Menú **Navegación** → **Reporte Condominios**, pulsa el nombre del condominio y luego la pestaña **Editar**. Los campos están al final del formulario.
+
+**Interfaz**
+
+![Campos del condominio que se imprimen en el comprobante](../assets/condominio_datos_comprobante.png)
+
+1. **Logo**: la imagen que sale arriba a la izquierda del comprobante.
+2. **RUC / Cédula**, **Dirección** y **Teléfono**: salen debajo del nombre del condominio.
+3. **Número inicial de comprobantes**: el número con el que empieza la numeración del condominio. Si lo dejas vacío, el primer comprobante es el *000001*.
+
+**Cómo utilizarla**
+
+1. Rellena los campos.
+2. Pulsa **Guardar** al final del formulario.
+
+**Consideraciones**
+
+- Los cambios valen para los comprobantes que se emitan **a partir de ese momento**.
+- **Número inicial de comprobantes** solo se aplica al emitir el **primer** comprobante del condominio; después no tiene efecto. Si el condominio debe continuar una numeración anterior, escríbelo **antes** de verificar su primer pago.
+
+## Preguntas frecuentes
+
+**El residente no recibió el correo**
+
+1. Busca el comprobante en el listado y mira su **Estado**. Si está en *Pendiente*, todavía no se ha enviado: espera un par de minutos.
+2. Si está en *Generado*, abre el detalle y revisa el **Correo** en **Datos de facturación usados**: el PDF se envió a esa dirección. Pide al residente que mire también la carpeta de correo no deseado.
+3. Si el correo está mal escrito, el residente puede descargar el comprobante desde la app. También puedes abrir el PDF desde el detalle y enviárselo tú.
+
+**Los datos del comprobante están mal**
+
+Un comprobante emitido no se puede corregir: el bloque **Datos de facturación** del pago queda bloqueado. Para que los próximos comprobantes salgan bien:
+
+- Escribe los datos correctos en el bloque **Datos de facturación** del siguiente pago **antes** de verificarlo, o
+- pide al residente que corrija sus datos de facturación en la app.
+
+Si hace falta rehacer un comprobante ya emitido, avisa a soporte.
+
+**El comprobante sigue en Pendiente**
+
+Lo normal es que pase a *Generado* en uno o dos minutos. Si después de ese tiempo sigue en *Pendiente*, o si pasa a *Fallido*, avisa a soporte e indica el **Número** del comprobante y el **ID** del pago. No hace falta repetir el pago ni volver a verificarlo.
