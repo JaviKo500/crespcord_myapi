@@ -40,19 +40,34 @@ if (!defined('MYAPI_MAIL_QUEUE')) {
 define('MYAPI_MAIL_QUEUE_MAX_ATTEMPTS', 3);
 
 /**
+ * Final outcomes the worker reports to an item's result callback (SPEC 150).
+ *
+ * 'sent': the mail system accepted the message. 'failed': the last allowed
+ * attempt failed and the item was dropped. 'cancelled': the formatter called
+ * the mail off on purpose (SPEC 145).
+ */
+define('MYAPI_MAIL_RESULT_SENT', 'sent');
+define('MYAPI_MAIL_RESULT_FAILED', 'failed');
+define('MYAPI_MAIL_RESULT_CANCELLED', 'cancelled');
+
+/**
  * Enqueues one mail for deferred delivery.
  *
  * One item per recipient, so an invalid address never drags the rest of the
  * batch down. Best-effort: an invalid or empty recipient is logged and skipped,
  * never thrown.
  *
- * @param string $key     drupal_mail() key; must be handled by myapi_mail().
- * @param string $to      Recipient email address.
- * @param array  $params  Params for the formatter, already resolved and escaped.
+ * @param string      $key              drupal_mail() key; must be handled by myapi_mail().
+ * @param string      $to               Recipient email address.
+ * @param array       $params           Params for the formatter, already resolved and escaped.
+ * @param string|null $result_callback  Optional (SPEC 150). Name of a function
+ *   the worker calls once with the item and the final outcome of the send; see
+ *   myapi_mail_queue_report_result(). It travels in the item as a plain name,
+ *   so it must be a function the cron request has loaded.
  *
  * @return bool  TRUE if the item was enqueued, FALSE if the recipient was invalid.
  */
-function myapi_mail_queue_enqueue($key, $to, array $params) {
+function myapi_mail_queue_enqueue($key, $to, array $params, $result_callback = NULL) {
   if (!valid_email_address($to)) {
     watchdog('myapi', 'Mail "@key" skipped: invalid or empty recipient.', [
       '@key' => $key,
@@ -60,12 +75,20 @@ function myapi_mail_queue_enqueue($key, $to, array $params) {
     return FALSE;
   }
 
-  DrupalQueue::get(MYAPI_MAIL_QUEUE)->createItem([
+  $item = [
     'key'      => $key,
     'to'       => $to,
     'params'   => $params,
     'attempts' => 0,
-  ]);
+  ];
+
+  // Only present when asked for, so the items of every other mail keep the
+  // exact shape they had before SPEC 150.
+  if ($result_callback !== NULL) {
+    $item['result_callback'] = $result_callback;
+  }
+
+  DrupalQueue::get(MYAPI_MAIL_QUEUE)->createItem($item);
 
   return TRUE;
 }
@@ -87,7 +110,12 @@ function myapi_mail_queue_enqueue($key, $to, array $params) {
  * own reason. A formatter that sets only 'send' = FALSE (something it needs
  * is missing right now) is still retried.
  *
- * @param array $item  Queue payload: 'key', 'to', 'params', 'attempts'.
+ * SPEC 150: once the send has a FINAL outcome (sent, dropped after the last
+ * attempt, or cancelled) the item's result callback, if it names one, is told.
+ * A failed attempt that is requeued is not final and reports nothing.
+ *
+ * @param array $item  Queue payload: 'key', 'to', 'params', 'attempts' and,
+ *   optionally, 'result_callback'.
  */
 function myapi_mail_queue_worker($item) {
   if (empty($item['key']) || empty($item['to'])) {
@@ -98,6 +126,7 @@ function myapi_mail_queue_worker($item) {
   $message = drupal_mail('myapi', $item['key'], $item['to'], language_default(), $params);
 
   if (empty($message['result']) && !empty($message['myapi_cancelled'])) {
+    myapi_mail_queue_report_result($item, MYAPI_MAIL_RESULT_CANCELLED);
     return;
   }
 
@@ -119,6 +148,53 @@ function myapi_mail_queue_worker($item) {
         '@to'  => $item['to'],
         '@n'   => $attempts,
       ], WATCHDOG_ERROR);
+      myapi_mail_queue_report_result($item, MYAPI_MAIL_RESULT_FAILED);
     }
+
+    return;
+  }
+
+  myapi_mail_queue_report_result($item, MYAPI_MAIL_RESULT_SENT);
+}
+
+/**
+ * Tells an item's result callback how its send ended (SPEC 150).
+ *
+ * The queue stays generic: it does not know what the callback does with the
+ * outcome, only that the item asked to be told. The callback receives the item
+ * as it was processed and one of the MYAPI_MAIL_RESULT_* values.
+ *
+ * The name comes out of a serialized queue row, so it is not trusted: it is
+ * called only when it is a string, starts with 'myapi_' and is a function that
+ * exists. Anything else is ignored in silence, which is also what happens to
+ * the items with no callback at all.
+ *
+ * Never throws. By the time this runs the send is already decided; an
+ * exception escaping from here would make cron keep the item and send the same
+ * mail again. It is logged instead.
+ *
+ * @param array  $item    The queue payload the worker processed.
+ * @param string $result  One of the MYAPI_MAIL_RESULT_* values.
+ */
+function myapi_mail_queue_report_result(array $item, $result) {
+  if (!isset($item['result_callback']) || !is_string($item['result_callback'])) {
+    return;
+  }
+
+  $callback = $item['result_callback'];
+  if (strpos($callback, 'myapi_') !== 0 || !function_exists($callback)) {
+    return;
+  }
+
+  try {
+    $callback($item, $result);
+  }
+  catch (\Throwable $e) {
+    watchdog('myapi', 'Mail "@key": result callback @callback failed on "@result": @error', [
+      '@key'      => isset($item['key']) ? $item['key'] : '',
+      '@callback' => $callback,
+      '@result'   => $result,
+      '@error'    => $e->getMessage(),
+    ], WATCHDOG_ERROR);
   }
 }
