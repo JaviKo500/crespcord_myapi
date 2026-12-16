@@ -392,7 +392,12 @@ function myapi_payment_receipt_queue_worker($item) {
     $pdf = myapi_payment_receipt_pdf_render($receipt_id);
     $file = myapi_payment_receipt_issue_store_pdf($receipt, $pdf);
 
-    $fields = ['pdf_fid' => (int) $file->fid];
+    // A stored PDF clears the reason of the last failed attempt (SPEC 149).
+    $fields = [
+      'pdf_fid'         => (int) $file->fid,
+      'last_error'      => NULL,
+      'last_error_time' => NULL,
+    ];
     if (!$voided) {
       $fields['status'] = MYAPI_PAYMENT_RECEIPT_STATUS_GENERATED;
     }
@@ -468,6 +473,11 @@ function myapi_payment_receipt_queue_worker($item) {
  * Only a 'pending' or 'failed' row moves to 'failed'. A 'voided' row keeps its
  * status (SPEC 145), with the same retries and the same limit.
  *
+ * Every failed attempt also stores its reason and its time on the row
+ * (last_error, last_error_time), on a 'voided' row too, so the back office can
+ * show why there is no PDF (SPEC 149). A 'generated' or 'superseded' row is
+ * never written.
+ *
  * @param int $receipt_id
  *   The receipt id.
  * @param array $item
@@ -479,10 +489,22 @@ function myapi_payment_receipt_queue_worker($item) {
  */
 function myapi_payment_receipt_issue_fail($receipt_id, array $item, $attempts, Throwable $e) {
   try {
+    $error = [
+      'last_error'      => myapi_payment_receipt_issue_error_text($e),
+      'last_error_time' => REQUEST_TIME,
+    ];
+
     db_update('myapi_payment_receipts')
-      ->fields(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_FAILED])
+      ->fields(['status' => MYAPI_PAYMENT_RECEIPT_STATUS_FAILED] + $error)
       ->condition('id', (int) $receipt_id)
       ->condition('status', [MYAPI_PAYMENT_RECEIPT_STATUS_PENDING, MYAPI_PAYMENT_RECEIPT_STATUS_FAILED], 'IN')
+      ->execute();
+
+    // A voided row keeps its status and still records why its PDF failed.
+    db_update('myapi_payment_receipts')
+      ->fields($error)
+      ->condition('id', (int) $receipt_id)
+      ->condition('status', MYAPI_PAYMENT_RECEIPT_STATUS_VOIDED)
       ->execute();
   }
   catch (Throwable $update_error) {
@@ -508,6 +530,28 @@ function myapi_payment_receipt_issue_fail($receipt_id, array $item, $attempts, T
   else {
     watchdog('myapi', 'Payment receipt @id PDF failed (attempt @n of @max), giving up: @message', $variables, WATCHDOG_ERROR);
   }
+}
+
+/**
+ * The text stored in last_error: the exception message, cut to the 255
+ * characters of the column.
+ *
+ * Invalid UTF-8 is replaced first, because the database would refuse it and
+ * the reason would be lost. A message that is empty is replaced by the class of
+ * the exception, so the row never claims a failure without saying anything.
+ *
+ * @param Throwable $e
+ *   What went wrong.
+ *
+ * @return string
+ */
+function myapi_payment_receipt_issue_error_text(Throwable $e) {
+  $message = trim(mb_scrub((string) $e->getMessage(), 'UTF-8'));
+  if ($message === '') {
+    $message = get_class($e);
+  }
+
+  return mb_substr($message, 0, 255, 'UTF-8');
 }
 
 /**

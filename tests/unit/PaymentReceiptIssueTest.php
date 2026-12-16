@@ -1212,6 +1212,119 @@ class PaymentReceiptIssueTest extends TestCase {
   }
 
   /* -------------------------------------------------------------------------
+   * The reason of the last failed attempt (SPEC 149).
+   * ---------------------------------------------------------------------- */
+
+  public function testAFailedAttemptStoresItsReasonAndItsTime() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $row = $this->receipt();
+    $this->assertSame('failed', $row['status']);
+    $this->assertSame('The directory private://payment_receipts/42/2026/07 cannot be created or is not writable.', $row['last_error']);
+    $this->assertSame(REQUEST_TIME, $row['last_error_time']);
+  }
+
+  public function testAFailedAttemptOfAVoidedRowStoresItsReasonAndKeepsItVoided() {
+    $this->seedPendingReceipt(['status' => 'voided']);
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status']);
+    $this->assertStringContainsString('cannot be created', $row['last_error']);
+    $this->assertSame(REQUEST_TIME, $row['last_error_time']);
+  }
+
+  public function testEveryFailedAttemptOverwritesTheReasonOfThePreviousOne() {
+    $this->seedPendingReceipt(['status' => 'failed', 'last_error' => 'An older reason.', 'last_error_time' => 1]);
+    $GLOBALS['myapi_test_file_save_fails'] = TRUE;
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 1]);
+
+    $row = $this->receipt();
+    $this->assertStringContainsString('could not be saved', $row['last_error']);
+    $this->assertSame(REQUEST_TIME, $row['last_error_time']);
+  }
+
+  public function testTheStoredReasonIsCutToTheLengthOfTheColumn() {
+    $this->seedPendingReceipt();
+
+    myapi_payment_receipt_issue_fail(self::RECEIPT, ['receipt_id' => self::RECEIPT, 'attempts' => 0], 1, new RuntimeException(str_repeat('ñ', 300)));
+
+    $this->assertSame(str_repeat('ñ', 255), $this->receipt()['last_error'], '255 characters, not 255 bytes');
+  }
+
+  public function testTheReasonTextSurvivesAnEmptyOrBrokenMessage() {
+    $this->assertSame('RuntimeException', myapi_payment_receipt_issue_error_text(new RuntimeException('')));
+    $this->assertSame('LogicException', myapi_payment_receipt_issue_error_text(new LogicException("  \n")));
+
+    $text = myapi_payment_receipt_issue_error_text(new RuntimeException("broken \xC3 byte"));
+    $this->assertTrue(mb_check_encoding($text, 'UTF-8'), 'the database refuses invalid UTF-8');
+    $this->assertStringStartsWith('broken ', $text);
+  }
+
+  /**
+   * @dataProvider statusesAFailureNeverWrites
+   */
+  public function testAFailureNeverWritesAReasonOnARowThatNeedsNoPdf($status) {
+    $this->seedPendingReceipt(['status' => $status, 'pdf_fid' => 77, 'last_error' => NULL, 'last_error_time' => NULL]);
+
+    myapi_payment_receipt_issue_fail(self::RECEIPT, ['receipt_id' => self::RECEIPT, 'attempts' => 0], 1, new RuntimeException('Late failure.'));
+
+    $row = $this->receipt();
+    $this->assertSame($status, $row['status']);
+    $this->assertNull($row['last_error']);
+    $this->assertNull($row['last_error_time']);
+  }
+
+  public static function statusesAFailureNeverWrites() {
+    return [['generated'], ['superseded']];
+  }
+
+  public function testAStoredPdfClearsTheReason() {
+    $this->seedPendingReceipt(['status' => 'failed', 'last_error' => 'An older reason.', 'last_error_time' => 1]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 1]);
+
+    $row = $this->receipt();
+    $this->assertSame('generated', $row['status']);
+    $this->assertNull($row['last_error']);
+    $this->assertNull($row['last_error_time']);
+  }
+
+  public function testAStoredVoidedPdfClearsTheReasonToo() {
+    $this->seedPendingReceipt(['status' => 'voided', 'last_error' => 'An older reason.', 'last_error_time' => 1]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 1]);
+
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status']);
+    $this->assertSame(1, $row['pdf_fid']);
+    $this->assertNull($row['last_error']);
+    $this->assertNull($row['last_error_time']);
+  }
+
+  public function testAFailureThatHealsLeavesNoReasonBehind() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE)->createItem(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->cronRun();
+    $this->assertNotNull($this->receipt()['last_error']);
+
+    unset($GLOBALS['myapi_test_file_prepare_fails']);
+    $this->cronRun();
+
+    $this->assertSame('generated', $this->receipt()['status']);
+    $this->assertNull($this->receipt()['last_error']);
+    $this->assertNull($this->receipt()['last_error_time']);
+  }
+
+  /* -------------------------------------------------------------------------
    * The mail.
    * ---------------------------------------------------------------------- */
 
