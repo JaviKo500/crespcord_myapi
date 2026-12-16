@@ -351,7 +351,7 @@ its own.
     no receipt and an incomplete condominium; the name escaped, linked only
     with edit permission; absent on a new payment, without a unit, with a
     receipt, with a complete condominium, or when the unit or the condominium
-    does not load;
+    does not load; a failure logged and the form built without it;
   - prefill: latest non-voided receipt, none, building admin inside and
     outside their condominium, the ajax commands, and the `#process` guard
     that drops the prefill value from a regular POST;

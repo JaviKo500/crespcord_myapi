@@ -90,9 +90,13 @@ The fieldset is outside any form, so the Form API does not process it: the
 `collapsible collapsed` classes and the `drupal.collapse` library are set by
 hand.
 
-Evaluating the logo opens one file per condominium on every load of the list.
-The number of condominiums is low and nothing is cached; if the page becomes
-slow, caching it is another spec.
+Evaluating the logo is not free: `myapi_payment_receipt_pdf_logo_path()`
+decodes the image with GD, once per condominium that has a logo, on every load
+of the list — paging and filtering included — for about a hundred
+condominiums. The logos are small and nothing is cached, because a cached
+answer could contradict what the PDF draws when a logo file changes without
+its node being saved. Measure the page after deploying; if it becomes slow,
+caching it is another spec.
 
 ---
 
@@ -484,7 +488,8 @@ cached, `fputcsv()` with an empty escape character. File name:
   - the notice of incomplete condominiums (SPEC 151): absent when every
     condominium is complete; a collapsed fieldset with the count in its title
     and one escaped line per condominium, linked only with edit permission; a
-    failure logged and no block.
+    failure logged and no block; the page's call to it, above the filters,
+    read from the source.
 - `tests/unit/CondominiumReceiptTest.php`: what a condominium lacks and the
   line of the notice.
 - `tests/unit/PaymentBillingFormTest.php`: the "Ver comprobante" link of the

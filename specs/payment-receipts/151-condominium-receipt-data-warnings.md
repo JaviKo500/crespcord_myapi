@@ -18,7 +18,7 @@
 - **Formulario del pago** (`includes/myapi.payment_billing.inc`, modificar): aviso en el bloque "Datos de facturación" cuando al condominio del pago le faltan datos.
 - **Listado de comprobantes** (`includes/myapi.payment_receipts_admin.inc`, modificar): aviso plegado con los condominios incompletos.
 - **`myapi.info`** (modificar): un `files[]`.
-- **Tests**: `tests/unit/CondominiumReceiptTest.php` (nuevo) y ajustes de `PaymentBillingFormTest`, `PaymentReceiptsAdminPageTest` y `ModuleContractTest`.
+- **Tests**: `tests/unit/CondominiumReceiptTest.php` (nuevo) y ajustes de `PaymentBillingFormTest` y `PaymentReceiptsAdminPageTest`. `ModuleContractTest` no cambia: lee `myapi.info` y debe seguir pasando.
 - **Docs**: `docs/condominium.md`, `docs/payment-billing-form.md` y `docs/payment-receipts-list.md`.
 
 **Fuera de alcance:**
@@ -80,7 +80,7 @@ Encima de los filtros, un bloque plegado (`fieldset` colapsado): "Condominios co
 
 ## Plan de implementación
 
-1. **Helpers puros.** `includes/myapi.condominium_receipt.inc`: datos que faltan, último número y los textos. Registro en `myapi.info` y `ModuleContractTest`. Crear `CondominiumReceiptTest`. Verificar: `make test`, `make stan`.
+1. **Helpers puros.** `includes/myapi.condominium_receipt.inc`: datos que faltan, último número y los textos. Registro en `myapi.info`, que es lo que `ModuleContractTest` comprueba. Crear `CondominiumReceiptTest`. Verificar: `make test`, `make stan`.
 2. **Formulario del condominio.** `hook_form_FORM_ID_alter()` en `myapi.module` y el bloque. Verificar: `make cc`; en local, un condominio con contador y otro sin él.
 3. **Formulario del pago.** Aviso en el bloque de la SPEC 144 y ajuste de `PaymentBillingFormTest`. Verificar: `make test`.
 4. **Listado de comprobantes.** Bloque plegado y ajuste de `PaymentReceiptsAdminPageTest`. Verificar: `make cc`, `make test`.
@@ -116,7 +116,7 @@ Manuales en local (`make up`):
 
 ## Decisiones
 
-Todas son propuestas, pendientes de que el usuario las confirme.
+Confirmadas al aprobar la spec.
 
 1. **Sí: avisos; no: campos obligatorios.** Hacerlos obligatorios bloquearía cualquier edición de los condominios que hoy no los tienen, y el logo puede no existir. El aviso informa sin frenar el trabajo.
 2. **Sí: el comprobante se sigue emitiendo aunque falten datos.** Un comprobante nunca bloquea un pago (SPEC 140).
@@ -132,6 +132,6 @@ Todas son propuestas, pendientes de que el usuario las confirme.
 | Riesgo | Mitigación |
 |---|---|
 | Al desplegar, casi todos los condominios aparecerán como incompletos. | Es la información que se busca. El bloque del listado va plegado, con el número en el título. |
-| Evaluar el logo de todos los condominios en cada carga del listado abre un archivo por condominio. | El número de condominios es bajo. Si la página se vuelve lenta, se guarda el resultado en caché en otra spec. |
+| Evaluar el logo de todos los condominios en cada carga del listado (también al paginar o filtrar) decodifica con GD la imagen de cada condominio que tiene logo. Son alrededor de cien condominios. | Los logos son pequeños. Se mide la página tras desplegar; si se vuelve lenta, se guarda el resultado en caché en otra spec. |
 | El aviso del pago usa los datos del condominio de hoy; el comprobante usa los del momento de generar el PDF. | La diferencia es de minutos. El texto dice "saldrá sin", no "salió sin". |
-| El `administrador edificio` puede editar pagos y verá el aviso de su condominio. | Es correcto: es quien puede completar esos datos. El enlace respeta `node_access`. |
+| El `administrador edificio` puede editar pagos y condominios, y verá el aviso en esos dos formularios. Al listado de comprobantes no entra (solo `administrator` y `backend`). | Es correcto: es quien puede completar esos datos. El enlace respeta `node_access`. |

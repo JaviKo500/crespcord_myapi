@@ -228,6 +228,8 @@ does not have it.
 fields, a logo that is not an image or whose file is gone), the last number
 and its format, the three texts, the name escaped and linked only with
 `node_access('update')`, and the form: no block on a new condominium, the
-start number disabled with a counter and editable without one, the notice.
+start number disabled with a counter and editable without one, the notice, a
+read failure logged with the form left untouched, and the glue in
+`myapi.module`.
 
 After deploying, run `drush cc all`. `drush updb` is not needed.

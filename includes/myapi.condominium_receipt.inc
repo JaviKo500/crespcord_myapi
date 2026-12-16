@@ -347,8 +347,11 @@ function myapi_condominium_receipt_payment_form_notice($payment) {
 /**
  * The condominiums that lack receipt data, among the given ones.
  *
- * Evaluating the logo opens one file per condominium. The number of
- * condominiums is low; nothing is cached.
+ * Evaluating the logo is not free: myapi_payment_receipt_pdf_logo_path()
+ * decodes the image with GD, once per condominium that has one, and this runs
+ * for every condominium given (about a hundred on this site). Nothing is
+ * cached: a cached answer could contradict what the PDF draws when a logo
+ * file changes without its node being saved.
  *
  * @param array $condominium_nids
  *   Condominium node ids, in the order the result must keep.
