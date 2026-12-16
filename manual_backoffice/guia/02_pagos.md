@@ -97,6 +97,42 @@ Al abrir el pago, además de los datos normales, verás:
 - Revisa siempre la **Referencia** y el **Valor** contra el comprobante adjunto: el asistente los lee de la imagen.
 - Puede haber dos pagos con la misma referencia si el residente envió el mismo comprobante dos veces. Anula el que sobre (ver [Anular un pago](#anular-un-pago)).
 
+## Datos de facturación
+
+**¿Para qué sirve?**
+Para decidir a nombre de quién sale el comprobante de un pago. Es un bloque del formulario del pago, debajo de **Canal**.
+
+**Interfaz**
+
+![Bloque Datos de facturación de un pago](../assets/pago_datos_facturacion.png)
+
+1. Los seis campos: **Nombres**, **Apellidos**, **Cédula o RUC**, **Correo electrónico**, **Dirección** y **Teléfono**.
+2. **Usar los datos del último comprobante de esta vivienda**: copia en los seis campos los datos del comprobante más reciente de la vivienda.
+
+**Cómo utilizarla**
+
+1. Abre el pago **antes de verificarlo**.
+2. Revisa el bloque. Según el caso, verás una de estas tres cosas:
+   - **Los campos ya rellenos**, con la nota *«Son los datos de facturación que el usuario registró en la app para esta vivienda.»* Si están bien, no toques nada.
+   - **Los campos vacíos** y, debajo, **Datos con los que se emitirá el comprobante**: una vista previa con los datos del perfil del usuario, **sin dirección**. Sale cuando el usuario no registró datos de facturación en la app.
+   - **Los campos vacíos, sin nada más**: pasa al crear un pago nuevo.
+3. Si el comprobante debe salir con otros datos, escríbelos en los seis campos, o pulsa **Usar los datos del último comprobante de esta vivienda** y revísalos.
+4. Pulsa **Guardar** al final del formulario.
+
+**Consideraciones**
+
+- El bloque es **opcional**, pero es **todos o ninguno**: si rellenas un campo, los seis son obligatorios. Si falta alguno, el pago no se guarda y aparece un aviso como *«Dirección es obligatorio si rellena los datos de facturación.»*
+- **Cédula o RUC** lleva 10 dígitos (cédula) o 13 (RUC), sin espacios ni guiones.
+- El PDF del comprobante se envía al **Correo electrónico** del bloque. Revísalo bien.
+- Lo que escribas aquí vale **solo para este pago** y tiene prioridad sobre los datos de la app y los del perfil (ver [De dónde salen los datos del pagador](07_comprobantes.md#de-dónde-salen-los-datos-del-pagador)).
+- Si la vivienda no tiene comprobantes anteriores, el botón responde *«Esta vivienda no tiene comprobantes anteriores.»* y no cambia nada.
+
+**Cuando el pago ya tiene comprobante**
+
+Después de verificar el pago, el bloque queda **bloqueado**: muestra los datos con los que se emitió el comprobante y ya no se pueden cambiar. El enlace **Ver comprobante** abre el [detalle del comprobante](07_comprobantes.md#detalle-de-un-comprobante).
+
+![Bloque Datos de facturación bloqueado, con el enlace Ver comprobante](../assets/pago_datos_facturacion_bloqueado.png)
+
 ## Verificar un pago
 
 **¿Para qué sirve?**
@@ -116,11 +152,12 @@ En **Reporte pagos registrador**, pulsa el **ID** del pago.
 **Cómo utilizarla**
 
 1. Abre el comprobante (**Archivo**) y compara la referencia, el valor y la fecha.
-2. Si todo coincide, cambia **Estado** a **Nuevo**.
+2. Revisa el bloque **Datos de facturación**: con esos datos saldrá el comprobante (ver [Datos de facturación](#datos-de-facturación)).
+3. Si todo coincide, cambia **Estado** a **Nuevo**.
 
    ![Estado cambiado a Nuevo antes de guardar](../assets/pago_aprobar_nuevo.png)
 
-3. Pulsa **Guardar** al final del formulario.
+4. Pulsa **Guardar** al final del formulario.
 
 **Resultado**
 
@@ -129,6 +166,8 @@ Aparece el aviso *«… ha sido actualizado»* y el pago queda en estado **Compl
 ![Pago aprobado: el estado queda en Completado](../assets/pago_aprobado_completado.png)
 
 En el reporte de pagos, ese pago ya aparece como **Completado**.
+
+Al completarse, el sistema emite el **comprobante de pago**. El PDF tarda uno o dos minutos en generarse y se envía por correo al residente (ver [Comprobantes de pago](07_comprobantes.md)). A partir de ese momento, el bloque **Datos de facturación** del pago queda bloqueado y aparece el enlace **Ver comprobante**.
 
 **Consideraciones**
 
@@ -153,6 +192,8 @@ Para descartar un pago que no corresponde: un comprobante duplicado, un importe 
 **Resultado**
 
 Aparece el aviso *«… ha sido actualizado»* y el pago queda **Anulado**. En el reporte de pagos aparece con ese estado.
+
+Si el pago ya tenía comprobante, el comprobante pasa a **Anulado** y su PDF queda con la marca «ANULADO» (ver [Comprobante anulado y versiones](07_comprobantes.md#comprobante-anulado-y-versiones)).
 
 **Consideraciones**
 
