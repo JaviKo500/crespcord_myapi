@@ -935,6 +935,7 @@ class PaymentReceiptsAdminPageTest extends TestCase {
    * ---------------------------------------------------------------------- */
 
   const ERROR_PHRASE = 'No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle.';
+  const ERROR_PHRASE_WITHOUT_BUTTON = 'No se pudo generar el PDF. Avise a soporte con este detalle.';
 
   private function failedReceipt(array $overrides = []) {
     return $this->receipt($overrides + [
@@ -946,13 +947,14 @@ class PaymentReceiptsAdminPageTest extends TestCase {
   }
 
   public function testWithoutALastErrorThereIsNoErrorBlock() {
-    $this->assertNull(myapi_payment_receipts_admin_detail_error_markup($this->receipt()));
-    $this->assertNull(myapi_payment_receipts_admin_detail_error_markup($this->receipt(['last_error' => NULL, 'last_error_time' => NULL])));
+    $this->assertNull(myapi_payment_receipts_admin_detail_error_markup($this->receipt(), TRUE));
+    $this->assertNull(myapi_payment_receipts_admin_detail_error_markup($this->receipt(['last_error' => NULL, 'last_error_time' => NULL]), TRUE));
+    $this->assertNull(myapi_payment_receipts_admin_detail_error_markup($this->receipt(), FALSE));
     $this->assertArrayNotHasKey('last_error', myapi_payment_receipts_admin_detail_build($this->detail()));
   }
 
   public function testTheErrorBlockCarriesTheDateThePhraseAndTheReason() {
-    $markup = myapi_payment_receipts_admin_detail_error_markup($this->failedReceipt());
+    $markup = myapi_payment_receipts_admin_detail_error_markup($this->failedReceipt(), TRUE);
 
     $this->assertSame(
       '<p>01/12/2026 14:07</p><p>' . self::ERROR_PHRASE . '</p><pre>TCPDF library not found.</pre>',
@@ -960,10 +962,24 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     );
   }
 
+  /**
+   * Without the button the sentence does not promise one: same date, same
+   * reason, and the operator is sent to support.
+   */
+  public function testWithoutTheButtonTheErrorBlockDoesNotMentionIt() {
+    $markup = myapi_payment_receipts_admin_detail_error_markup($this->failedReceipt(), FALSE);
+
+    $this->assertSame(
+      '<p>01/12/2026 14:07</p><p>' . self::ERROR_PHRASE_WITHOUT_BUTTON . '</p><pre>TCPDF library not found.</pre>',
+      $markup
+    );
+    $this->assertStringNotContainsString('botón', $markup);
+  }
+
   public function testAScriptInTheLastErrorIsEscaped() {
     $markup = myapi_payment_receipts_admin_detail_error_markup($this->failedReceipt([
       'last_error' => '<script>alert(1)</script> & "quotes"',
-    ]));
+    ]), TRUE);
 
     $this->assertStringNotContainsString('<script>', $markup);
     $this->assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;', $markup);
@@ -983,6 +999,7 @@ class PaymentReceiptsAdminPageTest extends TestCase {
 
     $this->assertSame(['back', 'receipt', 'last_error', 'retry', 'pdf', 'billing', 'related'], array_keys($build));
     $this->assertStringStartsWith('<h2>Último error</h2>', $build['last_error']['#markup']);
+    $this->assertStringContainsString(self::ERROR_PHRASE, $build['last_error']['#markup']);
     $this->assertSame('<p><a href="/admin/content/payment-receipts/31/retry">Reintentar</a></p>', $build['retry']['#markup']);
   }
 
@@ -1003,6 +1020,8 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     $this->assertArrayHasKey('last_error', $build);
     $this->assertArrayNotHasKey('retry', $build);
     $this->assertStringNotContainsString('/retry', $this->flatten($build));
+    $this->assertStringContainsString(self::ERROR_PHRASE_WITHOUT_BUTTON, $build['last_error']['#markup']);
+    $this->assertStringNotContainsString('botón', $build['last_error']['#markup'], 'no button, no promise of one');
   }
 
   /**

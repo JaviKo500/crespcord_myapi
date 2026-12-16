@@ -1126,13 +1126,19 @@ function myapi_payment_receipts_admin_detail_receipt_rows($receipt, $condominium
  * The reason is the exception message stored as it came, so it is escaped
  * here like any other text of the row.
  *
+ * The sentence points at the retry button only when the page shows one. An
+ * earlier version of a re-issued receipt can hold an error and has no button:
+ * there the operator is sent straight to support.
+ *
  * @param object $receipt
  *   The {myapi_payment_receipts} row.
+ * @param bool $can_retry
+ *   Whether the detail shows the "Reintentar" button.
  *
  * @return string|null
  *   NULL when the row has no last_error: the block is not shown.
  */
-function myapi_payment_receipts_admin_detail_error_markup($receipt) {
+function myapi_payment_receipts_admin_detail_error_markup($receipt, $can_retry) {
   if (!isset($receipt->last_error) || $receipt->last_error === NULL) {
     return NULL;
   }
@@ -1141,7 +1147,10 @@ function myapi_payment_receipts_admin_detail_error_markup($receipt) {
   if (!empty($receipt->last_error_time)) {
     $markup .= '<p>' . check_plain(format_date((int) $receipt->last_error_time, 'custom', 'd/m/Y H:i')) . '</p>';
   }
-  $markup .= '<p>' . check_plain(t('No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle.')) . '</p>';
+  $sentence = $can_retry
+    ? t('No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle.')
+    : t('No se pudo generar el PDF. Avise a soporte con este detalle.');
+  $markup .= '<p>' . check_plain($sentence) . '</p>';
   $markup .= '<pre>' . check_plain((string) $receipt->last_error) . '</pre>';
 
   return $markup;
@@ -1341,7 +1350,7 @@ function myapi_payment_receipts_admin_detail_build(array $detail) {
     '#rows'   => myapi_payment_receipts_admin_detail_receipt_rows($receipt, $detail['condominium_title']),
   ];
 
-  $error_markup = myapi_payment_receipts_admin_detail_error_markup($receipt);
+  $error_markup = myapi_payment_receipts_admin_detail_error_markup($receipt, !empty($detail['can_retry']));
   if ($error_markup !== NULL) {
     $build['last_error'] = [
       '#markup' => '<h2>' . t('Último error') . '</h2>' . $error_markup,
