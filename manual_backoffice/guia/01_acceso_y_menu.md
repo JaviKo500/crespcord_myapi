@@ -34,9 +34,12 @@ Reúne los accesos a todas las pantallas. Las de este manual están al final del
 | **Ofertas de proveedores** | Los presupuestos enviados por los proveedores. | [Servicios](05_servicios.md#ofertas-de-proveedores) |
 | **Proveedores** | El directorio de proveedores. | [Servicios](05_servicios.md#proveedores) |
 | **Reporte pagos registrador** | El reporte de pagos con filtro por canal (app, WhatsApp, back office). | [Pagos](02_pagos.md) |
+| **Comprobantes de pago** | El listado de los comprobantes emitidos. | [Comprobantes](07_comprobantes.md#listado-de-comprobantes) |
+| **Datos de facturación** | Los datos de facturación que los usuarios guardaron en la app. | [Comprobantes](07_comprobantes.md#ver-los-datos-de-facturación-de-una-vivienda) |
 
 **Consideraciones**
 
+- **Comprobantes de pago** y **Datos de facturación** están justo debajo de **Reporte pagos registrador**. La captura es anterior a esos dos enlaces y no los muestra.
 - No confundas **Reporte pagos registrador** (el de este manual, al final del menú) con **Reporte Pagos** (más arriba): son pantallas distintas.
 
 ## Menú de administrador edificio
