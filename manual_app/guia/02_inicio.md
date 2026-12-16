@@ -19,7 +19,7 @@ Es la pantalla que aparece al iniciar sesión. Desde cualquier otra sección, pu
 3. **Saldo total por pagar** y botón **Registrar pago**: lleva al [registro de un pago](03_alicuotas_y_pagos.md#registrar-un-pago).
 4. **Reservar · Áreas comunales**: abre [Reservas](04_reservas.md).
 5. **Reclamos · Reporta o sigue**: abre [Reclamos y requerimientos](05_reclamos.md).
-6. **Mis pagos · Últimos registrados**: tus pagos más recientes con su estado (por ejemplo, *En revisión* o *Anulado*). **Ver todo** abre el historial completo.
+6. **Mis pagos · Últimos registrados**: tus pagos más recientes con su estado (por ejemplo, *En revisión*, *Completado* o *Anulado*). **Ver todo** abre el historial completo.
 7. **¿Quieres un servicio para tu hogar?**: acceso directo a [Servicios](06_servicios.md).
 
 ## Cambiar de unidad

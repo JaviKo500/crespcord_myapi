@@ -5,7 +5,7 @@
 ## Pantalla Mi cuenta
 
 **¿Para qué sirve?**
-Reúne tu saldo, los datos para pagar, la información del condominio, tus pagos, la seguridad de la cuenta y el cierre de sesión.
+Reúne tu saldo, los datos para pagar, la información del condominio, tus pagos, el idioma de la app, la seguridad de la cuenta y el cierre de sesión.
 
 **Cómo acceder**
 Pulsa **Cuenta** en la barra inferior.
@@ -18,13 +18,48 @@ Pulsa **Cuenta** en la barra inferior.
 2. **Por pagar** y **A favor**: lo que debes y el saldo a tu favor.
 3. **Gastos del condominio**, **Reclamos y requerimientos** y **Boletines**: accesos a cada sección (ver más abajo y [Reclamos](05_reclamos.md)).
 4. **Mis pagos**: tus últimos pagos. **Ver todo** abre el historial (ver [Mis pagos](03_alicuotas_y_pagos.md#mis-pagos)).
-5. **Seguridad · Login biométrico**: interruptor para entrar con huella o Face ID (ver [Acceso](01_acceso.md#entrar-con-huella-o-face-id)). Cuando está activo se ve en color:
+5. **Preferencias · Idioma**: el idioma en que ves la app, español o inglés (ver [Idioma](#idioma)).
+6. **Seguridad · Login biométrico**: interruptor para entrar con huella o Face ID (ver [Acceso](01_acceso.md#entrar-con-huella-o-face-id)). Cuando está activo se ve en color:
 
    <img src="../assets/cuenta_biometria_activa.png" alt="Login biométrico activado" width="280">
 
-6. **Ayuda · Manual de usuario**: abre este manual en el navegador del teléfono.
-7. **Tu perfil**, con tu nombre y la unidad activa, y el botón **Cerrar sesión**.
-8. **Versión** (al pie, por ejemplo *Versión 1.0.0 (5)*): la versión de la app que tienes instalada. Indícala si contactas con soporte.
+7. **Ayuda · Manual de usuario**: abre este manual en el navegador del teléfono.
+8. **Tu perfil**, con tu nombre y la unidad activa, y el botón **Cerrar sesión**.
+9. **Versión** (al pie, por ejemplo *Versión 1.0.0 (5)*): la versión de la app que tienes instalada. Indícala si contactas con soporte.
+
+## Idioma
+
+**¿Para qué sirve?**
+Para elegir si quieres ver la app en español o en inglés.
+
+**Cómo acceder**
+En **Mi cuenta**, en la tarjeta **Preferencias**, pulsa **Idioma**. Debajo del título ves el idioma que tienes ahora.
+
+**Interfaz**
+
+<img src="../assets/cuenta_idioma.png" alt="Selector de idioma" width="280">
+
+**Cómo utilizarla**
+
+1. Pulsa **Idioma**. Se abre la lista **Elige el idioma**, con el idioma actual marcado.
+2. Toca **Español** o **English**. No hay botón de guardar: el cambio se aplica al tocarlo.
+3. Para salir sin cambiar nada, pulsa la **X**.
+
+**Resultado**
+La app cambia de idioma al momento, sin cerrar sesión. La elección se guarda en tu cuenta: la próxima vez que inicies sesión, también en otro teléfono, la app se abre en ese idioma.
+
+**Qué cambia y qué no**
+
+- **Cambian** los textos de la app (menús, botones, mensajes y avisos de error) y la forma de escribir las fechas, con los nombres de los meses y de los días en el idioma elegido.
+- **No cambia** lo que escribe la administración o los proveedores: los boletines, las instrucciones de las áreas comunes, los nombres de bancos y de categorías, los reclamos y los mensajes del chat se ven tal como se escribieron.
+- **Cambian también** el aviso y el correo que recibes cuando se emite el recibo de un pago, y el correo para restablecer la contraseña: llegan en el idioma elegido.
+- **No cambia** el resto de notificaciones y correos de CrespCord (reservas, reclamos, solicitudes de servicio y boletines): siguen en español.
+- Los importes se escriben igual en los dos idiomas.
+
+**Antes de iniciar sesión**
+La primera vez que abres la app, la pantalla de inicio de sesión sale en inglés si tu teléfono está en inglés, y en español con cualquier otro idioma. Al iniciar sesión, la app pasa al idioma guardado en tu cuenta. Si nunca lo has elegido, es español: puedes cambiarlo aquí.
+
+> Este manual está solo en español.
 
 ## Gastos del condominio
 

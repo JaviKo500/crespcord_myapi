@@ -21,7 +21,7 @@ La barra inferior tiene cinco secciones:
 | **Alícuotas** | Recibos mensuales, alícuotas extraordinarias y tus pagos. |
 | **Reservas** | Reservar áreas comunes y ver tus reservas. |
 | **Servicios** | Pedir servicios para tu hogar a proveedores (jardinería, carpintería, limpieza…). |
-| **Cuenta** | Saldo, gastos del condominio, reclamos, boletines, seguridad y cierre de sesión. |
+| **Cuenta** | Saldo, gastos del condominio, reclamos, boletines, idioma, seguridad y cierre de sesión. |
 
 En la parte superior de casi todas las pantallas verás la **campana** de notificaciones (con el número de avisos pendientes) y, en varias secciones, el **icono de edificio** para cambiar de vivienda.
 
@@ -33,5 +33,5 @@ En la parte superior de casi todas las pantallas verás la **campana** de notifi
 4. [Reservas de áreas comunes](guia/04_reservas.md)
 5. [Reclamos y requerimientos](guia/05_reclamos.md)
 6. [Servicios para tu hogar](guia/06_servicios.md)
-7. [Mi cuenta: gastos, boletines y cierre de sesión](guia/07_mi_cuenta.md)
+7. [Mi cuenta: idioma, gastos, boletines y cierre de sesión](guia/07_mi_cuenta.md)
 8. [Modo proveedor](guia/08_modo_proveedor.md)

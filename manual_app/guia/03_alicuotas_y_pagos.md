@@ -59,7 +59,7 @@ Tienes tres caminos:
 <img src="../assets/alicuotas_pagos.png" alt="Pestaña Pagos" width="280"> <img src="../assets/pagos_historial.png" alt="Historial de pagos" width="280">
 
 1. Cada pago muestra la forma de pago y el banco, la fecha, la referencia y el importe.
-2. La etiqueta indica el estado: **En revisión** (la administración aún no lo ha validado) o **Anulado**.
+2. La etiqueta indica el estado: **En revisión** (la administración aún no lo ha validado), **Completado** (ya validado) o **Anulado**.
 3. En el historial puedes filtrar por año y por mes, y ves el total pagado en el periodo.
 
 Toca un pago para abrir su **Detalle del pago**:
