@@ -88,6 +88,7 @@ Menú **Navegación** → **Comprobantes de pago**.
 - Al abrir la pantalla no hay ningún filtro puesto: se ven todos los comprobantes, los más recientes primero.
 - La tabla muestra 20 comprobantes por página.
 - Este listado solo sirve para consultar. Un comprobante no se edita ni se borra.
+- Lo único que se puede hacer con un comprobante es volver a generar su PDF cuando falló (ver [Si un comprobante falló](#si-un-comprobante-falló)).
 
 ## Detalle de un comprobante
 
@@ -108,6 +109,8 @@ En **Comprobantes de pago**, pulsa el **Número**. También puedes llegar desde 
 5. **Relacionados**: enlaces al **Pago**, a la **Vivienda** y al **Usuario**.
 6. **Otras versiones de este pago**: aparece solo si el comprobante se emitió más de una vez. Pulsa el número de **Versión** para abrir esa otra versión.
 
+Cuando el PDF no se pudo generar, debajo de **Comprobante** aparecen además el bloque **Último error** y el botón **Reintentar** (ver [Si un comprobante falló](#si-un-comprobante-falló)).
+
 **Consideraciones**
 
 - El **código de seguridad** es lo que demuestra que un comprobante es auténtico. No lo compartas con nadie que no sea el titular del comprobante.
@@ -116,15 +119,59 @@ En **Comprobantes de pago**, pulsa el **Número**. También puedes llegar desde 
 
 | Estado | Qué significa | Qué hacer |
 |---|---|---|
-| **Pendiente** | El pago está verificado y el PDF se está generando. | Esperar un par de minutos. Si sigue igual, avisar a soporte. |
+| **Pendiente** | El pago está verificado y el PDF se está generando. | Esperar un par de minutos. Si sigue igual, ver [Si un comprobante falló](#si-un-comprobante-falló). |
 | **Generado** | El PDF existe y se envió el correo. | Nada. |
-| **Fallido** | El PDF no se pudo generar. | Avisar a soporte. |
+| **Fallido** | El PDF no se pudo generar. | Reintentarlo (ver [Si un comprobante falló](#si-un-comprobante-falló)). |
 | **Anulado** | El pago se anuló. El PDF lleva la marca «ANULADO». | Nada. |
 | **Reemplazado** | Hay una versión más nueva del mismo comprobante. | Abrir la versión nueva desde **Otras versiones de este pago**. |
 
 **Consideraciones**
 
 - **Reemplazado** está en la lista del filtro **Estado**, pero hoy ningún comprobante se muestra así: cuando un comprobante se vuelve a emitir, la versión anterior sigue apareciendo como **Anulado**. Si filtras por *Reemplazado*, la tabla sale vacía.
+
+## Si un comprobante falló
+
+**¿Para qué sirve?**
+Para volver a generar el PDF de un comprobante que no se pudo generar, sin pedir ayuda a soporte.
+
+**Cómo acceder**
+En **Comprobantes de pago**, filtra por **Estado** *Fallido* y pulsa el **Número** del comprobante.
+
+**Interfaz**
+
+En el detalle, debajo del bloque **Comprobante**:
+
+1. **Último error**: la fecha y la hora del último intento, y un texto técnico con el motivo. No hace falta entenderlo: es el dato que te pedirá soporte si el problema continúa.
+2. **Reintentar**: el botón para volver a generar el PDF.
+
+**Cómo utilizarla**
+
+1. Pulsa **Reintentar**.
+2. En la pantalla de confirmación, pulsa otra vez **Reintentar**. **Cancelar** te devuelve al detalle sin hacer nada.
+3. Espera uno o dos segundos. Vuelves al detalle con un mensaje arriba:
+
+| Mensaje | Qué significa | Qué hacer |
+|---|---|---|
+| *Comprobante generado. El correo al pagador sale en un minuto.* | El PDF ya existe y el comprobante pasa a **Generado**. | Nada. |
+| *PDF del comprobante anulado generado.* | Era un comprobante **Anulado** al que le faltaba su PDF con la marca «ANULADO». | Nada. No se envía ningún correo. |
+| *No se pudo generar el comprobante:* y un texto | Volvió a fallar. El motivo queda en **Último error**. | Avisar a soporte con ese texto, el **Número** del comprobante y el **ID** del pago. |
+| *El comprobante se está generando en este momento. Vuelva a abrirlo en un minuto.* | El sistema ya lo estaba generando. | Esperar un minuto y abrir de nuevo el comprobante. |
+| *El comprobante ya no necesita reintento.* | Mientras confirmabas, el comprobante se generó o cambió de estado. | Nada. |
+
+**Cuándo aparece el botón**
+
+- En un comprobante **Fallido**.
+- En un comprobante **Pendiente**. Úsalo solo si lleva varios minutos sin pasar a *Generado*.
+- En un comprobante **Anulado** cuyo PDF dice *PDF no disponible*.
+
+No aparece en un comprobante **Generado**, ni en una versión anterior de un comprobante que se volvió a emitir.
+
+**Consideraciones**
+
+- El comprobante conserva su **número** y su **código de seguridad**: solo se vuelve a crear el PDF.
+- Al generarse, el residente recibe el correo con el PDF y el aviso en la app, igual que con cualquier comprobante. Si el comprobante falló hace días, le llegarán ahora.
+- Los comprobantes que fallaron antes de que existiera esta función no muestran el bloque **Último error**, solo el botón.
+- Si el mismo comprobante falla dos veces seguidas, no sigas reintentando: avisa a soporte.
 
 ## Comprobante anulado y versiones
 
@@ -217,4 +264,4 @@ Si hace falta rehacer un comprobante ya emitido, avisa a soporte.
 
 **El comprobante sigue en Pendiente**
 
-Lo normal es que pase a *Generado* en uno o dos minutos. Si después de ese tiempo sigue en *Pendiente*, o si pasa a *Fallido*, avisa a soporte e indica el **Número** del comprobante y el **ID** del pago. No hace falta repetir el pago ni volver a verificarlo.
+Lo normal es que pase a *Generado* en uno o dos minutos. Si después de ese tiempo sigue en *Pendiente*, o si pasa a *Fallido*, abre el comprobante y pulsa **Reintentar** (ver [Si un comprobante falló](#si-un-comprobante-falló)). Si vuelve a fallar, avisa a soporte e indica el **Número** del comprobante, el **ID** del pago y el texto de **Último error**. No hace falta repetir el pago ni volver a verificarlo.

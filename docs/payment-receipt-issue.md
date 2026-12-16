@@ -7,7 +7,8 @@ the payer: an e-mail with the PDF attached and a push with the receipt code.
 Downloading the receipt and showing it in the app's payment detail are point 4,
 not this spec. Since SPEC 145 the same worker also renders the voided PDF of a
 cancelled payment, and the emission re-issues the receipt when that payment is
-completed again.
+completed again. Since SPEC 149 a failed attempt stores its reason on the row,
+and an operator can generate the PDF again from the back office.
 
 - File: `includes/myapi.payment_receipt_issue.inc`, declared in `myapi.info`.
 - Data model: `docs/payment-receipt-model.md` (SPEC 138).
@@ -143,8 +144,19 @@ The voided PDF carries the "ANULADO" watermark
 ([payment-receipt-pdf.md](payment-receipt-pdf.md)) and is written over the
 original at the same URI.
 
+The render, the store, the `UPDATE` and the notifications are
+`myapi_payment_receipt_issue_generate($receipt)`, shared with the operator's
+retry (below).
+
+- **Lock (SPEC 149).** The worker takes the lock
+  `myapi_payment_receipt_<id>` (`lock_acquire()`, 60 s) and reads the row
+  under it, so the worker and an operator's retry never build the same PDF at
+  the same time. When the lock is taken the item is parked in the holding
+  queue **with its attempts untouched** (`WATCHDOG_INFO`): it is not an
+  attempt. On the next run the row says whether anything is left to do.
 - **Success:** render with `myapi_payment_receipt_pdf_render()`, store the
-  file, set `pdf_fid` and move the row to `generated`. Then enqueue the mail
+  file, set `pdf_fid`, clear `last_error` and `last_error_time`, and move the
+  row to `generated`. Then enqueue the mail
   and create the notification, each in its own `try`. A failure in either is
   logged and never moves the row back to `failed`, because the mail and the
   push have their own queues and retries.
@@ -156,6 +168,11 @@ original at the same URI.
   **Only a `pending` or `failed` row moves to `failed`.** A `voided` row keeps
   its status, with the same retries and the same limit; when they run out it
   stays `voided` without a PDF, with the error in the watchdog.
+- **Reason of the failure (SPEC 149).** Every failed attempt writes
+  `last_error` (the exception message, cut to 255 characters) and
+  `last_error_time` on the row, on a `voided` row too. A `generated` or
+  `superseded` row is never written. An empty message is stored as the class
+  of the exception, and invalid UTF-8 is replaced before storing.
 - **Status changed during the render.** The final `UPDATE` is conditional on
   the status the row had when the worker started. If it matches no row, the
   payment was cancelled (or its receipt re-issued) meanwhile and the stored
@@ -201,6 +218,51 @@ So a failed item is **parked**:
 Locally, `make queue` runs `queue-run myapi_payment_receipt` too. Three `make
 queue` runs are three attempts.
 
+### Operator's retry — `myapi_payment_receipt_retry($receipt_id)` (SPEC 149)
+
+Called by the *Reintentar* button of the receipt's detail in the back office
+([payment-receipts-list.md](payment-receipts-list.md)). It generates the PDF
+**in the same request**, with the same code as the worker
+(`myapi_payment_receipt_issue_generate()`) and under the same lock.
+
+A receipt may be retried when `myapi_payment_receipt_retry_allowed($receipt)`
+is `TRUE`, the three conditions at once:
+
+| Condition | Why |
+|---|---|
+| The row is the highest version of its payment | An earlier version is never rebuilt |
+| `pdf_fid` is `NULL` | There is something to generate |
+| The status is `failed`, `pending` or `voided` | The three in which the worker generates a PDF |
+
+A `pending` row counts because its queue item may have been lost. The
+condition is checked again under the lock.
+
+It returns `['result' => …, 'error' => …]` and never throws:
+
+| `result` | Row | `error` |
+|---|---|---|
+| `generated` | `generated` with `pdf_fid`; `last_error` cleared. Mail and push enqueued, as in the regular emission | `NULL` |
+| `voided_generated` | Still `voided`, with `pdf_fid`. Nothing is sent (SPEC 145) | `NULL` |
+| `failed` | `failed` (or still `voided`), with the new `last_error` | The reason |
+| `locked` | Untouched: the worker or another retry holds the lock | `NULL` |
+| `not_needed` | Untouched: the row no longer meets the three conditions | `NULL` |
+
+- **No automatic retry.** A failed retry writes the row but parks nothing. It
+  neither counts towards the three automatic attempts nor restarts them: an
+  item already parked keeps its `attempts`.
+- **Status changed during the render.** Same as the worker: nothing is sent,
+  the receipt is enqueued again and the result is `not_needed`.
+- **Lock or first read failing.** The result is `failed` with the message,
+  even though nothing could be written on the row.
+- **Watchdog.** Every retry logs `Payment receipt @id retried by user @uid:
+  @result`, with the reason when it failed (`WATCHDOG_ERROR`; `WATCHDOG_INFO`
+  otherwise).
+- **Mail sent earlier than the queue would.** Retrying a `pending` row that
+  was just issued generates it before the queue does. Nothing is duplicated:
+  the queue item finds the row `generated` and does nothing.
+- **Causes a retry does not fix.** A deleted payment or condominium fails
+  again with the same reason; those need support.
+
 ---
 
 ## Statuses
@@ -209,7 +271,7 @@ queue` runs are three attempts.
 |---|---|
 | `pending` | Number reserved, PDF not built yet. |
 | `generated` | PDF stored, `pdf_fid` set. Mail and push enqueued. |
-| `failed` | The last render or store failed. Retried up to 3 attempts in total. A manual retry from the back office is out of scope. |
+| `failed` | The last render or store failed; the reason is in `last_error`. Retried up to 3 attempts in total, and after that by an operator from the back office (SPEC 149). |
 | `voided` | The payment was cancelled (SPEC 145). With a `NULL` `pdf_fid` the worker still owes its watermarked PDF; with a `pdf_fid` there is nothing left to do. Never mailed or pushed. |
 
 `superseded` is reserved: nothing produces it. The voiding itself is described
@@ -352,7 +414,12 @@ happens if the item could not be enqueued when the payment was cancelled, or
 when the worker found the status changed. Nobody is served the original
 meanwhile (the app answers `409`, `system/files/…` finds no row for the file),
 but the unmarked file is still on disk and the payer cannot download the
-voided PDF. There is no automatic recovery: it is fixed by hand.
+voided PDF. There is no automatic recovery.
+
+**Since SPEC 149 the fix is the *Reintentar* button** of the receipt's detail
+(`admin/content/payment-receipts/<id>`), which also shows the reason of the
+last failure. The commands below remain for a voided row that is **not** the
+highest version of its payment, which the button does not cover.
 
 **Detect it.** In the watchdog (`type = myapi`):
 
@@ -380,7 +447,7 @@ Run drush as the web server's user. The worker ignores the item if the row is
 no longer `voided` without a PDF, so enqueuing it twice is harmless. Locally:
 `scripts/local/drush.sh php-eval '…'` and `make queue`.
 
-A button or an automatic sweep for this is out of scope (SPEC 145).
+An automatic sweep for this is out of scope.
 
 ---
 
@@ -421,6 +488,12 @@ A button or an automatic sweep for this is out of scope (SPEC 145).
      `myapi_mail_send` and `myapi_onesignal_push` ones. The mail and the push
      of a receipt are sent by those lines on the next minute.
 4. No backfill: receipts start with the payments completed after the deploy.
+5. **SPEC 149: `drush updb` right after uploading the code.**
+   `myapi_update_7056()` adds `last_error` and `last_error_time` to
+   `myapi_payment_receipts`. Until it runs, the `UPDATE` that stores a PDF
+   names two columns the table does not have: every receipt generated in that
+   window fails and is retried by the queue. Rows from before the update keep
+   both columns `NULL`: an old `failed` shows no reason.
 
 Locally, `make queue` drains the three queues in that order; the receipt
 queue's `queue-run` releases the parked retries first.
@@ -503,6 +576,23 @@ queue's `queue-run` releases the parked retries first.
 - **Notification:** the inbox row against the data model, every recipient,
   the push through the real OneSignal worker, and no `security_code`
   anywhere.
+
+- **Reason of the failure (SPEC 149):** a failed attempt stores `last_error`
+  and `last_error_time`, on a `voided` row too; the next failure overwrites
+  it; 255 characters, not bytes; an empty or broken message; never written on
+  a `generated` or `superseded` row; a stored PDF, voided or not, clears both.
+- **Lock (SPEC 149):** the worker takes and releases the receipt's lock, also
+  when the render fails; with the lock taken the item is parked with the same
+  attempts and nothing is rendered; a lock backend that throws is a failed
+  attempt, not an exception.
+- **Operator's retry (SPEC 149):** the five results. `generated` from `failed`
+  and from `pending` with mail and push; `voided_generated` with nothing sent;
+  `failed` with the reason on the row and no item in either queue, leaving a
+  parked item's attempts alone; `locked` and `not_needed` change nothing
+  (`generated`, `superseded`, voided with PDF, an earlier version, no such
+  receipt); a row that changes during the render goes back to the queue. It
+  never throws when the lock, the read or the write fails. One watchdog entry
+  with the operator's uid and the result.
 
 `tests/unit/PaymentReceiptVoidTest.php` covers `myapi_payment_receipt_void()`
 and its call from `hook_node_update()` (SPEC 145).

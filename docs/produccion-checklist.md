@@ -477,6 +477,30 @@ sudo crontab -u www-data -e
 - [ ] Comprobar: con `backend` aparece *Comprobantes de pago* debajo de
   *Reporte de pagos*; con `administrador edificio` no.
 
+### Reintentar un comprobante (SPEC 149)
+- [ ] **`drush updb` justo después de subir el código**, y luego `drush cc all`
+  (`scripts/deploy.sh` hace las dos cosas). `drush updb --no` debe listar la
+  **7056**, que añade `last_error` y `last_error_time` a
+  `myapi_payment_receipts`.
+
+  **No dejar hueco entre el código y el update.** Hasta que corre la 7056, el
+  `UPDATE` que guarda un PDF nombra dos columnas que la tabla no tiene: los
+  comprobantes que se generen en ese intervalo fallan y la cola los reintenta
+  (tres intentos, uno por minuto). Desplegar con el sitio en mantenimiento,
+  como en la sección 4.
+- [ ] Comprobar las columnas:
+
+  ```bash
+  drush sqlq "SHOW COLUMNS FROM dr_myapi_payment_receipts LIKE 'last_error%'"
+  ```
+- [ ] No hay enlace de menú ni permiso nuevo: el botón *Reintentar* sale en el
+  detalle del comprobante para `administrator` y `backend`.
+- [ ] Comprobar: abrir un comprobante **Fallido**, pulsar *Reintentar* y
+  confirmar; pasa a **Generado**. `…/payment-receipts/<id>/retry` de un
+  comprobante **Generado** responde 404, y con `administrador edificio`, 403.
+- [ ] Los comprobantes fallidos anteriores a la 7056 no muestran el motivo
+  (bloque "Último error"): solo el botón.
+
 ### Roles
 - [ ] Revisar los permisos de `administrador edificio` y la advertencia en
   `admin/reports/status`.

@@ -93,7 +93,20 @@ One row per emitted version of a payment receipt.
 | `security_code` | varchar 20 | no | — | Code behind the QR: its verification URL (SPEC 147) |
 | `pdf_fid` | int unsigned | yes | — | `file_managed.fid`; `NULL` while there is no PDF |
 | `status` | varchar 16 | no | `pending` | See the receipt states below |
+| `last_error` | varchar 255 | yes | — | Exception message of the last failed PDF attempt, cut to 255 characters (SPEC 149). `NULL` when no attempt failed, and again once a PDF is stored. Added by `myapi_update_7056()` |
+| `last_error_time` | int | yes | — | Unix timestamp of that attempt. `NULL` together with `last_error`. Added by `myapi_update_7056()` |
 | `created` | int | no | — | Unix timestamp |
+
+**`last_error` and `last_error_time` (SPEC 149).**
+
+- Written on every failed attempt, by the queue worker and by the operator's
+  retry, also on a `voided` row (which keeps its status).
+- Set to `NULL` by the same `UPDATE` that stores `pdf_fid`.
+- Rows from before `myapi_update_7056()` keep both `NULL`: an old `failed`
+  shows no reason.
+- The back office shows them in the receipt's detail
+  ([payment-receipts-list.md](payment-receipts-list.md)); they are not in the
+  list, the CSV or any API response.
 
 Unique keys:
 
@@ -171,7 +184,7 @@ selected". The emission flow reads only the `active` row, so neither
 |---|---|
 | `pending` | The row exists but the PDF has not been produced yet. |
 | `generated` | The PDF was produced and stored. |
-| `failed` | The PDF could not be produced. The number is kept so a retry reuses it. |
+| `failed` | The PDF could not be produced; `last_error` says why. The number is kept so a retry reuses it. |
 | `voided` | The payment was cancelled ("Anulado") and its receipt with it (SPEC 145). Its security code no longer verifies. `pdf_fid` is `NULL` until the PDF with the "ANULADO" watermark is stored. |
 | `superseded` | A newer version of the same payment replaced this one. Reserved: no code produces it today. |
 
@@ -337,6 +350,8 @@ The page behind that URL is documented in `docs/payment-receipt-verify.md`.
   skipping it when the column already exists.
 - `myapi_update_7055()` (SPEC 144) creates `myapi_payment_billing_data`,
   skipping it when the table already exists.
+- `myapi_update_7056()` (SPEC 149) adds `myapi_payment_receipts.last_error`
+  and `last_error_time`, each only when it does not exist.
 - Running any of these updates again is a no-op, and a second `drush updb` reports no
   pending updates.
 

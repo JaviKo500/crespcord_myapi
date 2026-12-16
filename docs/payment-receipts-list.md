@@ -1,12 +1,14 @@
 # Payment receipts list and detail (back office)
 
-Three read-only pages over `myapi_payment_receipts` (SPEC 146):
+Three read-only pages over `myapi_payment_receipts` (SPEC 146), plus one
+action, the retry of a receipt whose PDF failed (SPEC 149):
 
 | Path | What |
 |---|---|
 | **`admin/content/payment-receipts`** | Paginated list, **one row per receipt version**, with GET filters |
 | **`admin/content/payment-receipts/<id>`** | Detail of one receipt: its data, the billing data it was issued with, and links to the PDF, the payment, the unit and the payer |
 | **`admin/content/payment-receipts/csv`** | The filtered list as a CSV download, not paginated |
+| **`admin/content/payment-receipts/<id>/retry`** | Confirmation form of *Reintentar*: generates the PDF again (SPEC 149) |
 
 Since SPEC 140 every verified payment issues a receipt, and since SPEC 145 a
 payment can have several versions. Before these pages the operator could only
@@ -15,8 +17,9 @@ billing data a receipt used without querying the database.
 
 They are pages for the operator, not API endpoints: they return HTML (or a CSV
 file), never the JSON envelope, and **no endpoint under `api/v1/` is involved or
-changed by them**. Nothing here creates, retries, resends, voids or regenerates
-a receipt, and there is no AJAX.
+changed by them**. The only thing these pages change is the retry of SPEC 149.
+Nothing here creates, resends or voids a receipt, or regenerates one that
+already has its PDF, and there is no AJAX.
 
 ---
 
@@ -24,16 +27,17 @@ a receipt, and there is no AJAX.
 
 | File | Role |
 |------|------|
-| `myapi.module` | Three `hook_menu()` entries. Glue only. |
-| `includes/myapi.payment_receipts_admin.inc` | The whole feature: GET-parameter validation, the single filtered query, the filter form, the table, the detail and its blocks, and the CSV. Loaded by the `file` key of the three menu entries. |
+| `myapi.module` | Four `hook_menu()` entries. Glue only. |
+| `includes/myapi.payment_receipts_admin.inc` | The whole feature: GET-parameter validation, the single filtered query, the filter form, the table, the detail and its blocks, the CSV, and the retry's confirmation form and messages. Loaded by the `file` key of the four menu entries. |
+| `includes/myapi.payment_receipt_issue.inc` | Reused: `myapi_payment_receipt_retry_allowed()` and `myapi_payment_receipt_retry()` ([payment-receipt-issue.md](payment-receipt-issue.md)). |
 | `includes/myapi.payments_admin.inc` | Reused: `myapi_payments_admin_csv_cell()` (formula escape), `_effective_condominium()`, `_option_label()`, `_text_label()` and the CSV batch size. |
 | `includes/myapi.payment_receipt.inc` | Reused: the five `MYAPI_PAYMENT_RECEIPT_STATUS_*` constants, `myapi_payment_receipt_load()` and `myapi_payment_receipt_number_label()`. |
 | `includes/myapi.payment_billing.inc` | Reused: `MYAPI_PAYMENT_BILLING_KEYS` and `myapi_payment_billing_decode_snapshot()`. It also carries the "Ver comprobante" link of the payment form ([payment-billing-form.md](payment-billing-form.md#the-block)). |
 | `includes/myapi.reservation_calendar.inc` | Reused: `myapi_calendar_condominium_options()`, `_positive_int()` and `myapi_reservation_calendar_filter_form_after_build()`. |
 | `css/myapi.claims.css` | The shared filter row, under `.myapi-payment-receipts-filters`. The CSV button reuses `.myapi-payments-actions` and `.myapi-payments-csv`. |
 
-After deploying, run `drush cc all`. **`drush updb` is not needed**: there is
-no new table, field or permission.
+After deploying, run `drush updb` and `drush cc all`: SPEC 149 adds two
+columns with `myapi_update_7056()` and one route.
 
 ---
 
@@ -47,12 +51,12 @@ no new table, field or permission.
 | `administrador edificio` | **No — 403** |
 | Anybody else | **403** |
 
-The three routes use `myapi_payments_admin_access()`, the access function of
+The four routes use `myapi_payments_admin_access()`, the access function of
 the payments report (SPEC 132): the question is the same, "may this account see
 the financial back office?".
 
-The `administrador edificio` is kept out of the list, the detail and the CSV
-(decision 2). They can still open the PDFs of their condominiums by their
+The `administrador edificio` is kept out of the list, the detail, the CSV and
+the retry (decision 2). They can still open the PDFs of their condominiums by their
 `system/files/…` URL (SPEC 143); these pages do not change who can open a PDF.
 
 ---
@@ -197,6 +201,8 @@ names no receipt, answers **404**.
 | Block | Content |
 |---|---|
 | Comprobante | Number, version, status, security code, issue date, condominium |
+| Último error | Only when `last_error` is not null (SPEC 149): the date of the attempt (`d/m/Y H:i`), a fixed sentence telling the operator to retry and, if it fails again, to pass the detail to support, and the text of `last_error`, escaped |
+| *Reintentar* | Only when the receipt may be retried (below). A link to the confirmation form |
 | PDF | "Abrir PDF", the `file_create_url()` of the file of `pdf_fid`. Without `pdf_fid`, or without its file: "PDF no disponible" |
 | Datos de facturación usados | Names, last names, ID or RUC, e-mail, address and phone of `billing_snapshot`, each one escaped. Invalid JSON: "Datos no disponibles" |
 | Relacionados | Payment, unit and user (below) |
@@ -215,6 +221,52 @@ names no receipt, answers **404**.
   link opens the PDF with the "ANULADO" mark.
 - The page does not say where the billing data came from (the payment's block,
   the unit's billing data or the profile): that is not stored.
+
+---
+
+## Retry — `admin/content/payment-receipts/<id>/retry` (SPEC 149)
+
+For a receipt whose PDF was not generated. The operator sees the reason in the
+"Último error" block and generates the PDF again without technical help.
+
+**When the button shows.** The three conditions at once
+(`myapi_payment_receipt_retry_allowed()`):
+
+| Condition | Why |
+|---|---|
+| The row is the highest version of its payment | An earlier version is never rebuilt |
+| `pdf_fid` is null | There is something to generate |
+| The status is `failed`, `pending` or `voided` | The three in which a PDF is generated |
+
+A `pending` receipt counts because its queue item may have been lost. In any
+other case the button is absent and the route answers **404**, as it does for
+an id that is not a positive integer or names no receipt.
+
+**What it does.**
+
+1. `GET` shows a `confirm_form()` with the receipt number. *Cancelar* goes
+   back to the detail.
+2. The action travels by `POST` with the form token. The submit calls
+   `myapi_payment_receipt_retry()`, which generates the PDF in that same
+   request.
+3. The operator lands on the detail with one message:
+
+| Result | Message | Type |
+|---|---|---|
+| PDF generated, row was `pending` or `failed` | "Comprobante generado. El correo al pagador sale en un minuto." | status |
+| PDF generated, row is `voided` | "PDF del comprobante anulado generado." | status |
+| Failure | "No se pudo generar el comprobante:" and the reason, escaped | error |
+| The receipt is being generated right now | "El comprobante se está generando en este momento. Vuelva a abrirlo en un minuto." | warning |
+| The row changed and no longer qualifies | "El comprobante ya no necesita reintento." | warning |
+
+After a failure the "Último error" block shows the new reason, and it stays
+there on reload. The number and the security code never change. The rows, the
+lock and the watchdog entry of each result are in
+[payment-receipt-issue.md](payment-receipt-issue.md).
+
+**Not here:** resending the mail of a receipt that already has its PDF (SPEC
+150), regenerating a `generated` receipt, retrying several at once, and an
+error column in the list or the CSV.
 
 ---
 
@@ -264,6 +316,11 @@ cached, `fputcsv()` with an empty escape character. File name:
 - **The user filter can return rows the operator does not expect** (see "The
   user filter").
 - **The unit is read live** and can differ from the PDF.
+- **`last_error` is a technical message** and may name server paths. Only
+  `administrator` and `backend` see it; it is escaped and cut to 255
+  characters.
+- **The retry renders the PDF inside the request**, one or two seconds. It is
+  a one-off action behind a confirmation.
 
 ---
 
@@ -287,10 +344,15 @@ cached, `fputcsv()` with an empty escape character. File name:
     the PDF with and without file, the other versions, and what is read when
     the payment, the file or the payer is gone;
   - the CSV: header, row, empty cells, formula escape, no security code,
-    batches of 500, the button's query string.
+    batches of 500, the button's query string;
+  - the retry (SPEC 149): the "Último error" block with its date, sentence
+    and reason, a `<script>` in it escaped, its place under "Comprobante";
+    the button only with the three conditions, never on an earlier version;
+    the 404s of the route; the confirmation form; the access callback; each
+    of the five messages; the submit's redirect.
 - `tests/unit/PaymentBillingFormTest.php`: the "Ver comprobante" link of the
   payment form.
-- `tests/unit/ModuleContractTest.php`: the three routes and the include.
+- `tests/unit/ModuleContractTest.php`: the four routes and the include.
 
 The page callbacks, the filter form and the streaming only assemble those
 pieces around Drupal and are checked by hand on the local site.
