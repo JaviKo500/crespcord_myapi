@@ -95,6 +95,9 @@ One row per emitted version of a payment receipt.
 | `status` | varchar 16 | no | `pending` | See the receipt states below |
 | `last_error` | varchar 255 | yes | — | Exception message of the last failed PDF attempt, cut to 255 characters (SPEC 149). `NULL` when no attempt failed, and again once a PDF is stored. Added by `myapi_update_7056()` |
 | `last_error_time` | int | yes | — | Unix timestamp of that attempt. `NULL` together with `last_error`. Added by `myapi_update_7056()` |
+| `mail_to` | varchar 254 | yes | — | Address the receipt mail was last sent to, or tried on (SPEC 150). Added by `myapi_update_7057()` |
+| `mail_status` | varchar 16 | yes | — | State of that last send; see the mail states below. `NULL` when no send was recorded. Added by `myapi_update_7057()` |
+| `mail_time` | int | yes | — | Unix timestamp of the last change of `mail_status`. Added by `myapi_update_7057()` |
 | `created` | int | no | — | Unix timestamp |
 
 **`last_error` and `last_error_time` (SPEC 149).**
@@ -108,6 +111,35 @@ One row per emitted version of a payment receipt.
 - The back office shows them in the receipt's detail
   ([payment-receipts-list.md](payment-receipts-list.md)); they are not in the
   list, the CSV or any API response.
+
+**`mail_to`, `mail_status` and `mail_time` (SPEC 150).** They describe the
+**last** send of the receipt mail, not a history: the full trail stays in the
+watchdog.
+
+| `mail_status` | Label in the back office | When |
+|---|---|---|
+| `queued` | En cola | The mail was enqueued and has no outcome yet |
+| `sent` | Enviado | The mail server accepted it. It does not mean it reached the inbox |
+| `failed` | No enviado | It failed the three attempts of the mail queue, or the queue item could not be created |
+| `skipped` | Sin dirección válida | There was no address, or it was not valid, and nothing was enqueued |
+| `cancelled` | Cancelado | The receipt was voided before the mail left (SPEC 145) |
+| `NULL` | Sin registro de envío | Rows from before `myapi_update_7057()`, and rows without a PDF yet |
+
+- Written `queued` or `skipped` when the mail is enqueued: after the PDF is
+  stored, and on every resend by an operator.
+- Written `sent`, `failed` or `cancelled` by
+  `myapi_payment_receipt_mail_result()`, which the mail queue calls with the
+  outcome. That write also stores the address of the item that finished, so
+  after two sends close together the row describes one of them, whole.
+- `mail_to` holds what was tried even when it was not a valid address
+  (`skipped`), cut to 254 characters; it is `NULL` when there was none.
+- A `cancelled` mail is recorded on the voided version it belonged to.
+- `myapi_update_7057()` does not fill existing rows: the outcome of a past
+  send cannot be recovered.
+- The back office shows them in the "Correo" block of the receipt's detail
+  ([payment-receipts-list.md](payment-receipts-list.md)); they are not in the
+  list, the CSV or any API response. The writes are in
+  [payment-receipt-issue.md](payment-receipt-issue.md#state-of-the-mail-spec-150).
 
 Unique keys:
 
@@ -353,6 +385,9 @@ The page behind that URL is documented in `docs/payment-receipt-verify.md`.
   skipping it when the table already exists.
 - `myapi_update_7056()` (SPEC 149) adds `myapi_payment_receipts.last_error`
   and `last_error_time`, each only when it does not exist.
+- `myapi_update_7057()` (SPEC 150) adds `myapi_payment_receipts.mail_to`,
+  `mail_status` and `mail_time`, each only when it does not exist. It writes
+  no row.
 - Running any of these updates again is a no-op, and a second `drush updb` reports no
   pending updates.
 

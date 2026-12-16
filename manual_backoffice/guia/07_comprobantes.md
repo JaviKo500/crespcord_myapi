@@ -88,7 +88,7 @@ Menú **Navegación** → **Comprobantes de pago**.
 - Al abrir la pantalla no hay ningún filtro puesto: se ven todos los comprobantes, los más recientes primero.
 - La tabla muestra 20 comprobantes por página.
 - Este listado solo sirve para consultar. Un comprobante no se edita ni se borra.
-- Lo único que se puede hacer con un comprobante es volver a generar su PDF cuando falló (ver [Si un comprobante falló](#si-un-comprobante-falló)).
+- Con un comprobante solo se pueden hacer dos cosas: volver a generar su PDF cuando falló (ver [Si un comprobante falló](#si-un-comprobante-falló)) y reenviar su correo (ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo)).
 
 ## Detalle de un comprobante
 
@@ -109,6 +109,8 @@ En **Comprobantes de pago**, pulsa el **Número**. También puedes llegar desde 
 5. **Relacionados**: enlaces al **Pago**, a la **Vivienda** y al **Usuario**.
 6. **Otras versiones de este pago**: aparece solo si el comprobante se emitió más de una vez. Pulsa el número de **Versión** para abrir esa otra versión.
 
+Debajo de **PDF** está además el bloque **Correo**, que dice a qué dirección se envió el comprobante y si salió, y el botón **Reenviar correo** (ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo)). La captura de arriba es anterior a este bloque.
+
 Cuando el PDF no se pudo generar, debajo de **Comprobante** aparecen además el bloque **Último error** y el botón **Reintentar** (ver [Si un comprobante falló](#si-un-comprobante-falló)).
 
 **Consideraciones**
@@ -120,7 +122,7 @@ Cuando el PDF no se pudo generar, debajo de **Comprobante** aparecen además el 
 | Estado | Qué significa | Qué hacer |
 |---|---|---|
 | **Pendiente** | El pago está verificado y el PDF se está generando. | Esperar un par de minutos. Si sigue igual, ver [Si un comprobante falló](#si-un-comprobante-falló). |
-| **Generado** | El PDF existe y se envió el correo. | Nada. |
+| **Generado** | El PDF existe y el correo se puso en cola. | Nada. Si el residente dice que no le llegó, ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo). |
 | **Fallido** | El PDF no se pudo generar. | Reintentarlo (ver [Si un comprobante falló](#si-un-comprobante-falló)). |
 | **Anulado** | El pago se anuló. El PDF lleva la marca «ANULADO». | Nada. |
 | **Reemplazado** | Hay una versión más nueva del mismo comprobante. | Abrir la versión nueva desde **Otras versiones de este pago**. |
@@ -174,6 +176,53 @@ Si una versión anterior muestra el bloque **Último error**, verás el texto *�
 - Al generarse, el residente recibe el correo con el PDF y el aviso en la app, igual que con cualquier comprobante. Si el comprobante falló hace días, le llegarán ahora.
 - Los comprobantes que fallaron antes de que existiera esta función no muestran el bloque **Último error**, solo el botón.
 - Si el mismo comprobante falla dos veces seguidas, no sigas reintentando: avisa a soporte.
+
+## El residente no recibió el correo
+
+**¿Para qué sirve?**
+Para saber a qué dirección se envió el correo de un comprobante, si salió, y volver a enviarlo.
+
+**Cómo acceder**
+En **Comprobantes de pago**, busca el comprobante y pulsa su **Número**.
+
+**Interfaz**
+
+En el detalle, debajo del bloque **PDF**:
+
+1. **Correo**: el **Destinatario**, el **Estado** y la **Fecha** del último envío.
+2. **Reenviar correo**: el botón para enviarlo otra vez.
+
+| Estado del correo | Qué significa | Qué hacer |
+|---|---|---|
+| **En cola** | El correo está esperando para salir. | Esperar un par de minutos y volver a abrir el comprobante. |
+| **Enviado** | El servidor de correo lo aceptó. No confirma que haya llegado a la bandeja. | Comprobar con el residente que la dirección es la suya y que mire el correo no deseado. Si hace falta, reenviar. |
+| **No enviado** | El envío falló después de tres intentos. | Reenviar. Si vuelve a fallar, avisar a soporte. |
+| **Sin dirección válida** | El comprobante no tenía un correo, o estaba mal escrito. | Reenviar, escribiendo la dirección correcta. |
+| **Cancelado** | El pago se anuló antes de que el correo saliera. | Nada: un comprobante anulado no se envía. |
+| *Sin registro de envío* | El comprobante es anterior a esta función, o su PDF todavía no existe. | Si está **Generado**, se puede reenviar. |
+
+**Cómo utilizarla**
+
+1. Mira el **Destinatario** y pregunta al residente si esa es su dirección.
+2. Pulsa **Reenviar correo**.
+3. En **Correo** aparece la dirección del último envío. Déjala, o escribe otra.
+4. Pulsa **Reenviar correo**. **Cancelar** te devuelve al detalle sin hacer nada.
+5. Vuelves al detalle con el mensaje *Correo en cola para* y la dirección, *Sale en un minuto.* El bloque **Correo** muestra **En cola**.
+6. Un par de minutos después, vuelve a abrir el comprobante: el estado pasa a **Enviado** o a **No enviado**.
+
+**Cuándo aparece el botón**
+
+Solo en un comprobante **Generado**, que sea la versión más reciente de su pago y cuyo PDF exista. No aparece en un comprobante **Pendiente**, **Fallido** o **Anulado**, ni en una versión anterior.
+
+**Consideraciones**
+
+- Se envía **el mismo correo** que la primera vez, con el mismo PDF.
+- La dirección que escribas vale **solo para ese envío**. Los **Datos de facturación usados** y el PDF no cambian: el PDF sigue mostrando el correo original.
+- El aviso en la app no se vuelve a enviar.
+- El bloque **Correo** muestra solo el **último** envío. Si reenvías a otra dirección, la anterior ya no aparece.
+- Queda registrado quién reenvió cada comprobante y a qué dirección.
+- El PDF lleva la cédula, la dirección y el teléfono del pagador. Antes de reenviarlo a una dirección distinta, comprueba que es de esa persona.
+- El residente también puede descargar el comprobante desde la app.
 
 ## Comprobante anulado y versiones
 
@@ -252,8 +301,8 @@ Menú **Navegación** → **Reporte Condominios**, pulsa el nombre del condomini
 **El residente no recibió el correo**
 
 1. Busca el comprobante en el listado y mira su **Estado**. Si está en *Pendiente*, todavía no se ha enviado: espera un par de minutos.
-2. Si está en *Generado*, abre el detalle y revisa el **Correo** en **Datos de facturación usados**: el PDF se envió a esa dirección. Pide al residente que mire también la carpeta de correo no deseado.
-3. Si el correo está mal escrito, el residente puede descargar el comprobante desde la app. También puedes abrir el PDF desde el detalle y enviárselo tú.
+2. Si está en *Generado*, abre el detalle y mira el bloque **Correo**: dice a qué dirección se envió y si salió.
+3. Si la dirección está mal o el correo no salió, pulsa **Reenviar correo** (ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo)).
 
 **Los datos del comprobante están mal**
 

@@ -501,6 +501,35 @@ sudo crontab -u www-data -e
 - [ ] Los comprobantes fallidos anteriores a la 7056 no muestran el motivo
   (bloque "Último error"): solo el botón.
 
+### Estado del correo del comprobante y reenvío (SPEC 150)
+- [ ] **`drush updb`** después de subir el código, y luego `drush cc all`
+  (`scripts/deploy.sh` hace las dos cosas). `drush updb --no` debe listar la
+  **7057**, que añade `mail_to`, `mail_status` y `mail_time` a
+  `myapi_payment_receipts`. Va después de la 7056.
+
+  A diferencia de la 7056, un hueco entre el código y el update no rompe
+  nada: el correo sale igual y cada estado que no se pudo guardar deja un
+  error en el watchdog ("the mail status … could not be stored").
+- [ ] Comprobar las columnas:
+
+  ```bash
+  drush sqlq "SHOW COLUMNS FROM dr_myapi_payment_receipts LIKE 'mail%'"
+  ```
+- [ ] No hay enlace de menú ni permiso nuevo: el bloque **Correo** y el botón
+  *Reenviar correo* salen en el detalle del comprobante para `administrator`
+  y `backend`.
+- [ ] Los correos que ya estén en la cola al desplegar salen como siempre,
+  pero no dejan estado: sus comprobantes siguen en "Sin registro de envío".
+- [ ] Comprobar: verificar un pago; un par de minutos después el detalle del
+  comprobante muestra **Enviado**, con la dirección y la fecha.
+- [ ] Comprobar: en un comprobante **Generado**, pulsar *Reenviar correo*,
+  cambiar la dirección y enviar; el correo llega con el PDF y el detalle
+  muestra la dirección nueva. Los **Datos de facturación usados** no cambian.
+- [ ] Comprobar: un comprobante anterior a la 7057 muestra "Sin registro de
+  envío" y se puede reenviar.
+- [ ] Comprobar: `…/payment-receipts/<id>/resend` de un comprobante
+  **Anulado** responde 404, y con `administrador edificio`, 403.
+
 ### Roles
 - [ ] Revisar los permisos de `administrador edificio` y la advertencia en
   `admin/reports/status`.

@@ -1,7 +1,8 @@
 # Payment receipts list and detail (back office)
 
-Three read-only pages over `myapi_payment_receipts` (SPEC 146), plus one
-action, the retry of a receipt whose PDF failed (SPEC 149):
+Three read-only pages over `myapi_payment_receipts` (SPEC 146), plus two
+actions: the retry of a receipt whose PDF failed (SPEC 149) and the resend of
+its mail (SPEC 150):
 
 | Path | What |
 |---|---|
@@ -9,6 +10,7 @@ action, the retry of a receipt whose PDF failed (SPEC 149):
 | **`admin/content/payment-receipts/<id>`** | Detail of one receipt: its data, the billing data it was issued with, and links to the PDF, the payment, the unit and the payer |
 | **`admin/content/payment-receipts/csv`** | The filtered list as a CSV download, not paginated |
 | **`admin/content/payment-receipts/<id>/retry`** | Confirmation form of *Reintentar*: generates the PDF again (SPEC 149) |
+| **`admin/content/payment-receipts/<id>/resend`** | Form of *Reenviar correo*: enqueues the receipt mail again (SPEC 150) |
 
 Since SPEC 140 every verified payment issues a receipt, and since SPEC 145 a
 payment can have several versions. Before these pages the operator could only
@@ -17,9 +19,10 @@ billing data a receipt used without querying the database.
 
 They are pages for the operator, not API endpoints: they return HTML (or a CSV
 file), never the JSON envelope, and **no endpoint under `api/v1/` is involved or
-changed by them**. The only thing these pages change is the retry of SPEC 149.
-Nothing here creates, resends or voids a receipt, or regenerates one that
-already has its PDF, and there is no AJAX.
+changed by them**. The only things these pages change are the retry of SPEC
+149 and the resend of SPEC 150. Nothing here creates or voids a receipt,
+changes its billing data, or regenerates one that already has its PDF, and
+there is no AJAX.
 
 ---
 
@@ -27,9 +30,9 @@ already has its PDF, and there is no AJAX.
 
 | File | Role |
 |------|------|
-| `myapi.module` | Four `hook_menu()` entries. Glue only. |
-| `includes/myapi.payment_receipts_admin.inc` | The whole feature: GET-parameter validation, the single filtered query, the filter form, the table, the detail and its blocks, the CSV, and the retry's confirmation form and messages. Loaded by the `file` key of the four menu entries. |
-| `includes/myapi.payment_receipt_issue.inc` | Reused: `myapi_payment_receipt_retry_allowed()` and `myapi_payment_receipt_retry()` ([payment-receipt-issue.md](payment-receipt-issue.md)). |
+| `myapi.module` | Five `hook_menu()` entries. Glue only. |
+| `includes/myapi.payment_receipts_admin.inc` | The whole feature: GET-parameter validation, the single filtered query, the filter form, the table, the detail and its blocks, the CSV, the retry's confirmation form and messages, and the resend form. Loaded by the `file` key of the five menu entries. |
+| `includes/myapi.payment_receipt_issue.inc` | Reused: `myapi_payment_receipt_retry_allowed()` and `myapi_payment_receipt_retry()`; `myapi_payment_receipt_resend_allowed()`, `_resend_default_to()` and `_resend_mail()` ([payment-receipt-issue.md](payment-receipt-issue.md)). |
 | `includes/myapi.payments_admin.inc` | Reused: `myapi_payments_admin_csv_cell()` (formula escape), `_effective_condominium()`, `_option_label()`, `_text_label()` and the CSV batch size. |
 | `includes/myapi.payment_receipt.inc` | Reused: the five `MYAPI_PAYMENT_RECEIPT_STATUS_*` constants, `myapi_payment_receipt_load()` and `myapi_payment_receipt_number_label()`. |
 | `includes/myapi.payment_billing.inc` | Reused: `MYAPI_PAYMENT_BILLING_KEYS` and `myapi_payment_billing_decode_snapshot()`. It also carries the "Ver comprobante" link of the payment form ([payment-billing-form.md](payment-billing-form.md#the-block)). |
@@ -37,7 +40,8 @@ already has its PDF, and there is no AJAX.
 | `css/myapi.claims.css` | The shared filter row, under `.myapi-payment-receipts-filters`. The CSV button reuses `.myapi-payments-actions` and `.myapi-payments-csv`. |
 
 After deploying, run `drush updb` and `drush cc all`: SPEC 149 adds two
-columns with `myapi_update_7056()` and one route.
+columns with `myapi_update_7056()` and one route, and SPEC 150 three columns
+with `myapi_update_7057()` and another route.
 
 ---
 
@@ -51,7 +55,7 @@ columns with `myapi_update_7056()` and one route.
 | `administrador edificio` | **No — 403** |
 | Anybody else | **403** |
 
-The four routes use `myapi_payments_admin_access()`, the access function of
+The five routes use `myapi_payments_admin_access()`, the access function of
 the payments report (SPEC 132): the question is the same, "may this account see
 the financial back office?".
 
@@ -204,6 +208,8 @@ names no receipt, answers **404**.
 | Último error | Only when `last_error` is not null (SPEC 149): the date of the attempt (`d/m/Y H:i`), a fixed sentence and the text of `last_error`, escaped. With the *Reintentar* button on the page the sentence is "No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle."; without it (an earlier version that holds an error), "No se pudo generar el PDF. Avise a soporte con este detalle." |
 | *Reintentar* | Only when the receipt may be retried (below). A link to the confirmation form |
 | PDF | "Abrir PDF", the `file_create_url()` of the file of `pdf_fid`. Without `pdf_fid`, or without its file: "PDF no disponible" |
+| Correo | The last send of the receipt mail (SPEC 150): *Destinatario* (`mail_to`, escaped), *Estado* and *Fecha* (`mail_time`, `d/m/Y H:i`). Without `mail_status`, one line: "Sin registro de envío" |
+| *Reenviar correo* | Only when the mail may be resent (below). A link to the form |
 | Datos de facturación usados | Names, last names, ID or RUC, e-mail, address and phone of `billing_snapshot`, each one escaped. Invalid JSON: "Datos no disponibles" |
 | Relacionados | Payment, unit and user (below) |
 | Otras versiones de este pago | Version, status, date and PDF `Sí`/`No` of the other rows with the same `payment_nid`, each linked to its own detail. The block is absent when there are none |
@@ -221,6 +227,19 @@ names no receipt, answers **404**.
   link opens the PDF with the "ANULADO" mark.
 - The page does not say where the billing data came from (the payment's block,
   the unit's billing data or the profile): that is not stored.
+- The states of the "Correo" block:
+
+  | `mail_status` | Label |
+  |---|---|
+  | `queued` | En cola |
+  | `sent` | Enviado, with the note "El servidor de correo lo aceptó. No confirma que haya llegado a la bandeja." |
+  | `failed` | No enviado |
+  | `skipped` | Sin dirección válida |
+  | `cancelled` | Cancelado |
+
+  A missing address or date prints `—`. The block describes the **last** send
+  only; when each state is written is in
+  [payment-receipt-issue.md](payment-receipt-issue.md#state-of-the-mail-spec-150).
 
 ---
 
@@ -264,9 +283,62 @@ there on reload. The number and the security code never change. The rows, the
 lock and the watchdog entry of each result are in
 [payment-receipt-issue.md](payment-receipt-issue.md).
 
-**Not here:** resending the mail of a receipt that already has its PDF (SPEC
-150), regenerating a `generated` receipt, retrying several at once, and an
-error column in the list or the CSV.
+**Not here:** regenerating a `generated` receipt, retrying several at once,
+and an error column in the list or the CSV. Resending the mail of a receipt
+that already has its PDF is the next section.
+
+---
+
+## Resend — `admin/content/payment-receipts/<id>/resend` (SPEC 150)
+
+For "the receipt never reached me". The operator sees in the "Correo" block
+which address the mail went to and whether it left, and sends it again, to the
+same address or to another one.
+
+**When the button shows.** The three conditions at once
+(`myapi_payment_receipt_resend_allowed()`):
+
+| Condition | Why |
+|---|---|
+| The row is the highest version of its payment | An earlier version is never mailed again |
+| The status is `generated` | A voided receipt is never mailed (SPEC 145) |
+| The file of the PDF exists | There is something to attach |
+
+It does not depend on `mail_status`: a receipt from before SPEC 150, with "Sin
+registro de envío", can be resent. In any other case (`pending`, `failed`,
+`voided`, `superseded`, an earlier version, a missing file) the button is
+absent and the route answers **404**, as it does for an id that is not a
+positive integer or names no receipt.
+
+**What it does.**
+
+1. `GET` shows a form with one field, **Correo**, loaded with `mail_to` or,
+   when that is null, with the e-mail of `billing_snapshot`. The operator can
+   change it. *Cancelar* goes back to the detail.
+2. The address is required and validated with `valid_email_address()`:
+   "El correo no es válido."
+3. The action travels by `POST` with the form token. The submit calls
+   `myapi_payment_receipt_resend_mail()`, which enqueues the same mail as the
+   first send: same text, same PDF attached, the payer's language.
+4. The row is left with the new `mail_to`, `mail_status = queued` and
+   `mail_time`.
+5. The operator lands on the detail with "Correo en cola para *address*. Sale
+   en un minuto." If the mail could not be enqueued (the receipt was voided
+   while the form was open, or the queue failed): "No se pudo poner el correo
+   en cola. Vuelva a abrir el comprobante e inténtelo de nuevo.", as an error.
+6. Each resend leaves a watchdog entry with the operator's `uid`, the receipt
+   id and the address.
+
+- **The address is valid for that one send.** `billing_snapshot` and the PDF
+  do not change, so the PDF still prints the original e-mail.
+- **The push is not sent again.**
+- **The mail leaves on the next run of the mail queue** and the block then
+  moves from "En cola" to "Enviado" or "No enviado" on reload.
+
+**Not here:** resending the push, a history of every send, knowing whether the
+mail was delivered or opened, changing the billing data of an issued receipt,
+a mail column in the list or the CSV, resending from the app, and access for
+`administrador edificio`.
 
 ---
 
@@ -321,6 +393,14 @@ cached, `fputcsv()` with an empty escape character. File name:
   characters.
 - **The retry renders the PDF inside the request**, one or two seconds. It is
   a one-off action behind a confirmation.
+- **The PDF carries an ID number, an address and a phone, and the resend can
+  send it to any address.** Only `administrator` and `backend` can, and they
+  can already download it. Each resend is in the watchdog with the operator
+  and the address.
+- **"Enviado" does not guarantee the mail reached the inbox.** It is the most
+  the mail server reports, and the block says so.
+- **Two resends close together:** the block shows the one that finished last.
+  Only the last send is stored.
 
 ---
 
@@ -350,10 +430,21 @@ cached, `fputcsv()` with an empty escape character. File name:
     `<script>` in it escaped, its place under "Comprobante";
     the button only with the three conditions, never on an earlier version;
     the 404s of the route; the confirmation form; the access callback; each
-    of the five messages; the submit's redirect.
+    of the five messages; the submit's redirect;
+  - the mail block and the resend (SPEC 150): the five labels; recipient,
+    state and date; the note under "Enviado" and only there; the dashes of a
+    send without address; a `<script>` in the address escaped; the one line
+    without `mail_status`; the block under "PDF" and the button under it;
+    the button and the route only for a current `generated` receipt with its
+    file on disk, never on an earlier version; the 404s; the access callback;
+    the form's default address from `mail_to` or from the snapshot; an
+    invalid address rejected with nothing enqueued; the submit's mail item,
+    row, message, watchdog entry and redirect; `billing_snapshot`, the PDF
+    and the status untouched and no push; a receipt voided before the submit;
+    a queue that fails.
 - `tests/unit/PaymentBillingFormTest.php`: the "Ver comprobante" link of the
   payment form.
-- `tests/unit/ModuleContractTest.php`: the four routes and the include.
+- `tests/unit/ModuleContractTest.php`: the five routes and the include.
 
 The page callbacks, the filter form and the streaming only assemble those
 pieces around Drupal and are checked by hand on the local site.

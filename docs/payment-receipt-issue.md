@@ -8,7 +8,8 @@ Downloading the receipt and showing it in the app's payment detail are point 4,
 not this spec. Since SPEC 145 the same worker also renders the voided PDF of a
 cancelled payment, and the emission re-issues the receipt when that payment is
 completed again. Since SPEC 149 a failed attempt stores its reason on the row,
-and an operator can generate the PDF again from the back office.
+and an operator can generate the PDF again from the back office. Since SPEC
+150 the row records the last send of the mail, and an operator can resend it.
 
 - File: `includes/myapi.payment_receipt_issue.inc`, declared in `myapi.info`.
 - Data model: `docs/payment-receipt-model.md` (SPEC 138).
@@ -366,6 +367,7 @@ Queue item params (all values already escaped):
 ```php
 [
   'lang'        => 'es',
+  'receipt_id'  => 812,   // SPEC 150: not printed, read by the result callback
   'receipt_fid' => 5531,
   'filename'    => 'comprobante-000277.pdf',
   'number'      => '000277',
@@ -377,6 +379,83 @@ Queue item params (all values already escaped):
   'payer_name'  => 'Ana Muñoz Peñafiel',
 ]
 ```
+
+The item also carries `'result_callback' => 'myapi_payment_receipt_mail_result'`
+(below).
+
+### State of the mail (SPEC 150)
+
+The row keeps the **last** send in `mail_to`, `mail_status` and `mail_time`
+([payment-receipt-model.md](payment-receipt-model.md)), so the back office can
+answer "did the mail leave, and to which address?" without the watchdog.
+
+| Moment | Written by | `mail_status` |
+|---|---|---|
+| The mail is enqueued (after the PDF is stored, or on a resend) | `myapi_payment_receipt_issue_enqueue_mail()` | `queued` |
+| There is no address, or it is not valid | the same | `skipped`; nothing is enqueued |
+| The queue item cannot be created | the same | `failed` |
+| The mail server accepted the message | `myapi_payment_receipt_mail_result()` | `sent` |
+| The third attempt of the mail queue failed | the same | `failed` |
+| The formatter cancelled it: the receipt was voided (SPEC 145) | the same | `cancelled` |
+
+- **`queued` is written before the item is created**, so an outcome that
+  arrives right away is never overwritten by it.
+- **A failed attempt that will be retried writes nothing:** the row stays
+  `queued` until the send has a final outcome.
+- **`sent` is what the mail server said.** Delivery and opening are not known.
+- **The record never costs the mail.** A write that fails (the columns do not
+  exist until `myapi_update_7057()` runs) is logged as an error and the mail
+  is enqueued or sent anyway.
+- **A voided PDF records nothing:** it is never mailed.
+
+**How the outcome comes back.** `includes/myapi.mail_queue.inc` stays generic
+transport. `myapi_mail_queue_enqueue($key, $to, $params, $result_callback = NULL)`
+stores the name of a function in the item, and when the send has a final
+outcome the worker calls it with the item and `sent`, `failed` or `cancelled`
+(`MYAPI_MAIL_RESULT_*`):
+
+- Only a string that starts with `myapi_` and names an existing function is
+  called. The name travels serialized in the queue table, so anything else is
+  ignored in silence.
+- An exception (any `Throwable`) inside the function is logged and changes
+  nothing about the mail: it is neither lost nor sent again.
+- Items without a callback, including those already enqueued at deploy time,
+  are processed as before. No other mail of the module uses it.
+- The callback must live in a file the cron request has loaded:
+  `myapi_cron_queue_info()` loads `myapi.payment_receipt_issue.inc`.
+
+### Operator's resend — `myapi_payment_receipt_resend_mail($receipt_id, $to)` (SPEC 150)
+
+Called by the *Reenviar correo* form of the receipt's detail
+([payment-receipts-list.md](payment-receipts-list.md)). It enqueues **the same
+mail** through the same function as the first send: same text, same PDF, the
+payer's language, the mail queue and its three attempts. Only the address is
+the operator's.
+
+The mail may be resent when `myapi_payment_receipt_resend_allowed($receipt)`
+is `TRUE`, the three conditions at once:
+
+| Condition | Why |
+|---|---|
+| The row is the highest version of its payment | An earlier version is never mailed again |
+| The status is `generated` | A voided receipt is never mailed (SPEC 145); the others have no PDF |
+| The file of `pdf_fid` exists on disk | There is something to attach |
+
+- It returns `TRUE` when the mail was enqueued and never throws. An address
+  that fails `valid_email_address()`, or a receipt that fails the three
+  conditions, enqueues nothing and writes nothing.
+- The row is left with the new `mail_to`, `queued` and `mail_time`.
+  **`billing_snapshot`, the PDF and the status are not touched:** the address
+  is valid for that one send.
+- **The push is not sent again.**
+- **Watchdog.** `Payment receipt @id: mail resent by user @uid to @to.`
+  (`WATCHDOG_INFO`), or an error with the same three values when the item
+  could not be created.
+- **Two resends close together.** Each one ends on its own; the row shows the
+  address and the outcome of the one that finished last.
+- `myapi_payment_receipt_resend_default_to($receipt)` is the address the form
+  starts with: `mail_to`, or the snapshot's e-mail on a row with no send
+  recorded.
 
 ---
 
@@ -496,6 +575,12 @@ An automatic sweep for this is out of scope.
    names two columns the table does not have: every receipt generated in that
    window fails and is retried by the queue. Rows from before the update keep
    both columns `NULL`: an old `failed` shows no reason.
+6. **SPEC 150: `drush updb` and `drush cc all`.** `myapi_update_7057()` adds
+   `mail_to`, `mail_status` and `mail_time`, and there is one new route.
+   Unlike the 7056, a gap between the code and the update breaks nothing: the
+   mail still leaves, and each state that could not be stored is one error in
+   the watchdog. Rows from before the update show "Sin registro de envío" and
+   can be resent.
 
 Locally, `make queue` drains the three queues in that order; the receipt
 queue's `queue-run` releases the parked retries first.
@@ -596,6 +681,26 @@ queue's `queue-run` releases the parked retries first.
   receipt); a row that changes during the render goes back to the queue. It
   never throws when the lock, the read or the write fails. One watchdog entry
   with the operator's uid and the result.
+
+- **State of the mail (SPEC 150):** `queued` with the snapshot's address or
+  the account's; `skipped` without an address or with an invalid one, kept as
+  tried and cut to the column; nothing recorded for a voided PDF; `failed`
+  when the item cannot be created. Through the real mail worker: `sent`,
+  `failed` after the last attempt and `cancelled`, and still `queued` after an
+  attempt that will be retried. `cancelled` lands on a voided row; the result
+  stores the address of the item that finished; an item without a receipt id,
+  or an outcome that is not one of the three, writes nothing; a state that
+  cannot be stored is logged and the mail is enqueued anyway.
+
+`tests/unit/MailQueueResultCallbackTest.php` covers the result callback of the
+mail queue (SPEC 150): the item with and without it; `sent`, `failed` only
+after the third attempt and `cancelled`; nothing on an attempt that is
+requeued; a missing function, one without the `myapi_` prefix, a built-in and
+a value that is not a string are never called; an exception or an `Error`
+inside the callback neither loses nor repeats the mail.
+
+`tests/unit/PaymentReceiptsAdminPageTest.php` covers the resend (SPEC 150):
+see [payment-receipts-list.md](payment-receipts-list.md#tests).
 
 `tests/unit/PaymentReceiptVoidTest.php` covers `myapi_payment_receipt_void()`
 and its call from `hook_node_update()` (SPEC 145).
