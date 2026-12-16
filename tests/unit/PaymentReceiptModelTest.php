@@ -235,4 +235,41 @@ class PaymentReceiptModelTest extends TestCase {
     $this->assertStringContainsString("db_add_field('myapi_payment_receipts', \$field, \$schema['fields'][\$field])", $body);
   }
 
+  /**
+   * SPEC 150. The three columns describe the last send and must be nullable:
+   * rows created before the update, and rows without a PDF, hold NULL.
+   */
+  public function testSchemaDeclaresTheThreeNullableMailColumns() {
+    $fields = myapi_schema()['myapi_payment_receipts']['fields'];
+
+    $this->assertSame('varchar', $fields['mail_to']['type']);
+    $this->assertSame(254, $fields['mail_to']['length']);
+    $this->assertFalse($fields['mail_to']['not null']);
+
+    $this->assertSame('varchar', $fields['mail_status']['type']);
+    $this->assertSame(16, $fields['mail_status']['length']);
+    $this->assertFalse($fields['mail_status']['not null']);
+    $this->assertArrayNotHasKey('default', $fields['mail_status']);
+
+    $this->assertSame('int', $fields['mail_time']['type']);
+    $this->assertFalse($fields['mail_time']['not null']);
+  }
+
+  /**
+   * Read as text, like the 7056 test above. It also pins that the update does
+   * not backfill: nothing in it writes to existing rows.
+   */
+  public function testUpdate7057AddsTheThreeColumnsFromTheSchemaAndIsGuarded() {
+    $source = file_get_contents(__DIR__ . '/../../myapi.install');
+    $start = strpos($source, 'function myapi_update_7057()');
+    $this->assertNotFalse($start, 'myapi_update_7057() must exist in myapi.install');
+    $body = substr($source, $start);
+
+    $this->assertStringContainsString("drupal_get_schema_unprocessed('myapi', 'myapi_payment_receipts')", $body);
+    $this->assertStringContainsString("['mail_to', 'mail_status', 'mail_time']", $body);
+    $this->assertStringContainsString("db_field_exists('myapi_payment_receipts', \$field)", $body);
+    $this->assertStringContainsString("db_add_field('myapi_payment_receipts', \$field, \$schema['fields'][\$field])", $body);
+    $this->assertStringNotContainsString('db_update(', $body);
+  }
+
 }

@@ -538,6 +538,23 @@ function myapi_schema() {
         'type'        => 'int',
         'not null'    => FALSE,
       ],
+      'mail_to' => [
+        'description' => 'Address the receipt mail was last sent to, or was last tried on (SPEC 150). NULL on rows created before SPEC 150 and while there is no PDF.',
+        'type'        => 'varchar',
+        'length'      => 254,
+        'not null'    => FALSE,
+      ],
+      'mail_status' => [
+        'description' => "State of the last receipt mail: 'queued', 'sent', 'failed', 'skipped' or 'cancelled' (SPEC 150). NULL when no send was recorded.",
+        'type'        => 'varchar',
+        'length'      => 16,
+        'not null'    => FALSE,
+      ],
+      'mail_time' => [
+        'description' => 'Unix timestamp of the last change of mail_status. NULL together with it.',
+        'type'        => 'int',
+        'not null'    => FALSE,
+      ],
       'created' => [
         'description' => 'Unix timestamp when the version was created.',
         'type'        => 'int',
@@ -5919,4 +5936,32 @@ function myapi_update_7056() {
   }
 
   return t('SPEC 149: columnas creadas en myapi_payment_receipts: @fields.', ['@fields' => implode(', ', $added)]);
+}
+
+/**
+ * SPEC 150: adds myapi_payment_receipts.mail_to, mail_status and mail_time.
+ *
+ * Whether the receipt mail left, and to which address, used to live only in
+ * the watchdog. These three columns keep the last send on the row so the back
+ * office can show it. All are nullable and existing rows are not filled in:
+ * there is no source to recover the outcome of a past send from.
+ *
+ * Idempotent: each column is added only when it does not exist.
+ */
+function myapi_update_7057() {
+  $schema = drupal_get_schema_unprocessed('myapi', 'myapi_payment_receipts');
+  $added = [];
+
+  foreach (['mail_to', 'mail_status', 'mail_time'] as $field) {
+    if (!db_field_exists('myapi_payment_receipts', $field)) {
+      db_add_field('myapi_payment_receipts', $field, $schema['fields'][$field]);
+      $added[] = $field;
+    }
+  }
+
+  if (!$added) {
+    return t('SPEC 150: las columnas de correo de myapi_payment_receipts ya existían; nada que hacer.');
+  }
+
+  return t('SPEC 150: columnas creadas en myapi_payment_receipts: @fields.', ['@fields' => implode(', ', $added)]);
 }
