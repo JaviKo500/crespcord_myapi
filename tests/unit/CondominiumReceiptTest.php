@@ -241,6 +241,86 @@ class CondominiumReceiptTest extends TestCase {
     }
   }
 
+  // --- Condominium form ----------------------------------------------------
+
+  /**
+   * The slice of the 'condominio' node form the alter touches.
+   */
+  private function condominiumForm($node): array {
+    return [
+      '#node' => $node,
+      'field_receipt_start_number' => [
+        '#weight'   => 7,
+        '#language' => LANGUAGE_NONE,
+        LANGUAGE_NONE => [
+          0 => ['value' => ['#type' => 'textfield', '#description' => 'Solo se aplica al emitir el primer comprobante.']],
+        ],
+      ],
+    ];
+  }
+
+  public function testNewCondominiumFormHasNoBlock(): void {
+    $form = $this->condominiumForm((object) ['type' => 'condominio']);
+    $before = $form;
+
+    myapi_condominium_receipt_form_alter($form);
+
+    $this->assertSame($before, $form);
+  }
+
+  public function testFormWithCounterShowsLastNumberAndDisablesStartNumber(): void {
+    myapi_test_db_seed(['myapi_receipt_sequences' => [
+      ['condominium_nid' => 10, 'last_number' => 26, 'changed' => 1],
+    ]]);
+    $form = $this->condominiumForm($this->completeCondominium());
+
+    myapi_condominium_receipt_form_alter($form);
+
+    $block = $form['myapi_condominium_receipt'];
+    $this->assertSame('fieldset', $block['#type']);
+    $this->assertSame('Comprobantes de pago', $block['#title']);
+    $this->assertLessThan(7, $block['#weight']);
+    $this->assertStringContainsString('Último comprobante emitido: 000026', $block['last_number']['#markup']);
+    $this->assertArrayNotHasKey('missing', $block);
+
+    $this->assertTrue($form['field_receipt_start_number']['#disabled']);
+    $this->assertSame(
+      'Ya no se puede cambiar: el condominio ya emitió comprobantes.',
+      $form['field_receipt_start_number'][LANGUAGE_NONE][0]['value']['#description']
+    );
+  }
+
+  public function testFormWithoutCounterKeepsStartNumberEditable(): void {
+    $form = $this->condominiumForm($this->completeCondominium());
+
+    myapi_condominium_receipt_form_alter($form);
+
+    $this->assertStringContainsString(
+      'Este condominio todavía no ha emitido comprobantes. El primero llevará el número inicial indicado abajo.',
+      $form['myapi_condominium_receipt']['last_number']['#markup']
+    );
+    $this->assertArrayNotHasKey('#disabled', $form['field_receipt_start_number']);
+    $this->assertSame(
+      'Solo se aplica al emitir el primer comprobante.',
+      $form['field_receipt_start_number'][LANGUAGE_NONE][0]['value']['#description']
+    );
+  }
+
+  public function testFormOfIncompleteCondominiumShowsTheNotice(): void {
+    $node = $this->completeCondominium([
+      'field_ruc'  => [LANGUAGE_NONE => [['value' => ' ']]],
+      'field_logo' => [],
+    ]);
+    $form = $this->condominiumForm($node);
+
+    myapi_condominium_receipt_form_alter($form);
+
+    $this->assertStringContainsString(
+      'Los comprobantes de este condominio saldrán sin: RUC / Cédula, Logo. Complete esos datos en este formulario.',
+      $form['myapi_condominium_receipt']['missing']['#markup']
+    );
+  }
+
   public static function editPermissions(): array {
     return [
       'may edit'     => [TRUE],

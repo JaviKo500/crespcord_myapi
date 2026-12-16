@@ -2652,6 +2652,21 @@ function myapi_form_pagos_node_form_alter(&$form, &$form_state, $form_id) {
 }
 
 /**
+ * Implements hook_form_FORM_ID_alter() for the 'condominio' node form
+ * (SPEC 151).
+ *
+ * Glue only, same criterion as the alters above: the include is loaded and
+ * the actual work — the "Comprobantes de pago" block with the last receipt
+ * number and the incomplete data notice, and disabling the start number once
+ * the condominium has a counter — is delegated entirely to
+ * includes/myapi.condominium_receipt.inc.
+ */
+function myapi_form_condominio_node_form_alter(&$form, &$form_state, $form_id) {
+  module_load_include('inc', 'myapi', 'includes/myapi.condominium_receipt');
+  myapi_condominium_receipt_form_alter($form);
+}
+
+/**
  * Releases the area lock the reservation node form may be holding (SPEC 135).
  *
  * Called from myapi_node_insert() and myapi_node_update() once a 'reservation'

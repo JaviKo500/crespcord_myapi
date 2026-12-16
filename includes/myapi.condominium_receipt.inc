@@ -221,3 +221,81 @@ function myapi_condominium_receipt_name($condominium) {
 
   return check_plain($title);
 }
+
+/**
+ * Adds the "Comprobantes de pago" block to the 'condominio' node form.
+ *
+ * Only when editing an existing condominium; a new one has neither a counter
+ * nor saved data to judge. The block carries the last receipt number (or that
+ * there is none yet) and, when the condominium lacks receipt data, the notice
+ * listing it. What is judged is the saved node, the one a receipt issued right
+ * now would print.
+ *
+ * Once the condominium has a counter, "Número inicial de comprobantes" is
+ * disabled with a note: the field is read only when the counter row is created
+ * (SPEC 138), so editing it afterwards has no effect. A disabled element keeps
+ * its stored value on save.
+ *
+ * Everything is markup inside the form, not drupal_set_message(), and nothing
+ * here stops the form from being saved. A failure while working any of it out
+ * is logged and the form is shown without the block.
+ *
+ * @param array $form
+ *   The node form.
+ */
+function myapi_condominium_receipt_form_alter(array &$form) {
+  $node = $form['#node'] ?? NULL;
+  if (!$node || empty($node->nid)) {
+    return;
+  }
+
+  try {
+    $last_number = myapi_condominium_receipt_last_number($node->nid);
+    $notice = myapi_condominium_receipt_form_notice(myapi_condominium_receipt_missing($node));
+  }
+  catch (Throwable $e) {
+    watchdog('myapi', 'Condominium receipt block failed for node @nid: @message', [
+      '@nid'     => (int) $node->nid,
+      '@message' => $e->getMessage(),
+    ], WATCHDOG_ERROR);
+
+    return;
+  }
+
+  $form['myapi_condominium_receipt'] = [
+    '#type'        => 'fieldset',
+    '#title'       => 'Comprobantes de pago',
+    '#collapsible' => FALSE,
+  ];
+  // The block reads "el número inicial indicado abajo": keep it right above
+  // that field wherever the bundle's field order puts it.
+  if (isset($form['field_receipt_start_number']['#weight'])) {
+    $form['myapi_condominium_receipt']['#weight'] = $form['field_receipt_start_number']['#weight'] - 0.5;
+  }
+
+  $form['myapi_condominium_receipt']['last_number'] = [
+    '#markup' => '<p class="myapi-condominium-receipt-last-number">'
+      . check_plain(myapi_condominium_receipt_last_number_text($last_number)) . '</p>',
+  ];
+
+  if ($notice !== '') {
+    $form['myapi_condominium_receipt']['missing'] = [
+      '#markup' => '<p class="myapi-condominium-receipt-missing"><strong>'
+        . check_plain($notice) . '</strong></p>',
+    ];
+  }
+
+  if ($last_number !== NULL && isset($form['field_receipt_start_number'])) {
+    $note = 'Ya no se puede cambiar: el condominio ya emitió comprobantes.';
+    $form['field_receipt_start_number']['#disabled'] = TRUE;
+
+    // The description a number widget shows lives on its 'value' element.
+    $language = $form['field_receipt_start_number']['#language'] ?? LANGUAGE_NONE;
+    if (isset($form['field_receipt_start_number'][$language][0]['value'])) {
+      $form['field_receipt_start_number'][$language][0]['value']['#description'] = $note;
+    }
+    else {
+      $form['field_receipt_start_number']['#description'] = $note;
+    }
+  }
+}
