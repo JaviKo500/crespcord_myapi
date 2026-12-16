@@ -541,6 +541,23 @@ class BillingDataAdminPageTest extends TestCase {
    * The filter form and the page.
    * ---------------------------------------------------------------------- */
 
+  /**
+   * The page shows document numbers, emails and addresses of every user: the
+   * route must keep the access of the financial back office (decision 6).
+   * ModuleContractTest only asks for SOME access callback.
+   */
+  public function testTheRouteHasTheAccessOfTheFinancialBackOffice() {
+    $items = myapi_menu();
+
+    $route = $items['admin/content/billing-data'];
+    $this->assertSame('myapi_payments_admin_access', $route['access callback']);
+    $this->assertSame($items['admin/content/payment-receipts']['access callback'], $route['access callback']);
+    $this->assertSame('myapi_billing_data_admin_page', $route['page callback']);
+    $this->assertSame('includes/myapi.billing_data_admin.inc', $route['file']);
+    $this->assertSame(MENU_NORMAL_ITEM, $route['type']);
+    $this->assertSame('Datos de facturación', $route['title']);
+  }
+
   public function testTheClearLinkGoesToTheListWithoutFilters() {
     $_GET = ['status' => 'all', 'user' => 'xyz', 'unit' => '302'];
 

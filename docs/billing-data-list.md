@@ -167,7 +167,9 @@ are two ways out:
     filter, the two columns of the unit filter, the six of the user filter,
     typed wildcards searched literally;
   - the *Limpiar* link, which carries no query string, and the options of the
-    *Estado* select.
+    *Estado* select;
+  - the route: its access callback, the one of the payments report and the
+    receipts list, its page callback, its file and its menu type.
 - `tests/unit/ModuleContractTest.php`: the route and the include.
 
 The page callback and the filter form only assemble those pieces around Drupal
