@@ -1,6 +1,6 @@
 # SPEC 151 — Avisos de datos fiscales incompletos y numeración de comprobantes por condominio
 
-> **Estado:** Approved · **Depende de:** SPEC 138 (campos fiscales del condominio, `field_receipt_start_number` y tabla `myapi_receipt_sequences`), SPEC 139 (qué imprime el PDF y qué logo acepta), SPEC 144 (bloque "Datos de facturación" del formulario de pago), SPEC 146 (listado de comprobantes) · **Fecha:** 2026-12-16
+> **Estado:** Implemented · **Depende de:** SPEC 138 (campos fiscales del condominio, `field_receipt_start_number` y tabla `myapi_receipt_sequences`), SPEC 139 (qué imprime el PDF y qué logo acepta), SPEC 144 (bloque "Datos de facturación" del formulario de pago), SPEC 146 (listado de comprobantes) · **Fecha:** 2026-12-16
 >
 > **Objetivo:** Que el operador sepa, antes de que se emita un comprobante, que al condominio le faltan RUC, dirección, teléfono o logo, y que vea en el formulario del condominio cuál fue el último número de comprobante emitido.
 
@@ -94,23 +94,23 @@ Encima de los filtros, un bloque plegado (`fieldset` colapsado): "Condominios co
 
 Automáticos (`make test`, `make stan`):
 
-- [ ] Un condominio con los cuatro datos no tiene faltantes; con RUC de solo espacios, falta el RUC.
-- [ ] Un logo que no es PNG ni JPEG cuenta como faltante.
-- [ ] El último número sale con el mismo formato de seis dígitos que el PDF; sin fila en `myapi_receipt_sequences` es `NULL`.
-- [ ] Con contador, "Número inicial de comprobantes" queda deshabilitado; sin contador, editable.
-- [ ] El aviso del pago aparece solo en un pago guardado, con vivienda, sin comprobante y con condominio incompleto.
-- [ ] El enlace al condominio existe solo con permiso de edición.
-- [ ] El bloque del listado no existe cuando ningún condominio está incompleto.
-- [ ] Los nombres de condominio salen escapados.
-- [ ] `ModuleContractTest` y PHPStan pasan.
+- [x] Un condominio con los cuatro datos no tiene faltantes; con RUC de solo espacios, falta el RUC.
+- [x] Un logo que no es PNG ni JPEG cuenta como faltante.
+- [x] El último número sale con el mismo formato de seis dígitos que el PDF; sin fila en `myapi_receipt_sequences` es `NULL`.
+- [x] Con contador, "Número inicial de comprobantes" queda deshabilitado; sin contador, editable.
+- [x] El aviso del pago aparece solo en un pago guardado, con vivienda, sin comprobante y con condominio incompleto.
+- [x] El enlace al condominio existe solo con permiso de edición.
+- [x] El bloque del listado no existe cuando ningún condominio está incompleto.
+- [x] Los nombres de condominio salen escapados.
+- [x] `ModuleContractTest` y PHPStan pasan.
 
 Manuales en local (`make up`):
 
-- [ ] El formulario de un condominio con comprobantes muestra su último número, igual al de la tabla `myapi_receipt_sequences`.
-- [ ] Quitar el logo de un condominio hace aparecer el aviso en su formulario, en un pago pendiente de ese condominio y en el listado.
-- [ ] Completar los cuatro datos hace desaparecer los tres avisos.
-- [ ] Guardar un condominio con el número inicial deshabilitado no cambia su valor ni el contador.
-- [ ] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
+- [x] El formulario de un condominio con comprobantes muestra su último número, igual al de la tabla `myapi_receipt_sequences`.
+- [x] Quitar el logo de un condominio hace aparecer el aviso en su formulario, en un pago pendiente de ese condominio y en el listado.
+- [x] Completar los cuatro datos hace desaparecer los tres avisos.
+- [x] Guardar un condominio con el número inicial deshabilitado no cambia su valor ni el contador.
+- [x] Sin `Warning`, `Notice` ni `Deprecated` en el watchdog.
 
 ---
 

@@ -36,6 +36,7 @@ there is no AJAX.
 | `includes/myapi.payments_admin.inc` | Reused: `myapi_payments_admin_csv_cell()` (formula escape), `_effective_condominium()`, `_option_label()`, `_text_label()` and the CSV batch size. |
 | `includes/myapi.payment_receipt.inc` | Reused: the five `MYAPI_PAYMENT_RECEIPT_STATUS_*` constants, `myapi_payment_receipt_load()` and `myapi_payment_receipt_number_label()`. |
 | `includes/myapi.payment_billing.inc` | Reused: `MYAPI_PAYMENT_BILLING_KEYS` and `myapi_payment_billing_decode_snapshot()`. It also carries the "Ver comprobante" link of the payment form ([payment-billing-form.md](payment-billing-form.md#the-block)). |
+| `includes/myapi.condominium_receipt.inc` | Reused: `myapi_condominium_receipt_list_block()`, the collapsed notice above the filters (SPEC 151). |
 | `includes/myapi.reservation_calendar.inc` | Reused: `myapi_calendar_condominium_options()`, `_positive_int()` and `myapi_reservation_calendar_filter_form_after_build()`. |
 | `css/myapi.claims.css` | The shared filter row, under `.myapi-payment-receipts-filters`. The CSV button reuses `.myapi-payments-actions` and `.myapi-payments-csv`. |
 
@@ -62,6 +63,36 @@ the financial back office?".
 The `administrador edificio` is kept out of the list, the detail, the CSV and
 the retry (decision 2). They can still open the PDFs of their condominiums by their
 `system/files/…` URL (SPEC 143); these pages do not change who can open a PDF.
+
+---
+
+## Condominiums with incomplete data (SPEC 151)
+
+Above the filters of the list, a collapsed fieldset:
+**Condominios con datos incompletos (3)**. Opened, it has one line per
+condominium with what its receipts go out without:
+
+> [Torres del Parque](#): RUC / Cédula, Logo
+
+- A condominium is incomplete when it lacks RUC, address, phone or a logo the
+  PDF can draw ([condominium.md](condominium.md#what-counts-as-missing)).
+- The condominiums evaluated are the ones the **Condominio** filter offers:
+  the published `condominio` nodes, in the same order (by title).
+- The name is escaped and links to `node/<nid>/edit` when the operator may
+  edit the condominium (`node_access('update')`); otherwise it is plain text.
+- With no incomplete condominium the block does not exist.
+- It is markup in the page, not `drupal_set_message()`, and it does not depend
+  on the filters or change the table or the CSV.
+- A failure while building it is logged to the watchdog and the page is shown
+  without it.
+
+The fieldset is outside any form, so the Form API does not process it: the
+`collapsible collapsed` classes and the `drupal.collapse` library are set by
+hand.
+
+Evaluating the logo opens one file per condominium on every load of the list.
+The number of condominiums is low and nothing is cached; if the page becomes
+slow, caching it is another spec.
 
 ---
 
@@ -450,6 +481,12 @@ cached, `fputcsv()` with an empty escape character. File name:
     row, message, watchdog entry and redirect; `billing_snapshot`, the PDF
     and the status untouched and no push; a receipt voided before the submit;
     a queue that fails.
+  - the notice of incomplete condominiums (SPEC 151): absent when every
+    condominium is complete; a collapsed fieldset with the count in its title
+    and one escaped line per condominium, linked only with edit permission; a
+    failure logged and no block.
+- `tests/unit/CondominiumReceiptTest.php`: what a condominium lacks and the
+  line of the notice.
 - `tests/unit/PaymentBillingFormTest.php`: the "Ver comprobante" link of the
   payment form.
 - `tests/unit/ModuleContractTest.php`: the five routes and the include.

@@ -98,6 +98,38 @@ the detail of the payment's current receipt, the row with the highest version:
 - No link for anyone without access to that page, the `administrador edificio`
   included: it would end in a 403.
 
+### The condominium's receipt data (SPEC 151)
+
+The receipt also prints the RUC, address, phone and logo of the condominium,
+and all four are optional there. While the payment has no receipt there is
+still time to complete them, so the block says it:
+
+> El comprobante de este pago saldrá sin: RUC / Cédula, Logo. Son datos del
+> condominio *Nombre*.
+
+The notice shows only when the four conditions hold:
+
+- the payment is saved (not on `node/add/pagos`);
+- it has a unit (`field_vivienda`);
+- it has no receipt yet, in any status;
+- the unit's condominium lacks at least one of the four
+  ([condominium.md](condominium.md#what-counts-as-missing)).
+
+The condominium's name is escaped and links to `node/<nid>/edit` when the
+operator may edit it (`node_access('update')`); otherwise it is plain text.
+The `administrador edificio` sees the notice for their condominiums, which is
+right: they are who can complete the data.
+
+It is markup inside the block (`condominium_notice`, above the prefill
+button), not `drupal_set_message()`, and it never stops saving or verifying
+the payment. The unit and the condominium are resolved with the functions the
+emission uses; a failure is logged and the form opens without the notice
+(`myapi_condominium_receipt_payment_form_notice()` in
+`includes/myapi.condominium_receipt.inc`).
+
+The notice reads today's data and the receipt reads the data at the moment
+its PDF is generated, which is why it says "saldrá sin".
+
 ### Validation
 
 - **Optional.** All six empty (blanks count as empty) is valid and stores
@@ -315,6 +347,11 @@ its own.
     payment, no unit or nothing to show;
   - the "Ver comprobante" link: to the highest version with a receipt and
     access, absent without a receipt or without access;
+  - the condominium notice (SPEC 151): shown for a saved payment with a unit,
+    no receipt and an incomplete condominium; the name escaped, linked only
+    with edit permission; absent on a new payment, without a unit, with a
+    receipt, with a complete condominium, or when the unit or the condominium
+    does not load;
   - prefill: latest non-voided receipt, none, building admin inside and
     outside their condominium, the ajax commands, and the `#process` guard
     that drops the prefill value from a regular POST;

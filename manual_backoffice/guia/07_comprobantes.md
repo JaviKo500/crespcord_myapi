@@ -283,17 +283,32 @@ Menú **Navegación** → **Reporte Condominios**, pulsa el nombre del condomini
 
 1. **Logo**: la imagen que sale arriba a la izquierda del comprobante.
 2. **RUC / Cédula**, **Dirección** y **Teléfono**: salen debajo del nombre del condominio.
-3. **Número inicial de comprobantes**: el número con el que empieza la numeración del condominio. Si lo dejas vacío, el primer comprobante es el *000001*.
+3. **Comprobantes de pago**: un bloque informativo, justo encima del número inicial.
+   - **Último comprobante emitido**: el número del último comprobante del condominio, por ejemplo *000026*. Si el condominio todavía no ha emitido ninguno, el bloque lo dice.
+   - **Aviso de datos incompletos**: si falta el logo, el RUC, la dirección o el teléfono, el bloque dice cuáles: *«Los comprobantes de este condominio saldrán sin: RUC / Cédula, Logo.»*
+4. **Número inicial de comprobantes**: el número con el que empieza la numeración del condominio. Si lo dejas vacío, el primer comprobante es el *000001*.
 
 **Cómo utilizarla**
 
 1. Rellena los campos.
 2. Pulsa **Guardar** al final del formulario.
+3. Vuelve a abrir **Editar**: si ya no falta ningún dato, el aviso desaparece.
+
+**Dónde más aparece el aviso**
+
+Cuando a un condominio le falta alguno de esos cuatro datos, el sistema también lo avisa en otros dos sitios:
+
+- **En el pago**: en el bloque **Datos de facturación** de un pago que todavía no tiene comprobante, con el texto *«El comprobante de este pago saldrá sin: …»* y el nombre del condominio. Pulsa el nombre para ir a completar los datos **antes** de verificar el pago.
+- **En el listado de comprobantes**: encima de los filtros, el bloque **Condominios con datos incompletos**, con el número de condominios entre paréntesis. Viene plegado: pulsa el título para abrirlo. Muestra una línea por condominio con lo que le falta; pulsa el nombre para editarlo.
 
 **Consideraciones**
 
-- Los cambios valen para los comprobantes que se emitan **a partir de ese momento**.
-- **Número inicial de comprobantes** solo se aplica al emitir el **primer** comprobante del condominio; después no tiene efecto. Si el condominio debe continuar una numeración anterior, escríbelo **antes** de verificar su primer pago.
+- Los cambios valen para los comprobantes que se emitan **a partir de ese momento**. Los comprobantes ya emitidos no cambian.
+- Los avisos **solo informan**: aunque falten datos, el pago se puede guardar y verificar, y el comprobante se emite igual, con ese espacio vacío.
+- El **logo** cuenta como que falta si la imagen no es PNG ni JPEG o el archivo está dañado: en ese caso el comprobante tampoco lo mostraría.
+- El aviso se calcula con los datos **guardados**. Después de rellenar un campo, no desaparece hasta que guardas.
+- **Número inicial de comprobantes** solo se aplica al emitir el **primer** comprobante del condominio. Si el condominio debe continuar una numeración anterior, escríbelo **antes** de verificar su primer pago.
+- Cuando el condominio ya emitió algún comprobante, **Número inicial de comprobantes** aparece bloqueado, con la nota *«Ya no se puede cambiar: el condominio ya emitió comprobantes.»*
 
 ## Preguntas frecuentes
 

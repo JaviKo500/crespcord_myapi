@@ -158,3 +158,76 @@ Error envelope:
 `error_code` is a stable, language-independent key; `error` is translated
 according to the `Accept-Language` header (`es`/`en`, default `es`). See
 [i18n.md](i18n.md).
+
+---
+
+## Back office: receipts block of the condominium form (SPEC 151)
+
+Not an endpoint. A block that `myapi_form_condominio_node_form_alter()` adds to
+`node/%/edit` of a `condominio` node, built by
+`myapi_condominium_receipt_form_alter()` in
+`includes/myapi.condominium_receipt.inc`. No route, no schema change, and no
+endpoint under `api/v1/` is involved or changed.
+
+The receipt PDF prints four things of the issuing condominium, all optional
+([payment-receipt-pdf.md](payment-receipt-pdf.md)). The block tells the
+operator which are missing before a receipt goes out with the hole, and shows
+the counter that until now lived only in `myapi_receipt_sequences`.
+
+### What counts as missing
+
+| Data | Field | Missing when |
+|---|---|---|
+| RUC / Cédula | `field_ruc` | Empty or only whitespace |
+| Dirección | `field_direccion` | Empty or only whitespace |
+| Teléfono | `field_telefono` | Empty or only whitespace |
+| Logo | `field_logo` | `myapi_payment_receipt_pdf_logo_path()` answers `NULL` |
+
+The logo is judged by the function the PDF uses: no file, a file that is not a
+PNG or JPEG, or a damaged image is a logo the PDF will not draw, so it counts
+as missing. `myapi_condominium_receipt_missing($condominium)` answers the keys
+`ruc`, `address`, `phone`, `logo`, in that order.
+
+### The block
+
+A "Comprobantes de pago" fieldset, placed right above "Número inicial de
+comprobantes". Only when editing an existing condominium; `node/add/condominio`
+does not have it.
+
+| Situation | Text |
+|---|---|
+| The condominium has a row in `myapi_receipt_sequences` | "Último comprobante emitido: 000026" |
+| It has no row | "Este condominio todavía no ha emitido comprobantes. El primero llevará el número inicial indicado abajo." |
+| It lacks receipt data | "Los comprobantes de este condominio saldrán sin: RUC / Cédula, Logo. Complete esos datos en este formulario." |
+
+- The number is `last_number` formatted by
+  `myapi_payment_receipt_number_label()`, the six digits the PDF prints.
+  `myapi_condominium_receipt_last_number($nid)` answers `NULL` without a row.
+- What is judged is the **saved** node, the one a receipt issued right now
+  would print. The notice changes after saving, not while typing.
+- With a counter, "Número inicial de comprobantes" is disabled, with the note
+  "Ya no se puede cambiar: el condominio ya emitió comprobantes." The field is
+  read only when the counter row is created (SPEC 138). A disabled element
+  keeps its stored value on save, and the counter is not touched.
+
+### Rules
+
+- The texts are markup inside the form, not `drupal_set_message()`.
+- Nothing here stops the form from being saved, and the four fields stay
+  optional.
+- A failure while building the block is logged to the watchdog and the form is
+  shown without it.
+- The same data feeds a notice in the payment form
+  ([payment-billing-form.md](payment-billing-form.md#the-condominiums-receipt-data-spec-151))
+  and in the receipts list
+  ([payment-receipts-list.md](payment-receipts-list.md#condominiums-with-incomplete-data-spec-151)).
+
+### Tests
+
+`tests/unit/CondominiumReceiptTest.php`: what is missing (whitespace, absent
+fields, a logo that is not an image or whose file is gone), the last number
+and its format, the three texts, the name escaped and linked only with
+`node_access('update')`, and the form: no block on a new condominium, the
+start number disabled with a counter and editable without one, the notice.
+
+After deploying, run `drush cc all`. `drush updb` is not needed.
