@@ -48,11 +48,10 @@ En **Mis Alícuotas**, pulsa **Ver todo** junto a *Alícuota mensual* o junto a 
 Para revisar los pagos que has registrado y en qué estado están.
 
 **Cómo acceder**
-Tienes tres caminos:
+Tienes dos caminos:
 
 - Pestaña **Pagos** en **Mis Alícuotas**.
 - **Ver todo** en *Mis pagos* de la pantalla de Inicio, que abre el **Historial de pagos**.
-- **Ver todo** en *Mis pagos* de **Cuenta**.
 
 **Interfaz**
 

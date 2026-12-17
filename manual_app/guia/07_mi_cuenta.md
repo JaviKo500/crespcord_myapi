@@ -5,7 +5,7 @@
 ## Pantalla Mi cuenta
 
 **¿Para qué sirve?**
-Reúne tu saldo, los datos para pagar, la información del condominio, tus pagos, el idioma de la app, la seguridad de la cuenta y el cierre de sesión.
+Reúne tu saldo, los datos para pagar, la información del condominio, tu perfil y los datos para el recibo, el idioma de la app, la seguridad de la cuenta y el cierre de sesión.
 
 **Cómo acceder**
 Pulsa **Cuenta** en la barra inferior.
@@ -17,9 +17,9 @@ Pulsa **Cuenta** en la barra inferior.
 1. **Datos pago** (franja azul): los datos de la cuenta bancaria del condominio a la que puedes transferir. En la captura están difuminados.
 2. **Por pagar** y **A favor**: lo que debes y el saldo a tu favor.
 3. **Gastos del condominio**, **Reclamos y requerimientos** y **Boletines**: accesos a cada sección (ver más abajo y [Reclamos](05_reclamos.md)).
-4. **Mis pagos**: tus últimos pagos. **Ver todo** abre el historial (ver [Mis pagos](03_alicuotas_y_pagos.md#mis-pagos)).
+4. **Perfil**: **Mi perfil**, con tus datos personales, y **Datos para el recibo**, con el nombre y la cédula o RUC a los que se emite el recibo de tus pagos.
 5. **Preferencias · Idioma**: el idioma en que ves la app, español o inglés (ver [Idioma](#idioma)).
-6. **Seguridad · Login biométrico**: interruptor para entrar con huella o Face ID (ver [Acceso](01_acceso.md#entrar-con-huella-o-face-id)). Cuando está activo se ve en color:
+6. **Seguridad**: **Cambiar contraseña**, que te envía un enlace a tu correo, y **Login biométrico**, el interruptor para entrar con huella o Face ID (ver [Acceso](01_acceso.md#entrar-con-huella-o-face-id)). Cuando está activo se ve en color:
 
    <img src="../assets/cuenta_biometria_activa.png" alt="Login biométrico activado" width="280">
 
