@@ -395,11 +395,16 @@ function myapi_notification_building_admin_uids($condominium_id) {
  *                       'provider_id' (optional, SPEC 109), 'audience'
  *                       (optional, SPEC 109: 'resident' by default), and
  *                       'title_i18n' / 'body_i18n' (optional, SPEC 140):
- *                       ['es' => ..., 'en' => ...]. They travel in the push
- *                       only, one text per language (OneSignal picks by the
- *                       language of the OneSignal user); the inbox row
- *                       always stores 'title' / 'body'. Without them the push
- *                       carries 'title' / 'body' as before.
+ *                       ['es' => ..., 'en' => ...]. They travel in the push,
+ *                       one text per language (OneSignal picks by the
+ *                       language of the OneSignal user), and since SPEC 154
+ *                       they also fill the inbox row: 'es' goes to title /
+ *                       body and 'en' to title_en / body_en. A language
+ *                       missing from the map takes the text of the other
+ *                       one. With 'title_i18n' present 'title' is no longer
+ *                       required (same for 'body'). Without them the row and
+ *                       the push carry 'title' / 'body' as before, and
+ *                       title_en / body_en stay NULL.
  *
  * @return int  Number of rows inserted (recipients).
  */
@@ -413,7 +418,27 @@ function myapi_notification_create(array $params) {
 
   $now = REQUEST_TIME;
   $source_nid = isset($params['source_nid']) ? $params['source_nid'] : NULL;
+  $title = isset($params['title']) ? $params['title'] : NULL;
   $body = isset($params['body']) ? $params['body'] : NULL;
+  $title_en = NULL;
+  $body_en = NULL;
+  // SPEC 140: a per-language text replaces the string in the push. SPEC 154:
+  // it also decides the four text columns of the row. The fallback between
+  // languages is the one the push already applies, so both channels agree.
+  $push_title = $title;
+  $push_body = $body !== NULL ? $body : '';
+  if (!empty($params['title_i18n']) && is_array($params['title_i18n'])) {
+    $push_title = $params['title_i18n'];
+    $localized = myapi_onesignal_localize($params['title_i18n']);
+    $title = $localized['es'];
+    $title_en = $localized['en'];
+  }
+  if (!empty($params['body_i18n']) && is_array($params['body_i18n'])) {
+    $push_body = $params['body_i18n'];
+    $localized = myapi_onesignal_localize($params['body_i18n']);
+    $body = $localized['es'];
+    $body_en = $localized['en'];
+  }
   $deep_link_target = isset($params['deep_link_target']) ? $params['deep_link_target'] : NULL;
   $deep_link_id = isset($params['deep_link_id']) ? $params['deep_link_id'] : NULL;
   $condominium_id = isset($params['condominium_id']) ? (int) $params['condominium_id'] : NULL;
@@ -427,7 +452,7 @@ function myapi_notification_create(array $params) {
 
   $insert = db_insert('myapi_notifications')->fields([
     'uid', 'source_type', 'source_nid', 'type', 'title', 'body',
-    'deep_link_target', 'deep_link_id', 'condominium_id', 'unit_id',
+    'title_en', 'body_en', 'deep_link_target', 'deep_link_id', 'condominium_id', 'unit_id',
     'provider_id', 'is_read', 'created', 'read_at',
   ]);
   foreach ($uids as $uid) {
@@ -436,8 +461,10 @@ function myapi_notification_create(array $params) {
       'source_type'      => $params['source_type'],
       'source_nid'       => $source_nid,
       'type'             => $params['type'],
-      'title'            => $params['title'],
+      'title'            => $title,
       'body'             => $body,
+      'title_en'         => $title_en,
+      'body_en'          => $body_en,
       'deep_link_target' => $deep_link_target,
       'deep_link_id'     => $deep_link_id,
       'condominium_id'   => $condominium_id,
@@ -460,14 +487,6 @@ function myapi_notification_create(array $params) {
     'audience'           => $audience,
     'provider'           => $provider_id,
   ];
-  // SPEC 140: a per-language text replaces the string in the push only.
-  $push_title = !empty($params['title_i18n']) && is_array($params['title_i18n'])
-    ? $params['title_i18n']
-    : $params['title'];
-  $push_body = !empty($params['body_i18n']) && is_array($params['body_i18n'])
-    ? $params['body_i18n']
-    : ($body !== NULL ? $body : '');
-
   $queue = DrupalQueue::get(MYAPI_ONESIGNAL_QUEUE);
   foreach (array_chunk($uids, MYAPI_ONESIGNAL_MAX_EXTERNAL_IDS) as $chunk) {
     $queue->createItem([

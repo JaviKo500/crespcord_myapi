@@ -54,12 +54,12 @@ class NotificationEndpointTest extends TestCase {
     $GLOBALS['myapi_test_users'] = [];
     $_GET = [];
     $_SERVER['REQUEST_METHOD'] = 'GET';
-    unset($_SERVER['HTTP_AUTHORIZATION']);
+    unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['HTTP_ACCEPT_LANGUAGE']);
   }
 
   protected function tearDown(): void {
     $_GET = [];
-    unset($_SERVER['HTTP_AUTHORIZATION']);
+    unset($_SERVER['HTTP_AUTHORIZATION'], $_SERVER['HTTP_ACCEPT_LANGUAGE']);
     $GLOBALS['myapi_test_users'] = [];
     myapi_test_db_seed();
     myapi_test_db_fail_writes();
@@ -78,6 +78,8 @@ class NotificationEndpointTest extends TestCase {
       'type'        => 'bulletin',
       'title'       => 'Aviso ' . $spec['id'],
       'body'        => 'Cuerpo ' . $spec['id'],
+      'title_en'    => NULL,
+      'body_en'     => NULL,
       'target'      => 'bulletin',
       'target_id'   => 700 + $spec['id'],
       'condominium' => NULL,
@@ -94,6 +96,8 @@ class NotificationEndpointTest extends TestCase {
       'type'             => $spec['type'],
       'title'            => $spec['title'],
       'body'             => $spec['body'],
+      'title_en'         => $spec['title_en'],
+      'body_en'          => $spec['body_en'],
       'deep_link_target' => $spec['target'],
       'deep_link_id'     => $spec['target_id'] === NULL ? NULL : (string) $spec['target_id'],
       'condominium_id'   => $spec['condominium'] === NULL ? NULL : (string) $spec['condominium'],
@@ -1002,6 +1006,120 @@ class NotificationEndpointTest extends TestCase {
 
     $this->assertSame('', $result['json']['data']['notifications'][0]['body']);
     $this->assertStringContainsString('"body":""', $result['output']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The language of title and body (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * A row with both texts, as every bilingual trigger stores it.
+   */
+  private function bilingualRow(array $spec = []) {
+    return $spec + [
+      'id'       => 1,
+      'type'     => 'payment_approved',
+      'title'    => 'Pago aprobado',
+      'body'     => 'Tu pago fue aprobado.',
+      'title_en' => 'Payment approved',
+      'body_en'  => 'Your payment was approved.',
+    ];
+  }
+
+  /**
+   * Accept-Language: en reads title_en / body_en, on the list and on the
+   * answer of marking one as read.
+   */
+  public function testAnEnglishRequestReadsTheEnglishTexts() {
+    $this->seed([$this->bilingualRow()]);
+    $_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'en-US,en;q=0.9';
+
+    $listed = $this->listRequest()['json']['data']['notifications'][0];
+    $marked = $this->readRequest(1)['json']['data'];
+
+    foreach (['list' => $listed, 'read' => $marked] as $name => $item) {
+      $this->assertSame('Payment approved', $item['title'], $name);
+      $this->assertSame('Your payment was approved.', $item['body'], $name);
+    }
+  }
+
+  /**
+   * Spanish, asked for or by default, reads title / body: the row a Spanish
+   * user sees is the one they always saw.
+   */
+  public function testASpanishRequestOrNoHeaderReadsTheSpanishTexts() {
+    foreach (['es-EC,es;q=0.9', NULL] as $header) {
+      $this->seed([$this->bilingualRow()]);
+      if ($header === NULL) {
+        unset($_SERVER['HTTP_ACCEPT_LANGUAGE']);
+      }
+      else {
+        $_SERVER['HTTP_ACCEPT_LANGUAGE'] = $header;
+      }
+
+      $listed = $this->listRequest()['json']['data']['notifications'][0];
+      $marked = $this->readRequest(1)['json']['data'];
+
+      foreach (['list' => $listed, 'read' => $marked] as $name => $item) {
+        $this->assertSame('Pago aprobado', $item['title'], $name . ' ' . var_export($header, TRUE));
+        $this->assertSame('Tu pago fue aprobado.', $item['body'], $name . ' ' . var_export($header, TRUE));
+      }
+    }
+  }
+
+  /**
+   * A row with no English text — a bulletin, or any row older than SPEC 154 —
+   * is served in Spanish even when the request is in English.
+   */
+  public function testARowWithoutEnglishFallsBackToSpanish() {
+    $this->seed([['id' => 1, 'title' => 'Corte de agua', 'body' => 'Mañana de 8 a 12.']]);
+    $_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'en';
+
+    $listed = $this->listRequest()['json']['data']['notifications'][0];
+    $marked = $this->readRequest(1)['json']['data'];
+
+    foreach (['list' => $listed, 'read' => $marked] as $name => $item) {
+      $this->assertSame('Corte de agua', $item['title'], $name);
+      $this->assertSame('Mañana de 8 a 12.', $item['body'], $name);
+    }
+  }
+
+  /**
+   * The two columns fall back independently: an empty title_en yields the
+   * Spanish title, and a NULL body_en the Spanish body, each on its own.
+   */
+  public function testTitleAndBodyFallBackIndependently() {
+    $this->seed([
+      $this->bilingualRow(['id' => 1, 'title_en' => '']),
+      $this->bilingualRow(['id' => 2, 'body_en' => NULL]),
+    ]);
+    $_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'en';
+
+    $items = array_column($this->listRequest()['json']['data']['notifications'], NULL, 'id');
+
+    $this->assertSame('Pago aprobado', $items[1]['title']);
+    $this->assertSame('Your payment was approved.', $items[1]['body']);
+    $this->assertSame('Payment approved', $items[2]['title']);
+    $this->assertSame('Tu pago fue aprobado.', $items[2]['body']);
+  }
+
+  /**
+   * The contract does not move: an English answer has exactly the keys of a
+   * Spanish one, and neither leaks title_en / body_en.
+   */
+  public function testTheLanguageDoesNotChangeTheKeysOfTheItem() {
+    $expected = ['id', 'type', 'title', 'body', 'deep_link', 'is_read', 'created_at', 'read_at'];
+
+    foreach (['es', 'en'] as $lang) {
+      $this->seed([$this->bilingualRow()]);
+      $_SERVER['HTTP_ACCEPT_LANGUAGE'] = $lang;
+
+      $listed = $this->listRequest()['json']['data']['notifications'][0];
+      $marked = $this->readRequest(1)['json']['data'];
+
+      $this->assertSame($expected, array_keys($listed), 'list ' . $lang);
+      $this->assertSame($expected, array_keys($marked), 'read ' . $lang);
+    }
   }
 
   /**

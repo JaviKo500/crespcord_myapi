@@ -218,6 +218,20 @@ function myapi_schema() {
         'type'        => 'text',
         'not null'    => FALSE,
       ],
+      // SPEC 154. The English text of a notification the server writes in both
+      // languages. NULL when the source has one language only (a bulletin, and
+      // every row older than the spec): the inbox then serves title / body.
+      'title_en' => [
+        'description' => 'Title in English. NULL when the source has no English text; title (Spanish) is served instead.',
+        'type'        => 'varchar',
+        'length'      => 255,
+        'not null'    => FALSE,
+      ],
+      'body_en' => [
+        'description' => 'Body in English. NULL when the source has no English text; body (Spanish) is served instead.',
+        'type'        => 'text',
+        'not null'    => FALSE,
+      ],
       'deep_link_target' => [
         'description' => "App section to open. 'bulletin' in this spec.",
         'type'        => 'varchar',
@@ -5964,4 +5978,33 @@ function myapi_update_7057() {
   }
 
   return t('SPEC 150: columnas creadas en myapi_payment_receipts: @fields.', ['@fields' => implode(', ', $added)]);
+}
+
+/**
+ * SPEC 154: adds myapi_notifications.title_en and body_en.
+ *
+ * The inbox stored one text per notification, in Spanish. These two columns
+ * keep the English text next to it so GET /api/v1/notifications can answer in
+ * the language of the request. Both are nullable and existing rows are not
+ * filled in: rebuilding the text of a past notification needs data that may
+ * have changed or be gone, so those rows keep being served in Spanish.
+ *
+ * Idempotent: each column is added only when it does not exist.
+ */
+function myapi_update_7058() {
+  $schema = drupal_get_schema_unprocessed('myapi', 'myapi_notifications');
+  $added = [];
+
+  foreach (['title_en', 'body_en'] as $field) {
+    if (!db_field_exists('myapi_notifications', $field)) {
+      db_add_field('myapi_notifications', $field, $schema['fields'][$field]);
+      $added[] = $field;
+    }
+  }
+
+  if (!$added) {
+    return t('SPEC 154: las columnas title_en y body_en de myapi_notifications ya existían; nada que hacer.');
+  }
+
+  return t('SPEC 154: columnas creadas en myapi_notifications: @fields.', ['@fields' => implode(', ', $added)]);
 }

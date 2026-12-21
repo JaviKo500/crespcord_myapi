@@ -122,7 +122,7 @@ function myapi_notification_list() {
     : ($total > 0 ? (int) ceil($total / $limit) : 0);
 
   $query = db_select('myapi_notifications', 'n')
-    ->fields('n', ['id', 'type', 'title', 'body', 'deep_link_target', 'deep_link_id', 'condominium_id', 'unit_id', 'provider_id', 'is_read', 'created', 'read_at'])
+    ->fields('n', ['id', 'type', 'title', 'body', 'title_en', 'body_en', 'deep_link_target', 'deep_link_id', 'condominium_id', 'unit_id', 'provider_id', 'is_read', 'created', 'read_at'])
     ->condition('uid', $uid);
   if ($unread_only) {
     $query->condition('is_read', 0);
@@ -173,7 +173,7 @@ function myapi_notification_mark_read($id) {
   $id = (int) $id;
 
   $notification = db_select('myapi_notifications', 'n')
-    ->fields('n', ['id', 'type', 'title', 'body', 'deep_link_target', 'deep_link_id', 'condominium_id', 'unit_id', 'provider_id', 'is_read', 'created', 'read_at'])
+    ->fields('n', ['id', 'type', 'title', 'body', 'title_en', 'body_en', 'deep_link_target', 'deep_link_id', 'condominium_id', 'unit_id', 'provider_id', 'is_read', 'created', 'read_at'])
     ->condition('id', $id)
     ->condition('uid', $uid)
     ->execute()
@@ -279,18 +279,34 @@ function myapi_notification_apply_scope($query, $condominium, $unit) {
 /**
  * Maps one raw notification row into the documented response shape.
  *
+ * SPEC 154: title and body follow the language of the request
+ * (myapi_get_lang()). An English request reads title_en / body_en and falls
+ * back to the Spanish columns when the row has no English text (a bulletin, or
+ * a row older than the spec). The shape of the item does not change.
+ *
  * @param object $row  One row from myapi_notifications.
  *
  * @return array  Response item.
  */
 function myapi_notification_build_item($row) {
+  $title = $row->title;
+  $body = isset($row->body) ? $row->body : NULL;
+  if (myapi_get_lang() === 'en') {
+    if (isset($row->title_en) && $row->title_en !== '') {
+      $title = $row->title_en;
+    }
+    if (isset($row->body_en)) {
+      $body = $row->body_en;
+    }
+  }
+
   return [
     'id'         => (int) $row->id,
     'type'       => $row->type,
-    'title'      => $row->title,
+    'title'      => $title,
     // The column is nullable (a bulletin with no message stores NULL), but the
     // app reads body as a required string: an empty body travels as ''.
-    'body'       => isset($row->body) ? (string) $row->body : '',
+    'body'       => $body !== NULL ? (string) $body : '',
     'deep_link'  => [
       'target'      => $row->deep_link_target,
       'id'          => $row->deep_link_id !== NULL ? (int) $row->deep_link_id : NULL,

@@ -856,6 +856,104 @@ class BulletinNotificationTest extends TestCase {
     $this->assertSame(['3', '4'], myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE)[0]['data']['external_ids']);
   }
 
+  /* -------------------------------------------------------------------------
+   * The four text columns of the row (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  private function createWithTexts(array $texts) {
+    $this->seedBuilding([3 => 1, 4 => 1]);
+
+    myapi_notification_create($texts + [
+      'source_type'      => 'payment',
+      'source_nid'       => self::NID,
+      'type'             => 'payment_approved',
+      'deep_link_target' => 'payment',
+      'deep_link_id'     => self::NID,
+      'uids'             => [3, 4],
+    ]);
+
+    return $this->insertedRows();
+  }
+
+  /**
+   * With *_i18n the row stores Spanish in title / body and English in
+   * title_en / body_en, for every recipient; the push carries the same map.
+   */
+  public function testI18nTextsFillTheFourColumns() {
+    $rows = $this->createWithTexts([
+      'title_i18n' => ['es' => 'Pago aprobado', 'en' => 'Payment approved'],
+      'body_i18n'  => ['es' => 'Tu pago fue aprobado.', 'en' => 'Your payment was approved.'],
+    ]);
+
+    $this->assertCount(2, $rows);
+    foreach ($rows as $row) {
+      $this->assertSame('Pago aprobado', $row['title']);
+      $this->assertSame('Tu pago fue aprobado.', $row['body']);
+      $this->assertSame('Payment approved', $row['title_en']);
+      $this->assertSame('Your payment was approved.', $row['body_en']);
+    }
+
+    $item = myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE)[0]['data'];
+    $this->assertSame(['es' => 'Pago aprobado', 'en' => 'Payment approved'], $item['title']);
+    $this->assertSame(['es' => 'Tu pago fue aprobado.', 'en' => 'Your payment was approved.'], $item['body']);
+  }
+
+  /**
+   * Without *_i18n — the bulletin — title / body are stored as given and the
+   * two English columns stay NULL: that NULL is what makes the inbox fall
+   * back to Spanish.
+   */
+  public function testPlainTextsLeaveTheEnglishColumnsNull() {
+    $rows = $this->createWithTexts(['title' => 'Corte de agua', 'body' => 'Mañana de 8 a 12.']);
+
+    $this->assertCount(2, $rows);
+    foreach ($rows as $row) {
+      $this->assertSame('Corte de agua', $row['title']);
+      $this->assertSame('Mañana de 8 a 12.', $row['body']);
+      $this->assertArrayHasKey('title_en', $row);
+      $this->assertArrayHasKey('body_en', $row);
+      $this->assertNull($row['title_en']);
+      $this->assertNull($row['body_en']);
+    }
+
+    $item = myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE)[0]['data'];
+    $this->assertSame('Corte de agua', $item['title']);
+    $this->assertSame('Mañana de 8 a 12.', $item['body']);
+  }
+
+  /**
+   * With title_i18n the caller no longer has to pass 'title' (same for body),
+   * and the i18n text wins over a plain one passed next to it.
+   */
+  public function testI18nTextsReplaceThePlainOnes() {
+    $rows = $this->createWithTexts([
+      'title'      => 'Ignorado',
+      'title_i18n' => ['es' => 'Título', 'en' => 'Title'],
+      'body_i18n'  => ['es' => 'Cuerpo', 'en' => 'Body'],
+    ]);
+
+    $this->assertSame('Título', $rows[0]['title']);
+    $this->assertSame('Cuerpo', $rows[0]['body']);
+    $this->assertSame('Title', $rows[0]['title_en']);
+    $this->assertSame('Body', $rows[0]['body_en']);
+  }
+
+  /**
+   * A language missing from the map takes the text of the other one, the
+   * fallback myapi_onesignal_localize() applies to the push.
+   */
+  public function testAMissingLanguageUsesTheOtherOne() {
+    $rows = $this->createWithTexts([
+      'title_i18n' => ['es' => 'Solo español'],
+      'body_i18n'  => ['en' => 'English only'],
+    ]);
+
+    $this->assertSame('Solo español', $rows[0]['title']);
+    $this->assertSame('Solo español', $rows[0]['title_en']);
+    $this->assertSame('English only', $rows[0]['body']);
+    $this->assertSame('English only', $rows[0]['body_en']);
+  }
+
   /**
    * An empty recipient list is a 0 with no write and no queue item — the guard
    * every trigger of the module relies on.
