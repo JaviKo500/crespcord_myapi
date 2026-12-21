@@ -2578,6 +2578,15 @@ class ServiceRequestNotificationTest extends TestCase {
       "Fuga en el calentador\n4 stars",
       myapi_service_request_rated_push_body('Fuga en el calentador', 4, NULL, 'en')
     );
+    // One star is singular in English; Spanish keeps the text it always had.
+    $this->assertSame(
+      "Fuga en el calentador\n1 star",
+      myapi_service_request_rated_push_body('Fuga en el calentador', 1, NULL, 'en')
+    );
+    $this->assertSame(
+      "Fuga en el calentador\n1 estrellas",
+      myapi_service_request_rated_push_body('Fuga en el calentador', 1, NULL, 'es')
+    );
     $this->assertSame(
       "Fuga en el calentador\nProvider: Plomería Sur\nReason: Sin cupo esta semana",
       myapi_service_request_rejected_push_body('Fuga en el calentador', 'Plomería Sur', 'Sin cupo esta semana', 'en')

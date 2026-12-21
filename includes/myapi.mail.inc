@@ -198,6 +198,23 @@ function myapi_mail_subject_text($key, $lang, array $replacements = []) {
 }
 
 /**
+ * The subject line of a service-request mail: '{headline} — {request title}'.
+ *
+ * The headline comes from the catalogue. The title is a param, escaped for
+ * HTML, and a subject is plain text, so it is decoded back: a request titled
+ * 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
+ *
+ * @param string $key    Catalogue key of the headline.
+ * @param string $lang   'es' or 'en'.
+ * @param string $title  The request's title, already escaped.
+ *
+ * @return string  Plain text.
+ */
+function myapi_mail_service_subject($key, $lang, $title) {
+  return myapi_t($key, [], $lang) . ' — ' . decode_entities((string) $title);
+}
+
+/**
  * The greeting every resident-facing mail opens with.
  *
  * 'Hola {name}' when the name resolved, 'Hola' alone otherwise — the neighbour
@@ -1038,10 +1055,7 @@ function myapi_mail_format_service_request_provider(&$message, $params) {
   // The trade name is NOT in the subject: it is a line of the body, the same
   // place the push carries it. The subject stays the headline it has always
   // been.
-  //
-  // A subject is plain text, so the escaped title is decoded back: a request
-  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
-  $message['subject'] = myapi_t(!empty($params['is_direct']) ? 'service_request_provider_mail_heading_direct' : 'service_request_provider_mail_heading', [], $lang) . ' — ' . decode_entities($params['title']);
+  $message['subject'] = myapi_mail_service_subject(!empty($params['is_direct']) ? 'service_request_provider_mail_heading_direct' : 'service_request_provider_mail_heading', $lang, $params['title']);
   $message['body'][] = myapi_mail_service_request_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1182,10 +1196,7 @@ function myapi_mail_format_service_request_offer_resident(&$message, $params) {
   // SPEC 120: the same key carries the direct award, and the subject is the
   // first of the two things that change with it. 'Nueva oferta recibida' is
   // true there and misleading — the job is not being bid for, it is taken.
-  //
-  // A subject is plain text, so the escaped title is decoded back: a request
-  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
-  $message['subject'] = myapi_t(!empty($params['direct_award']) ? 'service_request_offer_resident_mail_subject_direct' : 'service_request_offer_resident_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
+  $message['subject'] = myapi_mail_service_subject(!empty($params['direct_award']) ? 'service_request_offer_resident_mail_subject_direct' : 'service_request_offer_resident_mail_subject', $lang, $params['subject']);
   $message['body'][] = myapi_mail_service_request_offer_resident_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1253,9 +1264,7 @@ function myapi_mail_service_request_offer_resident_html($params) {
 function myapi_mail_format_service_request_offer_withdrawn_resident(&$message, $params) {
   $lang = myapi_mail_lang($params);
 
-  // A subject is plain text, so the escaped title is decoded back: a request
-  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
-  $message['subject'] = myapi_t('service_request_offer_withdrawn_resident_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
+  $message['subject'] = myapi_mail_service_subject('service_request_offer_withdrawn_resident_mail_subject', $lang, $params['subject']);
   $message['body'][] = myapi_mail_service_request_offer_withdrawn_resident_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1325,9 +1334,7 @@ function myapi_mail_service_request_offer_withdrawn_resident_html($params) {
 function myapi_mail_format_service_offer_accepted_provider(&$message, $params) {
   $lang = myapi_mail_lang($params);
 
-  // A subject is plain text, so the escaped title is decoded back: a request
-  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
-  $message['subject'] = myapi_t('service_request_offer_accepted_provider_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
+  $message['subject'] = myapi_mail_service_subject('service_request_offer_accepted_provider_mail_subject', $lang, $params['subject']);
   $message['body'][] = myapi_mail_service_offer_accepted_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1375,9 +1382,7 @@ function myapi_mail_service_offer_accepted_provider_html($params) {
 function myapi_mail_format_service_offer_rejected_provider(&$message, $params) {
   $lang = myapi_mail_lang($params);
 
-  // A subject is plain text, so the escaped title is decoded back: a request
-  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
-  $message['subject'] = myapi_t('service_request_offer_rejected_provider_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
+  $message['subject'] = myapi_mail_service_subject('service_request_offer_rejected_provider_mail_subject', $lang, $params['subject']);
   $message['body'][] = myapi_mail_service_offer_rejected_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1494,9 +1499,7 @@ function myapi_mail_service_request_awarded_admin_html($params) {
 function myapi_mail_format_service_request_cancelled_provider(&$message, $params) {
   $lang = myapi_mail_lang($params);
 
-  // A subject is plain text, so the escaped title is decoded back: a request
-  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
-  $message['subject'] = myapi_t('service_request_cancelled_provider_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
+  $message['subject'] = myapi_mail_service_subject('service_request_cancelled_provider_mail_subject', $lang, $params['subject']);
   $message['body'][] = myapi_mail_service_request_cancelled_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1619,9 +1622,7 @@ function myapi_mail_service_request_cancelled_admin_html($params) {
 function myapi_mail_format_service_request_rated_provider(&$message, $params) {
   $lang = myapi_mail_lang($params);
 
-  // A subject is plain text, so the escaped title is decoded back: a request
-  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
-  $message['subject'] = myapi_t('service_request_rated_provider_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
+  $message['subject'] = myapi_mail_service_subject('service_request_rated_provider_mail_subject', $lang, $params['subject']);
   $message['body'][] = myapi_mail_service_request_rated_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1821,10 +1822,7 @@ function myapi_mail_format_service_request_rejected_resident(&$message, $params)
   // 'El proveedor canceló' and never 'Solicitud cancelada': the resident did
   // not cancel anything, and a subject line that reads as if they had is the
   // exact confusion SPEC 121 exists to avoid.
-  //
-  // A subject is plain text, so the escaped title is decoded back: a request
-  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
-  $message['subject'] = myapi_t('service_request_rejected_resident_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
+  $message['subject'] = myapi_mail_service_subject('service_request_rejected_resident_mail_subject', $lang, $params['subject']);
   $message['body'][] = myapi_mail_service_request_rejected_resident_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';

@@ -481,14 +481,14 @@ function myapi_payment_notify_cancelled($node) {
 
   // One body per language (SPEC 154). The reason is the operator's own text
   // and travels as stored; only the sentence and the two labels translate.
-  $body = [];
-  foreach (['es', 'en'] as $lang) {
-    $body[$lang] = myapi_t('payment_cancelled_push_body', ['@amount' => $amount], $lang);
+  $body = myapi_t_each(function ($lang) use ($amount, $reason, $reference) {
+    $text = myapi_t('payment_cancelled_push_body', ['@amount' => $amount], $lang);
     if ($reason !== NULL) {
-      $body[$lang] .= "\n" . myapi_t('notification_label_reason', [], $lang) . ': ' . $reason;
+      $text .= "\n" . myapi_t('notification_label_reason', [], $lang) . ': ' . $reason;
     }
-    $body[$lang] .= "\n" . myapi_t('notification_label_reference', [], $lang) . ': ' . $reference;
-  }
+
+    return $text . "\n" . myapi_t('notification_label_reference', [], $lang) . ': ' . $reference;
+  });
 
   $unit_id = isset($node->field_vivienda[LANGUAGE_NONE][0]['target_id'])
     ? (int) $node->field_vivienda[LANGUAGE_NONE][0]['target_id']

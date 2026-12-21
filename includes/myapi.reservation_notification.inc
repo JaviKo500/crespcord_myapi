@@ -334,10 +334,7 @@ function myapi_reservation_notify_inbox($row, $cancelled) {
       ? MYAPI_NOTIFICATION_TYPE_RESERVATION_CANCELLED
       : MYAPI_NOTIFICATION_TYPE_RESERVATION_CREATED,
     'title_i18n'       => myapi_t_all($cancelled ? 'reservation_cancelled_push_title' : 'reservation_created_push_title'),
-    'body_i18n'        => [
-      'es' => myapi_reservation_notification_body($row, $cancelled, 'es'),
-      'en' => myapi_reservation_notification_body($row, $cancelled, 'en'),
-    ],
+    'body_i18n'        => myapi_t_each(fn($lang) => myapi_reservation_notification_body($row, $cancelled, $lang)),
     'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_RESERVATION,
     'deep_link_id'     => $row->nid,
     'condominium_id'   => $row->condominium_id,

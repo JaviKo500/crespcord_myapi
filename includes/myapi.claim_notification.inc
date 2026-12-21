@@ -32,10 +32,10 @@
  * The API contributes one flag and nothing else; no endpoint changes its
  * response.
  *
- * Texts are fixed in Spanish, not translated through myapi_t(): these run inside
- * node_save(), where there is no Accept-Language to resolve, and translating
- * only the API-born half would leave two notifications of the same claim in two
- * different languages. Same criterion as SPEC 27/28/30/48.
+ * These run inside node_save(), where there is no Accept-Language to resolve.
+ * Since SPEC 154 the push and the inbox row carry the text in Spanish and
+ * English, and the resident emails follow the recipient's users.language; the
+ * back-office emails stay in Spanish.
  *
  * SPEC 71 rewrote the four transaction texts without touching a trigger, an
  * audience or an email: a transaction that does not move the status no longer
@@ -329,7 +329,7 @@ function myapi_claim_condominium_uids($condominium_id, $exclude_uid = NULL) {
 /* ---------------------------------------------------------------------------
  * Pure text builders.
  *
- * Everything below is free of Drupal except t(), format_date() and
+ * Everything below is free of Drupal except format_date() and
  * truncate_utf8(), which is what puts it whole inside tests/unit — same split
  * as SPEC 60 draws between myapi_claim_transaction_title() and set_title().
  * The values arrive already resolved from the row; nothing here reads a node.
@@ -1193,14 +1193,8 @@ function myapi_claim_notify_neighbours($row, $timestamp) {
   myapi_claim_notify_inbox(
     $row,
     MYAPI_NOTIFICATION_TYPE_CLAIM_PUBLISHED,
-    array(
-      'es' => myapi_claim_published_push_title($row->claim_type, 'es'),
-      'en' => myapi_claim_published_push_title($row->claim_type, 'en'),
-    ),
-    array(
-      'es' => myapi_claim_published_push_body($row->subject, $timestamp, 'es'),
-      'en' => myapi_claim_published_push_body($row->subject, $timestamp, 'en'),
-    ),
+    myapi_t_each(fn($lang) => myapi_claim_published_push_title($row->claim_type, $lang)),
+    myapi_t_each(fn($lang) => myapi_claim_published_push_body($row->subject, $timestamp, $lang)),
     $uids
   );
 
@@ -1266,14 +1260,8 @@ function myapi_claim_notify_created($node, $from_api) {
       myapi_claim_notify_inbox(
         $row,
         MYAPI_NOTIFICATION_TYPE_CLAIM_CREATED,
-        array(
-          'es' => myapi_claim_push_title($row->claim_type, 'es'),
-          'en' => myapi_claim_push_title($row->claim_type, 'en'),
-        ),
-        array(
-          'es' => myapi_claim_push_body($row->subject, $row->reception_date, 'es'),
-          'en' => myapi_claim_push_body($row->subject, $row->reception_date, 'en'),
-        ),
+        myapi_t_each(fn($lang) => myapi_claim_push_title($row->claim_type, $lang)),
+        myapi_t_each(fn($lang) => myapi_claim_push_body($row->subject, $row->reception_date, $lang)),
         array($row->requester_uid)
       );
 

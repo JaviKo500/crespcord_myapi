@@ -26,8 +26,9 @@
  * That detail belongs to GET /api/v1/service-requests/{nid}, which already
  * decides what each viewer is allowed to read.
  *
- * Texts are fixed in Spanish, not translated through myapi_t(): same criterion
- * as every other mail and push of this module (SPEC 27/28/30/48/68/80).
+ * Since SPEC 154 the push and the inbox row carry the text in Spanish and
+ * English, and the provider and resident emails follow the recipient's
+ * users.language; the back-office emails stay in Spanish.
  *
  * Everything here is best-effort: no branch throws, so a failure to notify can
  * never break the 201 of the endpoint nor undo the node that was just saved.
@@ -1208,7 +1209,10 @@ function myapi_service_request_rated_push_title($lang = 'es') {
  * @return string  Two lines separated by "\n".
  */
 function myapi_service_request_rated_push_body($subject, $stars, $comment, $lang = 'es') {
-  $stars_line = myapi_t('service_request_rated_push_body_stars', ['@stars' => (int) $stars], $lang);
+  // One star reads '1 star' in English. Spanish keeps the plural it always
+  // printed: SPEC 154 does not change a letter of the Spanish texts.
+  $stars_key = ((int) $stars === 1 && $lang === 'en') ? 'service_request_rated_push_body_star' : 'service_request_rated_push_body_stars';
+  $stars_line = myapi_t($stars_key, ['@stars' => (int) $stars], $lang);
   if ($comment !== NULL && $comment !== '') {
     $stars_line .= ' — ' . $comment;
   }
