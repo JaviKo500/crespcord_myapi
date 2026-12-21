@@ -456,6 +456,28 @@ function myapi_service_request_mail_label($value) {
 }
 
 /**
+ * One 'Label: value' line of a push body, with the label in the given
+ * language (SPEC 154).
+ *
+ * The label is a catalogue key; the value is what somebody typed or a
+ * catalogue name, and travels as stored — degraded to the dash when missing,
+ * like every other value of these bodies.
+ *
+ * @param string $label_key
+ *   Catalogue key of the label.
+ * @param string|null $value
+ *   Raw value of the line.
+ * @param string $lang
+ *   'es' (default) or 'en'.
+ *
+ * @return string
+ *   E.g. 'Proveedor: Plomería Andina' / 'Provider: Plomería Andina'.
+ */
+function myapi_service_request_push_line($label_key, $value, $lang = 'es') {
+  return myapi_t($label_key, [], $lang) . ': ' . myapi_service_request_notification_label($value);
+}
+
+/**
  * Human label of a timestamp, or the placeholder.
  *
  * Resolved ONCE per request and shared by the push and both emails, so the
@@ -490,13 +512,13 @@ function myapi_service_request_date_label($timestamp) {
  *
  * @param bool $is_direct  TRUE when the request was born with an assigned
  *   provider.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
  *
- * @return string  Fixed Spanish text.
+ * @return string  Fixed text, in the given language.
  */
-function myapi_service_request_push_title($is_direct) {
-  return $is_direct
-    ? 'Nueva solicitud directa para ti'
-    : 'Nueva solicitud de servicio';
+function myapi_service_request_push_title($is_direct, $lang = 'es') {
+  return myapi_t($is_direct ? 'service_request_direct_push_title' : 'service_request_open_push_title', [], $lang);
 }
 
 /**
@@ -526,16 +548,18 @@ function myapi_service_request_push_title($is_direct) {
  * @param string|null $condominium     node.title of field_condominium.
  * @param string|null $desired_start   Already formatted by
  *   myapi_service_request_date_label().
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
  *
  * @return string  Five lines separated by "\n".
  */
-function myapi_service_request_push_body($title, $provider_name, $category, $condominium, $desired_start) {
+function myapi_service_request_push_body($title, $provider_name, $category, $condominium, $desired_start, $lang = 'es') {
   return implode("\n", [
     myapi_service_request_notification_label($title),
-    'Proveedor: ' . myapi_service_request_notification_label($provider_name),
-    'Categoría: ' . myapi_service_request_notification_label($category),
-    'Condominio: ' . myapi_service_request_notification_label($condominium),
-    'Inicio: ' . myapi_service_request_notification_label($desired_start),
+    myapi_service_request_push_line('service_label_provider', $provider_name, $lang),
+    myapi_service_request_push_line('service_label_category', $category, $lang),
+    myapi_service_request_push_line('service_label_condominium', $condominium, $lang),
+    myapi_service_request_push_line('service_label_start', $desired_start, $lang),
   ]);
 }
 
@@ -673,10 +697,13 @@ function myapi_service_offer_amount_text($amount, $amount_type) {
 /**
  * Title of the push and of the inbox row sent to the resident (SPEC 110).
  *
- * @return string  Fixed Spanish text.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
+ *
+ * @return string  Fixed text, in the given language.
  */
-function myapi_service_offer_push_title() {
-  return 'Nueva oferta recibida';
+function myapi_service_offer_push_title($lang = 'es') {
+  return myapi_t('service_offer_received_push_title', [], $lang);
 }
 
 /**
@@ -691,14 +718,16 @@ function myapi_service_offer_push_title() {
  * @param string|null $provider_name  node.title of the provider that offered.
  * @param string      $amount_text    Already built by
  *   myapi_service_offer_amount_text().
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
  *
  * @return string  Three lines separated by "\n".
  */
-function myapi_service_offer_push_body($subject, $provider_name, $amount_text) {
+function myapi_service_offer_push_body($subject, $provider_name, $amount_text, $lang = 'es') {
   return implode("\n", [
     myapi_service_request_notification_label($subject),
-    'Proveedor: ' . myapi_service_request_notification_label($provider_name),
-    'Monto: ' . myapi_service_request_notification_label($amount_text),
+    myapi_service_request_push_line('service_label_provider', $provider_name, $lang),
+    myapi_service_request_push_line('service_label_amount', $amount_text, $lang),
   ]);
 }
 
@@ -718,10 +747,13 @@ function myapi_service_offer_push_body($subject, $provider_name, $amount_text) {
  * job is now taken at a price. A push is read as a headline, so the headline
  * is the part that has to change.
  *
- * @return string  Fixed Spanish text.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
+ *
+ * @return string  Fixed text, in the given language.
  */
-function myapi_service_offer_direct_push_title() {
-  return 'Tu proveedor tomó el trabajo';
+function myapi_service_offer_direct_push_title($lang = 'es') {
+  return myapi_t('service_offer_received_push_title_direct', [], $lang);
 }
 
 /**
@@ -741,13 +773,15 @@ function myapi_service_offer_direct_push_title() {
  * @param string|null $subject        node.title of the request.
  * @param string|null $provider_name  node.title of the provider that quoted.
  * @param string      $amount_text    myapi_service_offer_amount_text()'s answer.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
  *
  * @return string  Four lines separated by "\n".
  */
-function myapi_service_offer_direct_push_body($subject, $provider_name, $amount_text) {
+function myapi_service_offer_direct_push_body($subject, $provider_name, $amount_text, $lang = 'es') {
   return implode("\n", [
-    myapi_service_offer_push_body($subject, $provider_name, $amount_text),
-    'El proveedor envió su presupuesto y tomó el trabajo.',
+    myapi_service_offer_push_body($subject, $provider_name, $amount_text, $lang),
+    myapi_t('service_offer_received_push_body_direct', [], $lang),
   ]);
 }
 
@@ -825,10 +859,13 @@ function myapi_service_offer_resident_mail_params($nid, array $values) {
 /**
  * Title of the push and of the inbox row sent to the resident (SPEC 111).
  *
- * @return string  Fixed Spanish text.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
+ *
+ * @return string  Fixed text, in the given language.
  */
-function myapi_service_offer_withdrawn_push_title() {
-  return 'Oferta retirada';
+function myapi_service_offer_withdrawn_push_title($lang = 'es') {
+  return myapi_t('service_offer_withdrawn_push_title', [], $lang);
 }
 
 /**
@@ -840,13 +877,15 @@ function myapi_service_offer_withdrawn_push_title() {
  * @param string|null $subject        node.title of the request.
  * @param string|null $provider_name  node.title of the provider that
  *   withdrew.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
  *
  * @return string  Two lines separated by "\n".
  */
-function myapi_service_offer_withdrawn_push_body($subject, $provider_name) {
+function myapi_service_offer_withdrawn_push_body($subject, $provider_name, $lang = 'es') {
   return implode("\n", [
     myapi_service_request_notification_label($subject),
-    'Proveedor: ' . myapi_service_request_notification_label($provider_name),
+    myapi_service_request_push_line('service_label_provider', $provider_name, $lang),
   ]);
 }
 
@@ -892,10 +931,13 @@ function myapi_service_offer_withdrawn_resident_mail_params($nid, array $values)
 /**
  * Title of the push and of the inbox row sent to the winning provider.
  *
- * @return string  Fixed Spanish text.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
+ *
+ * @return string  Fixed text, in the given language.
  */
-function myapi_service_offer_accepted_push_title() {
-  return '¡Fuiste seleccionado!';
+function myapi_service_offer_accepted_push_title($lang = 'es') {
+  return myapi_t('service_offer_accepted_push_title', [], $lang);
 }
 
 /**
@@ -909,23 +951,28 @@ function myapi_service_offer_accepted_push_title() {
  * @param string|null $subject      node.title of the request.
  * @param string      $amount_text  Already built by
  *   myapi_service_offer_amount_text().
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
  *
  * @return string  Two lines separated by "\n".
  */
-function myapi_service_offer_accepted_push_body($subject, $amount_text) {
+function myapi_service_offer_accepted_push_body($subject, $amount_text, $lang = 'es') {
   return implode("\n", [
     myapi_service_request_notification_label($subject),
-    'Monto: ' . myapi_service_request_notification_label($amount_text),
+    myapi_service_request_push_line('service_label_amount', $amount_text, $lang),
   ]);
 }
 
 /**
  * Title of the push and of the inbox row sent to each losing provider.
  *
- * @return string  Fixed Spanish text.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
+ *
+ * @return string  Fixed text, in the given language.
  */
-function myapi_service_offer_rejected_push_title() {
-  return 'Ya se seleccionó un proveedor';
+function myapi_service_offer_rejected_push_title($lang = 'es') {
+  return myapi_t('service_offer_rejected_push_title', [], $lang);
 }
 
 /**
@@ -1038,10 +1085,13 @@ function myapi_service_request_awarded_admin_mail_params($nid, array $values) {
 /**
  * Title of the push and of the inbox row sent to each affected provider.
  *
- * @return string  Fixed Spanish text.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
+ *
+ * @return string  Fixed text, in the given language.
  */
-function myapi_service_request_cancelled_push_title() {
-  return 'Solicitud cancelada';
+function myapi_service_request_cancelled_push_title($lang = 'es') {
+  return myapi_t('service_request_cancelled_push_title', [], $lang);
 }
 
 /**
@@ -1131,10 +1181,13 @@ function myapi_service_request_cancelled_admin_mail_params($nid, array $values) 
 /**
  * Title of the push and of the inbox row sent to the rated provider.
  *
- * @return string  Fixed Spanish text.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
+ *
+ * @return string  Fixed text, in the given language.
  */
-function myapi_service_request_rated_push_title() {
-  return '¡Te calificaron!';
+function myapi_service_request_rated_push_title($lang = 'es') {
+  return myapi_t('service_request_rated_push_title', [], $lang);
 }
 
 /**
@@ -1149,11 +1202,13 @@ function myapi_service_request_rated_push_title() {
  * @param int         $stars    1-5, already validated by the endpoint.
  * @param string|null $comment  The resident's comment, or NULL/'' when there
  *   was none.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
  *
  * @return string  Two lines separated by "\n".
  */
-function myapi_service_request_rated_push_body($subject, $stars, $comment) {
-  $stars_line = ((int) $stars) . ' estrellas';
+function myapi_service_request_rated_push_body($subject, $stars, $comment, $lang = 'es') {
+  $stars_line = myapi_t('service_request_rated_push_body_stars', ['@stars' => (int) $stars], $lang);
   if ($comment !== NULL && $comment !== '') {
     $stars_line .= ' — ' . $comment;
   }
@@ -1395,7 +1450,7 @@ function myapi_service_request_notify_created($node, array $context = []) {
     // The title is shared — it is the headline of the event, the same for
     // everybody told about it. The body and the mail params are NOT: they name
     // the provider, so they are resolved inside the loop, once per notice.
-    $push_title = myapi_service_request_push_title($is_direct);
+    $push_title = myapi_t_each(fn($lang) => myapi_service_request_push_title($is_direct, $lang));
 
     foreach ($providers as $provider_id => $provider_name) {
       $uids = myapi_service_request_provider_uids($provider_id);
@@ -1403,13 +1458,14 @@ function myapi_service_request_notify_created($node, array $context = []) {
         continue;
       }
 
-      $push_body = myapi_service_request_push_body(
+      $push_body = myapi_t_each(fn($lang) => myapi_service_request_push_body(
         $node->title,
         $provider_name,
         $category,
         $condominium,
-        $desired_start
-      );
+        $desired_start,
+        $lang
+      ));
 
       $provider_params = myapi_service_request_provider_mail_params($nid, [
         'title'         => $node->title,
@@ -1426,8 +1482,8 @@ function myapi_service_request_notify_created($node, array $context = []) {
         'type'             => $is_direct
           ? MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_DIRECT
           : MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_OPEN,
-        'title'            => $push_title,
-        'body'             => $push_body,
+        'title_i18n'       => $push_title,
+        'body_i18n'        => $push_body,
         'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_SERVICE_REQUEST_PROVIDER,
         'deep_link_id'     => $nid,
         'condominium_id'   => $context['condominium_id'],
@@ -1580,19 +1636,19 @@ function myapi_service_request_notify_offer_received($offer_node, array $context
     // one act of the provider, one row, one push, one email.
     $direct_award = !empty($context['direct_award']);
 
-    $push_title = $direct_award
-      ? myapi_service_offer_direct_push_title()
-      : myapi_service_offer_push_title();
-    $push_body = $direct_award
-      ? myapi_service_offer_direct_push_body($context['request_title'], $context['provider_name'], $amount_text)
-      : myapi_service_offer_push_body($context['request_title'], $context['provider_name'], $amount_text);
+    $push_title = myapi_t_each(fn($lang) => $direct_award
+      ? myapi_service_offer_direct_push_title($lang)
+      : myapi_service_offer_push_title($lang));
+    $push_body = myapi_t_each(fn($lang) => $direct_award
+      ? myapi_service_offer_direct_push_body($context['request_title'], $context['provider_name'], $amount_text, $lang)
+      : myapi_service_offer_push_body($context['request_title'], $context['provider_name'], $amount_text, $lang));
 
     myapi_notification_create([
       'source_type'      => MYAPI_NOTIFICATION_SOURCE_SERVICE_OFFER,
       'source_nid'       => (int) $offer_node->nid,
       'type'             => MYAPI_NOTIFICATION_TYPE_SERVICE_OFFER_RECEIVED,
-      'title'            => $push_title,
-      'body'             => $push_body,
+      'title_i18n'       => $push_title,
+      'body_i18n'        => $push_body,
       'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_SERVICE_REQUEST,
       'deep_link_id'     => (int) $context['request_nid'],
       // Unlike the provider notice above, this is the resident's OWN request:
@@ -1686,8 +1742,8 @@ function myapi_service_request_notify_offer_withdrawn($offer_node, array $contex
       'source_type'      => MYAPI_NOTIFICATION_SOURCE_SERVICE_OFFER,
       'source_nid'       => (int) $offer_node->nid,
       'type'             => MYAPI_NOTIFICATION_TYPE_SERVICE_OFFER_WITHDRAWN,
-      'title'            => myapi_service_offer_withdrawn_push_title(),
-      'body'             => myapi_service_offer_withdrawn_push_body($context['request_title'], $context['provider_name']),
+      'title_i18n'       => myapi_t_each(fn($lang) => myapi_service_offer_withdrawn_push_title($lang)),
+      'body_i18n'        => myapi_t_each(fn($lang) => myapi_service_offer_withdrawn_push_body($context['request_title'], $context['provider_name'], $lang)),
       'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_SERVICE_REQUEST,
       'deep_link_id'     => (int) $context['request_nid'],
       // Same reasoning as the offer-received notice: this is the resident's
@@ -1788,8 +1844,8 @@ function myapi_service_request_notify_offer_accepted($offer_node, array $losers,
         'source_type'      => MYAPI_NOTIFICATION_SOURCE_SERVICE_OFFER,
         'source_nid'       => (int) $offer_node->nid,
         'type'             => MYAPI_NOTIFICATION_TYPE_SERVICE_OFFER_ACCEPTED,
-        'title'            => myapi_service_offer_accepted_push_title(),
-        'body'             => myapi_service_offer_accepted_push_body($context['request_title'], $amount_text),
+        'title_i18n'       => myapi_t_each(fn($lang) => myapi_service_offer_accepted_push_title($lang)),
+        'body_i18n'        => myapi_t_each(fn($lang) => myapi_service_offer_accepted_push_body($context['request_title'], $amount_text, $lang)),
         'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_SERVICE_REQUEST_PROVIDER,
         'deep_link_id'     => $request_nid,
         'condominium_id'   => $context['condominium_id'],
@@ -1829,8 +1885,8 @@ function myapi_service_request_notify_offer_accepted($offer_node, array $losers,
         'source_type'      => MYAPI_NOTIFICATION_SOURCE_SERVICE_OFFER,
         'source_nid'       => (int) $loser->nid,
         'type'             => MYAPI_NOTIFICATION_TYPE_SERVICE_OFFER_REJECTED,
-        'title'            => myapi_service_offer_rejected_push_title(),
-        'body'             => myapi_service_offer_rejected_push_body($context['request_title']),
+        'title_i18n'       => myapi_t_each(fn($lang) => myapi_service_offer_rejected_push_title($lang)),
+        'body_i18n'        => myapi_t_each(fn($lang) => myapi_service_offer_rejected_push_body($context['request_title'])),
         'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_SERVICE_REQUEST_PROVIDER,
         'deep_link_id'     => $request_nid,
         'condominium_id'   => $context['condominium_id'],
@@ -1951,8 +2007,8 @@ function myapi_service_request_notify_cancelled($node, array $providers, array $
 
     $request_nid = (int) $context['request_nid'];
 
-    $push_title = myapi_service_request_cancelled_push_title();
-    $push_body = myapi_service_request_cancelled_push_body($context['request_title']);
+    $push_title = myapi_t_each(fn($lang) => myapi_service_request_cancelled_push_title($lang));
+    $push_body = myapi_t_each(fn($lang) => myapi_service_request_cancelled_push_body($context['request_title']));
 
     $provider_params = myapi_service_request_cancelled_provider_mail_params($request_nid, [
       'subject' => $context['request_title'],
@@ -1973,8 +2029,8 @@ function myapi_service_request_notify_cancelled($node, array $providers, array $
         'source_type'      => MYAPI_NOTIFICATION_SOURCE_SERVICE_OFFER,
         'source_nid'       => (int) $provider->nid,
         'type'             => MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_CANCELLED,
-        'title'            => $push_title,
-        'body'             => $push_body,
+        'title_i18n'       => $push_title,
+        'body_i18n'        => $push_body,
         'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_SERVICE_REQUEST_PROVIDER,
         'deep_link_id'     => $request_nid,
         'condominium_id'   => $context['condominium_id'],
@@ -2115,8 +2171,8 @@ function myapi_service_request_notify_closed($node, $rating, array $context = []
           'source_type'      => MYAPI_NOTIFICATION_SOURCE_SERVICE_RATING,
           'source_nid'       => (int) $rating['rating_id'],
           'type'             => MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_RATED,
-          'title'            => myapi_service_request_rated_push_title(),
-          'body'             => myapi_service_request_rated_push_body($context['request_title'], $rating['stars'], $rating['comment']),
+          'title_i18n'       => myapi_t_each(fn($lang) => myapi_service_request_rated_push_title($lang)),
+          'body_i18n'        => myapi_t_each(fn($lang) => myapi_service_request_rated_push_body($context['request_title'], $rating['stars'], $rating['comment'], $lang)),
           'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_SERVICE_REQUEST_PROVIDER,
           'deep_link_id'     => $request_nid,
           'condominium_id'   => $context['condominium_id'],
@@ -2216,10 +2272,13 @@ function myapi_service_request_enqueue_closed_admin_mail($request_nid, array $co
  * the resident did not cancel anything, and a headline that reads as if they
  * had is worse than no notice. The title names the actor.
  *
- * @return string  Fixed Spanish text.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
+ *
+ * @return string  Fixed text, in the given language.
  */
-function myapi_service_request_rejected_push_title() {
-  return 'El proveedor canceló tu solicitud';
+function myapi_service_request_rejected_push_title($lang = 'es') {
+  return myapi_t('service_request_rejected_push_title', [], $lang);
 }
 
 /**
@@ -2238,14 +2297,16 @@ function myapi_service_request_rejected_push_title() {
  * @param string|null $subject        node.title of the request.
  * @param string|null $provider_name  node.title of the provider that rejected.
  * @param string|null $reason         The reason, already validated.
+ * @param string $lang
+ *   'es' (default) or 'en' (SPEC 154).
  *
  * @return string  Three lines separated by "\n".
  */
-function myapi_service_request_rejected_push_body($subject, $provider_name, $reason) {
+function myapi_service_request_rejected_push_body($subject, $provider_name, $reason, $lang = 'es') {
   return implode("\n", [
     myapi_service_request_notification_label($subject),
-    'Proveedor: ' . myapi_service_request_notification_label($provider_name),
-    'Motivo: ' . myapi_service_request_notification_label($reason),
+    myapi_service_request_push_line('service_label_provider', $provider_name, $lang),
+    myapi_service_request_push_line('notification_label_reason', $reason, $lang),
   ]);
 }
 
@@ -2345,12 +2406,13 @@ function myapi_service_request_notify_rejected($node, array $context = []) {
       'source_type'      => MYAPI_NOTIFICATION_SOURCE_SERVICE_REQUEST,
       'source_nid'       => (int) $context['request_nid'],
       'type'             => MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_REJECTED,
-      'title'            => myapi_service_request_rejected_push_title(),
-      'body'             => myapi_service_request_rejected_push_body(
+      'title_i18n'       => myapi_t_each(fn($lang) => myapi_service_request_rejected_push_title($lang)),
+      'body_i18n'        => myapi_t_each(fn($lang) => myapi_service_request_rejected_push_body(
         $context['request_title'],
         $context['provider_name'],
-        $context['reason']
-      ),
+        $context['reason'],
+        $lang
+      )),
       'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_SERVICE_REQUEST,
       'deep_link_id'     => (int) $context['request_nid'],
       // This is the resident's OWN request, so there is no privacy reason to

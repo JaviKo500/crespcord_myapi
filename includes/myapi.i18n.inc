@@ -431,6 +431,23 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'claim_transaction_created_push_title_neighbour_update' => 'Update on a @noun in your condominium',
       'claim_transaction_created_push_body_status'            => 'Status: @status',
       'claim_transaction_created_push_body_status_date'       => 'Status: @status · @date',
+      'service_label_provider'                   => 'Provider',
+      'service_label_category'                   => 'Category',
+      'service_label_condominium'                => 'Condominium',
+      'service_label_start'                      => 'Start',
+      'service_label_amount'                     => 'Amount',
+      'service_request_open_push_title'          => 'New service request',
+      'service_request_direct_push_title'        => 'New direct request for you',
+      'service_offer_received_push_title'        => 'New offer received',
+      'service_offer_received_push_title_direct' => 'Your provider took the job',
+      'service_offer_received_push_body_direct'  => 'The provider sent their quote and took the job.',
+      'service_offer_withdrawn_push_title'       => 'Offer withdrawn',
+      'service_offer_accepted_push_title'        => 'You were selected!',
+      'service_offer_rejected_push_title'        => 'A provider has already been selected',
+      'service_request_cancelled_push_title'     => 'Request cancelled',
+      'service_request_rated_push_title'         => 'You were rated!',
+      'service_request_rated_push_body_stars'    => '@stars stars',
+      'service_request_rejected_push_title'      => 'The provider cancelled your request',
       // SPEC 147 — the public receipt verification page (verificar/%). Not API
       // errors either: they are the texts of an HTML page opened by whoever
       // scans the QR of a receipt, usually a third party without the app.
@@ -661,6 +678,23 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'claim_transaction_created_push_title_neighbour_update' => 'Novedad en un @noun de tu condominio',
       'claim_transaction_created_push_body_status'            => 'Estado: @status',
       'claim_transaction_created_push_body_status_date'       => 'Estado: @status · @date',
+      'service_label_provider'                   => 'Proveedor',
+      'service_label_category'                   => 'Categoría',
+      'service_label_condominium'                => 'Condominio',
+      'service_label_start'                      => 'Inicio',
+      'service_label_amount'                     => 'Monto',
+      'service_request_open_push_title'          => 'Nueva solicitud de servicio',
+      'service_request_direct_push_title'        => 'Nueva solicitud directa para ti',
+      'service_offer_received_push_title'        => 'Nueva oferta recibida',
+      'service_offer_received_push_title_direct' => 'Tu proveedor tomó el trabajo',
+      'service_offer_received_push_body_direct'  => 'El proveedor envió su presupuesto y tomó el trabajo.',
+      'service_offer_withdrawn_push_title'       => 'Oferta retirada',
+      'service_offer_accepted_push_title'        => '¡Fuiste seleccionado!',
+      'service_offer_rejected_push_title'        => 'Ya se seleccionó un proveedor',
+      'service_request_cancelled_push_title'     => 'Solicitud cancelada',
+      'service_request_rated_push_title'         => '¡Te calificaron!',
+      'service_request_rated_push_body_stars'    => '@stars estrellas',
+      'service_request_rejected_push_title'      => 'El proveedor canceló tu solicitud',
       // SPEC 147 — ver la nota junto al bloque en inglés.
       'receipt_verify_title'              => 'Verificación de comprobante',
       'receipt_verify_valid'              => 'Comprobante válido',
@@ -731,3 +765,24 @@ function myapi_t_all($key, $replacements = []) {
 
   return $texts;
 }
+
+/**
+ * Builds one text per supported language with a callback (SPEC 154).
+ *
+ * The companion of myapi_t_all() for a text that is not one catalogue key but
+ * the result of a builder taking the language — a push body made of several
+ * lines, some of them conditional:
+ *
+ *   myapi_t_each(fn($lang) => myapi_some_push_body($row, $lang));
+ *
+ * @param callable $build  Receives the language code, returns the text.
+ *
+ * @return array  ['es' => string, 'en' => string], always in that order.
+ */
+function myapi_t_each(callable $build) {
+  return [
+    'es' => (string) $build('es'),
+    'en' => (string) $build('en'),
+  ];
+}
+

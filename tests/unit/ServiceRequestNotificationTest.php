@@ -2487,4 +2487,327 @@ class ServiceRequestNotificationTest extends TestCase {
     $this->assertSame(self::PROVIDER, $this->conditionValue($queries[0], 'entity_id'));
   }
 
+
+  /* -------------------------------------------------------------------------
+   * SPEC 154 — the nine notices in Spanish and English.
+   * ---------------------------------------------------------------------- */
+
+  /* -- The texts -------------------------------------------------------------- */
+
+  /**
+   * 'es' is the default of every function that gained a language: no language
+   * and 'es' are the same bytes — the texts every case above pins.
+   */
+  public function testSpanishIsTheDefaultOfEveryPushText() {
+    $this->assertSame(myapi_service_request_push_title(TRUE), myapi_service_request_push_title(TRUE, 'es'));
+    $this->assertSame(myapi_service_request_push_title(FALSE), myapi_service_request_push_title(FALSE, 'es'));
+    $this->assertSame(
+      myapi_service_request_push_body('Fuga', 'Plomería Sur', 'Plomería', 'Torre Norte', '05/08/2026 09:30'),
+      myapi_service_request_push_body('Fuga', 'Plomería Sur', 'Plomería', 'Torre Norte', '05/08/2026 09:30', 'es')
+    );
+    $this->assertSame(myapi_service_offer_push_title(), myapi_service_offer_push_title('es'));
+    $this->assertSame(myapi_service_offer_direct_push_title(), myapi_service_offer_direct_push_title('es'));
+    $this->assertSame(
+      myapi_service_offer_direct_push_body('Fuga', 'Plomería Sur', '150.00 (Fijo)'),
+      myapi_service_offer_direct_push_body('Fuga', 'Plomería Sur', '150.00 (Fijo)', 'es')
+    );
+    $this->assertSame(myapi_service_offer_withdrawn_push_title(), myapi_service_offer_withdrawn_push_title('es'));
+    $this->assertSame(myapi_service_offer_accepted_push_title(), myapi_service_offer_accepted_push_title('es'));
+    $this->assertSame(myapi_service_offer_rejected_push_title(), myapi_service_offer_rejected_push_title('es'));
+    $this->assertSame(myapi_service_request_cancelled_push_title(), myapi_service_request_cancelled_push_title('es'));
+    $this->assertSame(myapi_service_request_rated_push_title(), myapi_service_request_rated_push_title('es'));
+    $this->assertSame(
+      myapi_service_request_rated_push_body('Fuga', 5, 'Excelente'),
+      myapi_service_request_rated_push_body('Fuga', 5, 'Excelente', 'es')
+    );
+    $this->assertSame(myapi_service_request_rejected_push_title(), myapi_service_request_rejected_push_title('es'));
+    $this->assertSame(
+      myapi_service_request_rejected_push_body('Fuga', 'Plomería Sur', 'Sin cupo'),
+      myapi_service_request_rejected_push_body('Fuga', 'Plomería Sur', 'Sin cupo', 'es')
+    );
+  }
+
+  /**
+   * The nine titles (ten texts: the offer has a direct-award variant) in
+   * English.
+   */
+  public function testThePushTitlesInEnglish() {
+    $this->assertSame('New service request', myapi_service_request_push_title(FALSE, 'en'));
+    $this->assertSame('New direct request for you', myapi_service_request_push_title(TRUE, 'en'));
+    $this->assertSame('New offer received', myapi_service_offer_push_title('en'));
+    $this->assertSame('Your provider took the job', myapi_service_offer_direct_push_title('en'));
+    $this->assertSame('Offer withdrawn', myapi_service_offer_withdrawn_push_title('en'));
+    $this->assertSame('You were selected!', myapi_service_offer_accepted_push_title('en'));
+    $this->assertSame('A provider has already been selected', myapi_service_offer_rejected_push_title('en'));
+    $this->assertSame('Request cancelled', myapi_service_request_cancelled_push_title('en'));
+    $this->assertSame('You were rated!', myapi_service_request_rated_push_title('en'));
+    $this->assertSame('The provider cancelled your request', myapi_service_request_rejected_push_title('en'));
+  }
+
+  /**
+   * The bodies in English: the labels translate, and every value — subject,
+   * provider, category, condominium, amount text, comment, reason — travels
+   * as it is stored.
+   */
+  public function testThePushBodiesInEnglish() {
+    $this->assertSame(
+      "Fuga en el calentador\nProvider: Plomería Sur\nCategory: Plomería\nCondominium: Torre Norte\nStart: 05/08/2026 09:30",
+      myapi_service_request_push_body('Fuga en el calentador', 'Plomería Sur', 'Plomería', 'Torre Norte', '05/08/2026 09:30', 'en')
+    );
+    $this->assertSame(
+      "Fuga en el calentador\nProvider: Plomería Sur\nAmount: 150.00 (Fijo)",
+      myapi_service_offer_push_body('Fuga en el calentador', 'Plomería Sur', '150.00 (Fijo)', 'en')
+    );
+    $this->assertSame(
+      "Fuga en el calentador\nProvider: Plomería Sur\nAmount: 150.00 (Fijo)\nThe provider sent their quote and took the job.",
+      myapi_service_offer_direct_push_body('Fuga en el calentador', 'Plomería Sur', '150.00 (Fijo)', 'en')
+    );
+    $this->assertSame(
+      "Fuga en el calentador\nProvider: Plomería Sur",
+      myapi_service_offer_withdrawn_push_body('Fuga en el calentador', 'Plomería Sur', 'en')
+    );
+    $this->assertSame(
+      "Fuga en el calentador\nAmount: 150.00 (Fijo)",
+      myapi_service_offer_accepted_push_body('Fuga en el calentador', '150.00 (Fijo)', 'en')
+    );
+    $this->assertSame(
+      "Fuga en el calentador\n5 stars — Excelente trabajo",
+      myapi_service_request_rated_push_body('Fuga en el calentador', 5, 'Excelente trabajo', 'en')
+    );
+    $this->assertSame(
+      "Fuga en el calentador\n4 stars",
+      myapi_service_request_rated_push_body('Fuga en el calentador', 4, NULL, 'en')
+    );
+    $this->assertSame(
+      "Fuga en el calentador\nProvider: Plomería Sur\nReason: Sin cupo esta semana",
+      myapi_service_request_rejected_push_body('Fuga en el calentador', 'Plomería Sur', 'Sin cupo esta semana', 'en')
+    );
+  }
+
+  /**
+   * A missing value degrades to the dash in English exactly as in Spanish.
+   */
+  public function testTheEnglishBodiesDrawUnresolvableValuesAsADash() {
+    $this->assertSame(
+      "—\nProvider: —\nCategory: —\nCondominium: —\nStart: —",
+      myapi_service_request_push_body(NULL, NULL, NULL, '', NULL, 'en')
+    );
+    $this->assertSame("—\nProvider: —\nReason: —", myapi_service_request_rejected_push_body(NULL, NULL, NULL, 'en'));
+  }
+
+  /**
+   * THE LONGEST VALUES. Each language is cut on its own at the push limit
+   * (SPEC 140), so an English body that grows past it where the Spanish does
+   * not loses only its own tail and still ends inside the limit.
+   */
+  public function testTheLongestBodiesAreCutPerLanguage() {
+    $long = str_repeat('Reparación integral ', 12);
+    $bodies = [
+      'es' => myapi_service_request_push_body($long, $long, $long, $long, '05/08/2026 09:30', 'es'),
+      'en' => myapi_service_request_push_body($long, $long, $long, $long, '05/08/2026 09:30', 'en'),
+    ];
+
+    foreach ($bodies as $lang => $body) {
+      $this->assertLessThanOrEqual(
+        MYAPI_ONESIGNAL_MAX_BODY_LENGTH,
+        drupal_strlen(myapi_onesignal_truncate_body($body)),
+        $lang
+      );
+    }
+  }
+
+  /* -- The fan-out ------------------------------------------------------------ */
+
+  /**
+   * The push items queued so far, as notification type => list of
+   * ['title' => ..., 'body' => ...].
+   */
+  private function queuedPushesByType() {
+    $pushes = [];
+    foreach (myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE) as $item) {
+      $pushes[$item['data']['data']['notification_type']][] = [
+        'title' => $item['data']['title'],
+        'body'  => $item['data']['body'],
+      ];
+    }
+
+    return $pushes;
+  }
+
+  private function seedResident() {
+    $GLOBALS['myapi_test_users'][self::REQUESTER] = [
+      'uid'    => self::REQUESTER,
+      'name'   => 'residente42',
+      'mail'   => 'ana@example.com',
+      'status' => 1,
+    ];
+    $GLOBALS['myapi_test_db_writes'] = [];
+  }
+
+  private function seedProviderAccount(array $provider_ids = [self::PROVIDER]) {
+    $rows = [];
+    foreach ($provider_ids as $provider_id) {
+      $rows[] = $this->accountRow(['entity_id' => $provider_id]);
+    }
+    myapi_test_db_seed(['field_data_' . MYAPI_PROVIDER_USERS_FIELD => $rows]);
+    $GLOBALS['myapi_test_db_writes'] = [];
+  }
+
+  /**
+   * Runs the nine events and answers every push queued, by type.
+   */
+  private function runTheNineEvents() {
+    $pushes = [];
+    $rows = [];
+
+    $events = [
+      function () {
+        $this->seedTwoProvidersOfOneAccount();
+        $this->notify();
+      },
+      function () {
+        $this->seedTwoProvidersOfOneAccount();
+        $this->notify(self::PROVIDER);
+      },
+      function () {
+        $this->seedResident();
+        myapi_service_request_notify_offer_received($this->offerNode(), $this->offerContext());
+      },
+      function () {
+        $this->seedResident();
+        myapi_service_request_notify_offer_withdrawn($this->withdrawnOfferNode(), $this->withdrawnOfferContext());
+      },
+      function () {
+        $this->seedProviderAccount([self::PROVIDER, 602]);
+        myapi_service_request_notify_offer_accepted(
+          $this->awardedOfferNode(),
+          [(object) ['nid' => 9102, 'provider_raw' => 602, 'provider_name' => 'Perdedor B']],
+          $this->awardedContext()
+        );
+      },
+      function () {
+        $this->seedProviderAccount();
+        myapi_service_request_notify_cancelled(
+          $this->cancelledNode(),
+          [(object) ['nid' => 9201, 'provider_raw' => self::PROVIDER, 'provider_name' => 'Plomería Sur']],
+          $this->cancelledContext()
+        );
+      },
+      function () {
+        $this->seedProviderAccount();
+        myapi_service_request_notify_closed($this->closedNode(), $this->ratingFixture(), $this->closedContext());
+      },
+      function () {
+        $this->seedResident();
+        myapi_service_request_notify_rejected($this->cancelledNode(), [
+          'request_nid'    => self::NID,
+          'request_title'  => 'Fuga en el calentador',
+          'requester_uid'  => self::REQUESTER,
+          'condominium_id' => self::CONDO,
+          'unit_id'        => self::UNIT,
+          'provider_id'    => self::PROVIDER,
+          'provider_name'  => 'Plomería Sur',
+          'reason'         => 'Sin cupo esta semana',
+        ]);
+      },
+    ];
+
+    foreach ($events as $event) {
+      myapi_test_db_seed();
+      myapi_test_queue_reset();
+      myapi_test_static_reset();
+      $GLOBALS['myapi_test_users'] = [];
+      $GLOBALS['myapi_test_db_writes'] = [];
+
+      $event();
+
+      foreach ($this->queuedPushesByType() as $type => $items) {
+        $pushes[$type] = array_merge(isset($pushes[$type]) ? $pushes[$type] : [], $items);
+      }
+      foreach ($this->insertedNotifications() as $row) {
+        $rows[$row['type']][] = $row;
+      }
+    }
+
+    $this->assertSame([], $GLOBALS['myapi_test_watchdog'], 'no event logged a failure');
+
+    return [$pushes, $rows];
+  }
+
+  /**
+   * EVERY ONE OF THE NINE TYPES QUEUES BOTH LANGUAGES. Title and body leave
+   * as ['es' => ..., 'en' => ...], neither empty, and the two languages differ
+   * wherever the server writes a word.
+   *
+   * The two bodies that are the subject alone — the offer not selected and
+   * the request cancelled — have no server-written word, so they are the same
+   * text in both languages by construction.
+   */
+  public function testEachOfTheNineTypesQueuesBothLanguages() {
+    list($pushes) = $this->runTheNineEvents();
+
+    $types = [
+      MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_OPEN,
+      MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_DIRECT,
+      MYAPI_NOTIFICATION_TYPE_SERVICE_OFFER_RECEIVED,
+      MYAPI_NOTIFICATION_TYPE_SERVICE_OFFER_WITHDRAWN,
+      MYAPI_NOTIFICATION_TYPE_SERVICE_OFFER_ACCEPTED,
+      MYAPI_NOTIFICATION_TYPE_SERVICE_OFFER_REJECTED,
+      MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_CANCELLED,
+      MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_RATED,
+      MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_REJECTED,
+    ];
+    $subject_only = [
+      MYAPI_NOTIFICATION_TYPE_SERVICE_OFFER_REJECTED,
+      MYAPI_NOTIFICATION_TYPE_SERVICE_REQUEST_CANCELLED,
+    ];
+
+    foreach ($types as $type) {
+      $this->assertArrayHasKey($type, $pushes, $type . ' queued a push');
+
+      foreach ($pushes[$type] as $push) {
+        foreach (['title', 'body'] as $part) {
+          $this->assertIsArray($push[$part], $type . ' ' . $part);
+          $this->assertSame(['es', 'en'], array_keys($push[$part]), $type . ' ' . $part);
+          $this->assertNotSame('', trim($push[$part]['es']), $type . ' ' . $part);
+          $this->assertNotSame('', trim($push[$part]['en']), $type . ' ' . $part);
+        }
+
+        $this->assertNotSame($push['title']['es'], $push['title']['en'], $type . ' title');
+        if (in_array($type, $subject_only, TRUE)) {
+          $this->assertSame('Fuga en el calentador', $push['body']['es'], $type);
+          $this->assertSame('Fuga en el calentador', $push['body']['en'], $type);
+        }
+        else {
+          $this->assertNotSame($push['body']['es'], $push['body']['en'], $type . ' body');
+          $this->assertSame(
+            substr_count($push['body']['es'], "\n"),
+            substr_count($push['body']['en'], "\n"),
+            $type . ' has the same lines in both languages'
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * And every row of the nine types stores what its push carries: Spanish in
+   * title / body, English in title_en / body_en.
+   */
+  public function testEachOfTheNineTypesStoresBothLanguages() {
+    list($pushes, $rows) = $this->runTheNineEvents();
+
+    $this->assertCount(9, $rows);
+
+    foreach ($rows as $type => $type_rows) {
+      $titles = array_column($pushes[$type], 'title');
+      $bodies = array_column($pushes[$type], 'body');
+
+      foreach ($type_rows as $row) {
+        $this->assertContains(['es' => $row['title'], 'en' => $row['title_en']], $titles, $type);
+        $this->assertContains(['es' => $row['body'], 'en' => $row['body_en']], $bodies, $type);
+      }
+    }
+  }
+
 }
