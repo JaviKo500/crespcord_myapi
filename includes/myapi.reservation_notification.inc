@@ -237,16 +237,19 @@ function myapi_reservation_date_label($row) {
  * @param string $dash  Separator: the simple hyphen for push, inbox and the
  *   resident email; the en dash for the 'backend' email, which replicates the
  *   calendar detail panel field by field.
+ * @param string $lang  Language of the overnight marker (SPEC 154): 'es' or
+ *   'en'. Spanish by default, which is what every caller before that spec
+ *   gets.
  *
  * @return string  Escaped schedule.
  */
-function myapi_reservation_schedule_label($row, $dash = '-') {
+function myapi_reservation_schedule_label($row, $dash = '-', $lang = 'es') {
   module_load_include('inc', 'myapi', 'includes/myapi.reservation_query');
 
   $label = check_plain($row->start_time) . ' ' . $dash . ' ' . check_plain($row->end_time);
 
   if (myapi_reservation_time_to_minutes($row->end_time) <= myapi_reservation_time_to_minutes($row->start_time)) {
-    $label .= ' (+1 día)';
+    $label .= ' ' . myapi_t('reservation_next_day_marker', [], $lang);
   }
 
   return $label;
@@ -265,28 +268,38 @@ function myapi_reservation_schedule_label($row, $dash = '-') {
  * what myapi_onesignal_truncate_body() then trims is the tail of that reason.
  * The inbox row and the email always carry it in full.
  *
+ * SPEC 154: the sentence, the three labels and the overnight marker come from
+ * the catalogue in the language asked for. The area title and the reason are
+ * what somebody typed and travel as stored; the date is 'd/m/Y' in both
+ * languages.
+ *
  * @param object $row        Reservation row.
  * @param bool   $cancelled  TRUE for the cancellation wording.
+ * @param string $lang       'es' (default) or 'en'.
  *
  * @return string  Notification body: three lines, four with a reason.
  */
-function myapi_reservation_notification_body($row, $cancelled) {
-  $action = $cancelled ? 'ha sido cancelada por un operador.' : 'ha sido confirmada.';
-
-  $first = $row->area_title !== NULL
-    ? 'Tu reserva del área "' . $row->area_title . '" ' . $action
-    : 'Tu reserva ' . $action;
+function myapi_reservation_notification_body($row, $cancelled, $lang = 'es') {
+  if ($row->area_title !== NULL) {
+    $key = $cancelled ? 'reservation_cancelled_push_body' : 'reservation_created_push_body';
+  }
+  else {
+    $key = $cancelled ? 'reservation_cancelled_push_body_no_area' : 'reservation_created_push_body_no_area';
+  }
+  $first = myapi_t($key, ['@area' => (string) $row->area_title], $lang);
 
   $body = $first
-    . "\nFecha: " . decode_entities(myapi_reservation_date_label($row))
-    . "\nHorario: " . decode_entities(myapi_reservation_schedule_label($row));
+    . "\n" . myapi_t('reservation_label_date', [], $lang) . ': '
+    . decode_entities(myapi_reservation_date_label($row))
+    . "\n" . myapi_t('reservation_label_schedule', [], $lang) . ': '
+    . decode_entities(myapi_reservation_schedule_label($row, '-', $lang));
 
   // SPEC 50: fourth line, cancellations only and only when there is a reason.
   // Without one the body stays byte for byte the three-line text of SPEC 48.
   // The raw stored value is used, like the area title above: this text is
   // rendered by the app as plain text, not as HTML.
   if ($cancelled && isset($row->cancel_reason) && trim($row->cancel_reason) !== '') {
-    $body .= "\nMotivo: " . $row->cancel_reason;
+    $body .= "\n" . myapi_t('notification_label_reason', [], $lang) . ': ' . $row->cancel_reason;
   }
 
   return $body;
@@ -315,8 +328,11 @@ function myapi_reservation_notify_inbox($row, $cancelled) {
     'type'             => $cancelled
       ? MYAPI_NOTIFICATION_TYPE_RESERVATION_CANCELLED
       : MYAPI_NOTIFICATION_TYPE_RESERVATION_CREATED,
-    'title'            => $cancelled ? 'Reserva cancelada' : 'Reserva creada',
-    'body'             => myapi_reservation_notification_body($row, $cancelled),
+    'title_i18n'       => myapi_t_all($cancelled ? 'reservation_cancelled_push_title' : 'reservation_created_push_title'),
+    'body_i18n'        => [
+      'es' => myapi_reservation_notification_body($row, $cancelled, 'es'),
+      'en' => myapi_reservation_notification_body($row, $cancelled, 'en'),
+    ],
     'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_RESERVATION,
     'deep_link_id'     => $row->nid,
     'condominium_id'   => $row->condominium_id,

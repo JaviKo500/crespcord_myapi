@@ -398,6 +398,15 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'receipt_sent_push_body'       => "New fee recorded for @unit\nTotal amount: @amount",
       'extra_fee_sent_push_title'    => 'New extra fee issued',
       'extra_fee_sent_push_body'     => "New extra fee recorded for @unit\nTotal amount: @amount",
+      'reservation_created_push_title'          => 'Reservation created',
+      'reservation_created_push_body'           => 'Your reservation of the area "@area" has been confirmed.',
+      'reservation_created_push_body_no_area'   => 'Your reservation has been confirmed.',
+      'reservation_cancelled_push_title'        => 'Reservation cancelled',
+      'reservation_cancelled_push_body'         => 'Your reservation of the area "@area" has been cancelled by an operator.',
+      'reservation_cancelled_push_body_no_area' => 'Your reservation has been cancelled by an operator.',
+      'reservation_label_date'                  => 'Date',
+      'reservation_label_schedule'              => 'Time',
+      'reservation_next_day_marker'             => '(+1 day)',
       // SPEC 147 — the public receipt verification page (verificar/%). Not API
       // errors either: they are the texts of an HTML page opened by whoever
       // scans the QR of a receipt, usually a third party without the app.
@@ -595,6 +604,15 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'receipt_sent_push_body'       => "Nueva alícuota registrada para @unit\nValor total: @amount",
       'extra_fee_sent_push_title'    => 'Nueva alícuota extra generada',
       'extra_fee_sent_push_body'     => "Nueva alícuota extra registrada para @unit\nValor total: @amount",
+      'reservation_created_push_title'          => 'Reserva creada',
+      'reservation_created_push_body'           => 'Tu reserva del área "@area" ha sido confirmada.',
+      'reservation_created_push_body_no_area'   => 'Tu reserva ha sido confirmada.',
+      'reservation_cancelled_push_title'        => 'Reserva cancelada',
+      'reservation_cancelled_push_body'         => 'Tu reserva del área "@area" ha sido cancelada por un operador.',
+      'reservation_cancelled_push_body_no_area' => 'Tu reserva ha sido cancelada por un operador.',
+      'reservation_label_date'                  => 'Fecha',
+      'reservation_label_schedule'              => 'Horario',
+      'reservation_next_day_marker'             => '(+1 día)',
       // SPEC 147 — ver la nota junto al bloque en inglés.
       'receipt_verify_title'              => 'Verificación de comprobante',
       'receipt_verify_valid'              => 'Comprobante válido',

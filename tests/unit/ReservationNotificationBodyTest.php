@@ -165,4 +165,115 @@ class ReservationNotificationBodyTest extends TestCase {
     $this->assertStringContainsString("\nMotivo: " . $reason, $body);
     $this->assertGreaterThan(200, strlen($body));
   }
+
+  /* -------------------------------------------------------------------------
+   * The body in English (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * 'es' asked for explicitly is the default: the same bytes as a call with
+   * no language, which is what every test above pins.
+   */
+  public function testSpanishIsTheDefaultLanguage() {
+    foreach ([TRUE, FALSE] as $cancelled) {
+      foreach ([$this->row('Salón', 'Se pospuso', '22:00', '02:00'), $this->row(NULL)] as $row) {
+        $this->assertSame(
+          myapi_reservation_notification_body($row, $cancelled),
+          myapi_reservation_notification_body($row, $cancelled, 'es')
+        );
+      }
+    }
+  }
+
+  /**
+   * The English creation body: same three lines, same date format, the area
+   * title as stored.
+   */
+  public function testCreatedBodyInEnglish() {
+    $this->assertSame(
+      "Your reservation of the area \"Cancha de golf\" has been confirmed."
+      . "\nDate: 27/07/2026"
+      . "\nTime: 09:00 - 10:00",
+      myapi_reservation_notification_body($this->row('Cancha de golf', 'Mantenimiento'), FALSE, 'en')
+    );
+  }
+
+  /**
+   * The English cancellation body without a reason: three lines.
+   */
+  public function testCancelledBodyWithoutReasonInEnglish() {
+    $this->assertSame(
+      "Your reservation of the area \"Cancha de golf\" has been cancelled by an operator."
+      . "\nDate: 27/07/2026"
+      . "\nTime: 09:00 - 10:00",
+      myapi_reservation_notification_body($this->row('Cancha de golf'), TRUE, 'en')
+    );
+  }
+
+  /**
+   * THE OVERNIGHT BOOKING AND THE REASON, IN EACH LANGUAGE. The next-day
+   * marker is translated, and the cancellation with a reason has its fourth
+   * line in both — with the reason itself exactly as the operator typed it.
+   */
+  public function testOvernightMarkerAndReasonLineInBothLanguages() {
+    $row = $this->row('Salón', 'Se pospuso', '22:00', '02:00');
+
+    $this->assertSame(
+      "Tu reserva del área \"Salón\" ha sido cancelada por un operador."
+      . "\nFecha: 27/07/2026"
+      . "\nHorario: 22:00 - 02:00 (+1 día)"
+      . "\nMotivo: Se pospuso",
+      myapi_reservation_notification_body($row, TRUE, 'es')
+    );
+    $this->assertSame(
+      "Your reservation of the area \"Salón\" has been cancelled by an operator."
+      . "\nDate: 27/07/2026"
+      . "\nTime: 22:00 - 02:00 (+1 day)"
+      . "\nReason: Se pospuso",
+      myapi_reservation_notification_body($row, TRUE, 'en')
+    );
+  }
+
+  /**
+   * A deleted area drops the quoted name in English too, and a blank reason
+   * adds no line.
+   */
+  public function testDeletedAreaAndBlankReasonInEnglish() {
+    $this->assertSame(
+      "Your reservation has been confirmed.\nDate: 27/07/2026\nTime: 09:00 - 10:00",
+      myapi_reservation_notification_body($this->row(NULL), FALSE, 'en')
+    );
+
+    $body = myapi_reservation_notification_body($this->row(NULL, '   '), TRUE, 'en');
+    $this->assertSame(
+      "Your reservation has been cancelled by an operator.\nDate: 27/07/2026\nTime: 09:00 - 10:00",
+      $body
+    );
+    $this->assertStringNotContainsString('Reason', $body);
+  }
+
+  /**
+   * An area title that looks like a placeholder is not re-read as one.
+   */
+  public function testAnAreaTitleIsNeverTreatedAsAPlaceholder() {
+    $body = myapi_reservation_notification_body($this->row('@area @amount'), FALSE, 'en');
+
+    $this->assertStringStartsWith('Your reservation of the area "@area @amount" has been confirmed.', $body);
+  }
+
+  /**
+   * The schedule label alone: the marker follows the language, and Spanish
+   * stays the default for the callers that pass none (the operators' email).
+   */
+  public function testScheduleLabelMarkerFollowsTheLanguage() {
+    $overnight = (object) ['start_time' => '22:00', 'end_time' => '02:00'];
+
+    $this->assertSame('22:00 - 02:00 (+1 día)', myapi_reservation_schedule_label($overnight));
+    $this->assertSame('22:00 – 02:00 (+1 día)', myapi_reservation_schedule_label($overnight, '–'));
+    $this->assertSame('22:00 - 02:00 (+1 día)', myapi_reservation_schedule_label($overnight, '-', 'es'));
+    $this->assertSame('22:00 - 02:00 (+1 day)', myapi_reservation_schedule_label($overnight, '-', 'en'));
+
+    $same_day = (object) ['start_time' => '10:00', 'end_time' => '11:30'];
+    $this->assertSame('10:00 - 11:30', myapi_reservation_schedule_label($same_day, '-', 'en'));
+  }
 }

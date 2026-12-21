@@ -631,6 +631,70 @@ class ReservationNotificationTest extends TestCase {
     $this->assertSame([], $this->mails('reservation_created_admin'));
   }
 
+  /* -------------------------------------------------------------------------
+   * Both events in Spanish and English (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * The row and the push item of the last event.
+   */
+  private function bilingual() {
+    $inbox = $this->inbox();
+    $this->assertCount(1, $inbox);
+    $items = myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE);
+    $this->assertCount(1, $items);
+
+    return [$inbox[0], $items[0]['data']];
+  }
+
+  /**
+   * The creation stores the Spanish it always stored plus its English, and
+   * queues both for the push.
+   */
+  public function testTheCreationIsWrittenInBothLanguages() {
+    $this->seedWorld();
+    $reservation = $this->reservation();
+    $row = myapi_reservation_notification_row($reservation);
+
+    myapi_reservation_notify_created($reservation);
+
+    list($inbox, $push) = $this->bilingual();
+    $this->assertSame('Reserva creada', $inbox['title']);
+    $this->assertSame('Reservation created', $inbox['title_en']);
+    $this->assertSame(myapi_reservation_notification_body($row, FALSE), $inbox['body']);
+    $this->assertSame(myapi_reservation_notification_body($row, FALSE, 'en'), $inbox['body_en']);
+    $this->assertStringStartsWith('Tu reserva', $inbox['body']);
+    $this->assertStringStartsWith('Your reservation', $inbox['body_en']);
+
+    $this->assertSame(['es' => $inbox['title'], 'en' => $inbox['title_en']], $push['title']);
+    $this->assertSame(['es' => $inbox['body'], 'en' => $inbox['body_en']], $push['body']);
+    $this->assertNotSame($push['body']['es'], $push['body']['en']);
+  }
+
+  /**
+   * The operator's cancellation with a reason: the fourth line exists in both
+   * languages and carries the reason as typed.
+   */
+  public function testTheCancellationIsWrittenInBothLanguages() {
+    $this->seedWorld();
+
+    myapi_reservation_notify_cancelled($this->reservation([
+      'state' => 'cancelled', 'reason' => 'Mantenimiento imprevisto',
+    ]));
+
+    list($inbox, $push) = $this->bilingual();
+    $this->assertSame('Reserva cancelada', $inbox['title']);
+    $this->assertSame('Reservation cancelled', $inbox['title_en']);
+    $this->assertStringContainsString('ha sido cancelada por un operador.', $inbox['body']);
+    $this->assertStringContainsString('has been cancelled by an operator.', $inbox['body_en']);
+    $this->assertStringEndsWith("\nMotivo: Mantenimiento imprevisto", $inbox['body']);
+    $this->assertStringEndsWith("\nReason: Mantenimiento imprevisto", $inbox['body_en']);
+    $this->assertSame(substr_count($inbox['body'], "\n"), substr_count($inbox['body_en'], "\n"));
+
+    $this->assertSame(['es' => $inbox['title'], 'en' => $inbox['title_en']], $push['title']);
+    $this->assertSame(['es' => $inbox['body'], 'en' => $inbox['body_en']], $push['body']);
+  }
+
   /**
    * The reason travels into the inbox body and into the resident's email.
    */
