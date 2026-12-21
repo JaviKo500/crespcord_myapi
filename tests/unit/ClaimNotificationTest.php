@@ -633,4 +633,272 @@ class ClaimNotificationTest extends TestCase {
     $this->assertLessThan(200, mb_strlen($head, 'UTF-8'));
   }
 
+
+  /* -------------------------------------------------------------------------
+   * The same texts in English (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * 'es' is the default of every function that gained a language: a call with
+   * no language and a call with 'es' are the same bytes — the texts every
+   * test above pins.
+   */
+  public function testSpanishIsTheDefaultOfEveryLabelAndText() {
+    $this->assertSame(myapi_claim_type_noun('requirement'), myapi_claim_type_noun('requirement', 'es'));
+    $this->assertSame(myapi_claim_type_label('claim'), myapi_claim_type_label('claim', 'es'));
+    $this->assertSame(myapi_claim_status_label('resolved'), myapi_claim_status_label('resolved', 'es'));
+    $this->assertSame(myapi_claim_attachment_label(2, TRUE), myapi_claim_attachment_label(2, TRUE, 'es'));
+    $this->assertSame(myapi_claim_visibility_label('public'), myapi_claim_visibility_label('public', 'es'));
+    $this->assertSame(myapi_claim_push_title('claim'), myapi_claim_push_title('claim', 'es'));
+    $this->assertSame(
+      myapi_claim_push_body('Fuga', $this->receptionDate()),
+      myapi_claim_push_body('Fuga', $this->receptionDate(), 'es')
+    );
+    $this->assertSame(myapi_claim_published_push_title('claim'), myapi_claim_published_push_title('claim', 'es'));
+    $this->assertSame(
+      myapi_claim_transaction_push_title('claim', 'En proceso'),
+      myapi_claim_transaction_push_title('claim', 'En proceso', TRUE, FALSE, 'es')
+    );
+    $this->assertSame(
+      myapi_claim_transaction_neighbour_push_body('Fuga', 'En proceso', 'Ok', $this->transactionDate(), $this->laterDay()),
+      myapi_claim_transaction_neighbour_push_body('Fuga', 'En proceso', 'Ok', $this->transactionDate(), $this->laterDay(), 'es')
+    );
+  }
+
+  /**
+   * The loose labels in English: noun, capitalised type, the four statuses,
+   * visibility and the attachment count.
+   */
+  public function testTheLabelsInEnglish() {
+    $this->assertSame('claim', myapi_claim_type_noun('claim', 'en'));
+    $this->assertSame('request', myapi_claim_type_noun('requirement', 'en'));
+    $this->assertSame('claim', myapi_claim_type_noun(NULL, 'en'), 'unknown degrades to the claim');
+    $this->assertSame('Claim', myapi_claim_type_label('claim', 'en'));
+    $this->assertSame('Request', myapi_claim_type_label('requirement', 'en'));
+
+    $this->assertSame('Received', myapi_claim_status_label('received', 'en'));
+    $this->assertSame('In progress', myapi_claim_status_label('in_progress', 'en'));
+    $this->assertSame('Resolved', myapi_claim_status_label('resolved', 'en'));
+    $this->assertSame('Closed', myapi_claim_status_label('closed', 'en'));
+
+    $this->assertSame('Public', myapi_claim_visibility_label('public', 'en'));
+    $this->assertSame('Private', myapi_claim_visibility_label(NULL, 'en'));
+
+    $this->assertSame('1 image', myapi_claim_attachment_label(1, FALSE, 'en'));
+    $this->assertSame('2 images, 1 document', myapi_claim_attachment_label(2, TRUE, 'en'));
+    $this->assertSame('', myapi_claim_attachment_label(0, FALSE, 'en'));
+  }
+
+  /**
+   * An unresolvable status is NULL in both languages — never a catalogue key
+   * leaking as a label — and a non-string value raises nothing.
+   */
+  public function testUnresolvableStatusLabelIsNullInBothLanguages() {
+    foreach (array('es', 'en') as $lang) {
+      foreach (array(NULL, '', 'duplicated', 'in progress', 7, array('received')) as $value) {
+        $this->assertNull(myapi_claim_status_label($value, $lang), $lang . ' ' . json_encode($value));
+      }
+    }
+  }
+
+  /**
+   * The creation and the publication in English: same subject, same date
+   * format.
+   */
+  public function testCreationAndPublicationInEnglish() {
+    $this->assertSame('Claim received', myapi_claim_push_title('claim', 'en'));
+    $this->assertSame('Request received', myapi_claim_push_title('requirement', 'en'));
+    $this->assertSame(
+      "Fuga de agua en el pasillo\nReceived on 04/08/2026 16:45",
+      myapi_claim_push_body('Fuga de agua en el pasillo', $this->receptionDate(), 'en')
+    );
+    $this->assertSame('Received on 04/08/2026 16:45', myapi_claim_push_body('', $this->receptionDate(), 'en'));
+
+    $this->assertSame('New claim in your condominium', myapi_claim_published_push_title('claim', 'en'));
+    $this->assertSame('New request in your condominium', myapi_claim_published_push_title('requirement', 'en'));
+    $this->assertSame(
+      "Fuga de agua en el pasillo\nPublished on 04/08/2026 16:45",
+      myapi_claim_published_push_body('Fuga de agua en el pasillo', $this->receptionDate(), 'en')
+    );
+  }
+
+  /**
+   * The requester's transaction title in English, in its three shapes.
+   */
+  public function testTransactionTitleInEnglish() {
+    $label = myapi_claim_status_label('in_progress', 'en');
+
+    $this->assertSame('Your claim moved to "In progress"', myapi_claim_transaction_push_title('claim', $label, TRUE, FALSE, 'en'));
+    $this->assertSame('Your request moved to "In progress"', myapi_claim_transaction_push_title('requirement', $label, TRUE, TRUE, 'en'));
+    $this->assertSame('New reply on your claim', myapi_claim_transaction_push_title('claim', $label, FALSE, TRUE, 'en'));
+    $this->assertSame('Update on your claim', myapi_claim_transaction_push_title('claim', $label, FALSE, FALSE, 'en'));
+  }
+
+  /**
+   * AN UNKNOWN STATUS DEGRADES TO THE GENERIC TITLE IN BOTH LANGUAGES, with
+   * no Notice on the way (PHPUnit turns one into a failure) and no empty
+   * quotes.
+   */
+  public function testUnknownStatusDegradesToTheGenericTitleInBothLanguages() {
+    $expected = array(
+      'es' => array('claim' => 'Novedad en tu reclamo', 'requirement' => 'Novedad en tu requerimiento'),
+      'en' => array('claim' => 'Update on your claim', 'requirement' => 'Update on your request'),
+    );
+
+    foreach ($expected as $lang => $titles) {
+      foreach (array('duplicated', NULL, '') as $status) {
+        $label = myapi_claim_status_label($status, $lang);
+
+        foreach ($titles as $type => $title) {
+          $actual = myapi_claim_transaction_push_title($type, $label, TRUE, TRUE, $lang);
+
+          $this->assertSame($title, $actual, $lang . ' ' . json_encode($status));
+          $this->assertStringNotContainsString('""', $actual);
+        }
+      }
+    }
+  }
+
+  /**
+   * The neighbours' title and body in English: the status line with and
+   * without the backdated date, and without a resolvable status.
+   */
+  public function testNeighbourTransactionTextsInEnglish() {
+    $this->assertSame('Update on a claim in your condominium', myapi_claim_transaction_neighbour_push_title('claim', TRUE, FALSE, 'en'));
+    $this->assertSame('New reply on a request in your condominium', myapi_claim_transaction_neighbour_push_title('requirement', FALSE, TRUE, 'en'));
+
+    $label = myapi_claim_status_label('in_progress', 'en');
+    $this->assertSame(
+      "Fuga\nStatus: In progress\nSe asignó un técnico.",
+      myapi_claim_transaction_neighbour_push_body('Fuga', $label, 'Se asignó un técnico.', $this->transactionDate(), $this->sameDay(), 'en')
+    );
+    $this->assertSame(
+      "Fuga\nStatus: In progress · 05/08/2026 09:30\nSe asignó un técnico.",
+      myapi_claim_transaction_neighbour_push_body('Fuga', $label, 'Se asignó un técnico.', $this->transactionDate(), $this->laterDay(), 'en')
+    );
+    $this->assertSame(
+      "Fuga\nSe asignó un técnico.",
+      myapi_claim_transaction_neighbour_push_body('Fuga', NULL, 'Se asignó un técnico.', $this->transactionDate(), $this->sameDay(), 'en')
+    );
+  }
+
+  /**
+   * Each pair of texts differs between the languages wherever the server
+   * writes a word, and neither is empty.
+   */
+  public function testEveryServerWrittenTextDiffersBetweenLanguages() {
+    $pairs = array();
+    foreach (array('es', 'en') as $lang) {
+      $label = myapi_claim_status_label('resolved', $lang);
+      $pairs['created title'][$lang] = myapi_claim_push_title('claim', $lang);
+      $pairs['created body'][$lang] = myapi_claim_push_body('Fuga', $this->receptionDate(), $lang);
+      $pairs['published title'][$lang] = myapi_claim_published_push_title('claim', $lang);
+      $pairs['published body'][$lang] = myapi_claim_published_push_body('Fuga', $this->receptionDate(), $lang);
+      $pairs['transaction title'][$lang] = myapi_claim_transaction_push_title('claim', $label, TRUE, TRUE, $lang);
+      $pairs['neighbour title'][$lang] = myapi_claim_transaction_neighbour_push_title('claim', TRUE, TRUE, $lang);
+      $pairs['neighbour body'][$lang] = myapi_claim_transaction_neighbour_push_body('Fuga', $label, 'Ok', $this->transactionDate(), $this->sameDay(), $lang);
+    }
+
+    foreach ($pairs as $name => $texts) {
+      $this->assertNotSame('', $texts['es'], $name);
+      $this->assertNotSame('', $texts['en'], $name);
+      $this->assertNotSame($texts['es'], $texts['en'], $name);
+    }
+  }
+
+  /**
+   * A subject that looks like a placeholder is the resident's text and is
+   * never read as one.
+   */
+  public function testASubjectIsNeverTreatedAsAPlaceholder() {
+    $this->assertSame(
+      "@date @status\nReceived on 04/08/2026 16:45",
+      myapi_claim_push_body('@date @status', $this->receptionDate(), 'en')
+    );
+  }
+
+  /* -------------------------------------------------------------------------
+   * myapi_claim_notify_inbox() with one text per language (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  private function claimRow() {
+    return (object) array('nid' => 140, 'condominium_id' => 12);
+  }
+
+  private function resetInbox() {
+    require_once __DIR__ . '/../../includes/myapi.onesignal.inc';
+    require_once __DIR__ . '/../../includes/myapi.notification.inc';
+    myapi_test_db_seed();
+    myapi_test_queue_reset();
+    $GLOBALS['myapi_test_db_writes'] = array();
+  }
+
+  /**
+   * A map per language fills the four columns of every row and travels whole
+   * in the push.
+   */
+  public function testTheInboxHelperStoresAndQueuesBothLanguages() {
+    $this->resetInbox();
+
+    myapi_claim_notify_inbox(
+      $this->claimRow(),
+      MYAPI_NOTIFICATION_TYPE_CLAIM_CREATED,
+      array('es' => myapi_claim_push_title('claim', 'es'), 'en' => myapi_claim_push_title('claim', 'en')),
+      array(
+        'es' => myapi_claim_push_body('Fuga', $this->receptionDate(), 'es'),
+        'en' => myapi_claim_push_body('Fuga', $this->receptionDate(), 'en'),
+      ),
+      array(3, 4)
+    );
+
+    $rows = myapi_test_db_writes('myapi_notifications')[0]['rows'];
+    $this->assertCount(2, $rows);
+    foreach ($rows as $row) {
+      $this->assertSame('Reclamo recibido', $row['title']);
+      $this->assertSame('Claim received', $row['title_en']);
+      $this->assertSame("Fuga\nRecibido el 04/08/2026 16:45", $row['body']);
+      $this->assertSame("Fuga\nReceived on 04/08/2026 16:45", $row['body_en']);
+      $this->assertSame(MYAPI_NOTIFICATION_DEEP_LINK_CLAIM, $row['deep_link_target']);
+      $this->assertSame(140, $row['deep_link_id']);
+      $this->assertNull($row['unit_id']);
+    }
+
+    $item = myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE)[0]['data'];
+    $this->assertSame(array('es' => 'Reclamo recibido', 'en' => 'Claim received'), $item['title']);
+    $this->assertSame(
+      array('es' => "Fuga\nRecibido el 04/08/2026 16:45", 'en' => "Fuga\nReceived on 04/08/2026 16:45"),
+      $item['body']
+    );
+
+    $this->resetInbox();
+  }
+
+  /**
+   * A plain string keeps working as before: one text, no English columns.
+   */
+  public function testTheInboxHelperStillAcceptsPlainStrings() {
+    $this->resetInbox();
+
+    myapi_claim_notify_inbox($this->claimRow(), MYAPI_NOTIFICATION_TYPE_CLAIM_CREATED, 'Título', 'Cuerpo', array(3));
+
+    $row = myapi_test_db_writes('myapi_notifications')[0]['rows'][0];
+    $this->assertSame('Título', $row['title']);
+    $this->assertSame('Cuerpo', $row['body']);
+    $this->assertNull($row['title_en']);
+    $this->assertNull($row['body_en']);
+
+    $this->resetInbox();
+  }
+
+  /**
+   * No recipients: nothing written, nothing queued.
+   */
+  public function testTheInboxHelperIsANoOpWithoutRecipients() {
+    $this->resetInbox();
+
+    myapi_claim_notify_inbox($this->claimRow(), MYAPI_NOTIFICATION_TYPE_CLAIM_CREATED, array('es' => 'a', 'en' => 'b'), array('es' => 'c', 'en' => 'd'), array());
+
+    $this->assertSame(array(), myapi_test_db_writes('myapi_notifications'));
+    $this->assertSame(array(), myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE));
+  }
 }

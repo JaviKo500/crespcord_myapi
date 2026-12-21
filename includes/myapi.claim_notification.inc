@@ -352,24 +352,30 @@ function myapi_claim_condominium_uids($condominium_id, $exclude_uid = NULL) {
  *
  * Both nouns are masculine, so the rest of every sentence is invariable.
  *
+ * SPEC 154: the noun comes from the catalogue of myapi_t() in the language
+ * asked for, and no longer from Drupal's t(), which follows the language of
+ * the site and not the one of whoever receives the text.
+ *
  * @param string|null $claim_type  field_claim_type, as stored.
+ * @param string      $lang        'es' (default) or 'en'.
  *
  * @return string  Unknown or missing degrades to 'reclamo', the bundle's own
  *   name, exactly like SPEC 61.
  */
-function myapi_claim_type_noun($claim_type) {
-  return ($claim_type === 'requirement') ? t('requerimiento') : t('reclamo');
+function myapi_claim_type_noun($claim_type, $lang = 'es') {
+  return myapi_t(($claim_type === 'requirement') ? 'claim_noun_requirement' : 'claim_noun_claim', array(), $lang);
 }
 
 /**
  * The claim's noun capitalised: 'Reclamo' or 'Requerimiento'.
  *
  * @param string|null $claim_type  field_claim_type, as stored.
+ * @param string      $lang        'es' (default) or 'en' (SPEC 154).
  *
  * @return string  Unknown or missing degrades to 'Reclamo'.
  */
-function myapi_claim_type_label($claim_type) {
-  return ($claim_type === 'requirement') ? t('Requerimiento') : t('Reclamo');
+function myapi_claim_type_label($claim_type, $lang = 'es') {
+  return myapi_t(($claim_type === 'requirement') ? 'claim_label_requirement' : 'claim_label_claim', array(), $lang);
 }
 
 /**
@@ -386,19 +392,23 @@ function myapi_claim_type_label($claim_type) {
  * requester's title to 'Novedad en tu reclamo' and drops the neighbour's
  * 'Estado:' prefix, with no PHP notice on the way.
  *
+ * SPEC 154: the four labels live in the catalogue of myapi_t(), one text per
+ * language. The map below goes from the stored value to its catalogue key.
+ *
  * @param string|null $status  field_status, as stored.
+ * @param string      $lang    'es' (default) or 'en'.
  *
  * @return string|null
  */
-function myapi_claim_status_label($status) {
-  $labels = array(
-    'received'    => 'Recibido',
-    'in_progress' => 'En proceso',
-    'resolved'    => 'Resuelto',
-    'closed'      => 'Cerrado',
+function myapi_claim_status_label($status, $lang = 'es') {
+  $keys = array(
+    'received'    => 'claim_status_received',
+    'in_progress' => 'claim_status_in_progress',
+    'resolved'    => 'claim_status_resolved',
+    'closed'      => 'claim_status_closed',
   );
 
-  return isset($labels[$status]) ? t($labels[$status]) : NULL;
+  return (is_string($status) && isset($keys[$status])) ? myapi_t($keys[$status], array(), $lang) : NULL;
 }
 
 /**
@@ -488,11 +498,12 @@ function myapi_claim_date_is_today($timestamp, $now) {
  * published one, or theirs has news.
  *
  * @param string|null $claim_type  field_claim_type, as stored.
+ * @param string      $lang        'es' (default) or 'en' (SPEC 154).
  *
  * @return string  'Reclamo recibido' / 'Requerimiento recibido'.
  */
-function myapi_claim_push_title($claim_type) {
-  return t('@type recibido', array('@type' => myapi_claim_type_label($claim_type)));
+function myapi_claim_push_title($claim_type, $lang = 'es') {
+  return myapi_t('claim_created_push_title', array('@type' => myapi_claim_type_label($claim_type, $lang)), $lang);
 }
 
 /**
@@ -510,10 +521,11 @@ function myapi_claim_push_title($claim_type) {
  *
  * @param string|null $subject         node.title of the claim.
  * @param int         $reception_date  Timestamp of field_reception_date.
+ * @param string      $lang            'es' (default) or 'en' (SPEC 154).
  *
  * @return string
  */
-function myapi_claim_push_body($subject, $reception_date) {
+function myapi_claim_push_body($subject, $reception_date, $lang = 'es') {
   $lines = array();
 
   $subject = myapi_claim_excerpt($subject, MYAPI_CLAIM_SUBJECT_EXCERPT);
@@ -521,7 +533,7 @@ function myapi_claim_push_body($subject, $reception_date) {
     $lines[] = $subject;
   }
 
-  $lines[] = t('Recibido el @date', array('@date' => myapi_claim_date_label($reception_date)));
+  $lines[] = myapi_t('claim_created_push_body_received', array('@date' => myapi_claim_date_label($reception_date)), $lang);
 
   return implode("\n", $lines);
 }
@@ -534,11 +546,12 @@ function myapi_claim_push_body($subject, $reception_date) {
  * The title says before anything else that the claim is not theirs.
  *
  * @param string|null $claim_type  field_claim_type, as stored.
+ * @param string      $lang        'es' (default) or 'en' (SPEC 154).
  *
  * @return string  'Nuevo reclamo en tu condominio'.
  */
-function myapi_claim_published_push_title($claim_type) {
-  return t('Nuevo @noun en tu condominio', array('@noun' => myapi_claim_type_noun($claim_type)));
+function myapi_claim_published_push_title($claim_type, $lang = 'es') {
+  return myapi_t('claim_published_push_title', array('@noun' => myapi_claim_type_noun($claim_type, $lang)), $lang);
 }
 
 /**
@@ -554,10 +567,11 @@ function myapi_claim_published_push_title($claim_type) {
  *
  * @param string|null $subject    node.title of the claim.
  * @param int         $timestamp  Instant the claim became visible.
+ * @param string      $lang       'es' (default) or 'en' (SPEC 154).
  *
  * @return string
  */
-function myapi_claim_published_push_body($subject, $timestamp) {
+function myapi_claim_published_push_body($subject, $timestamp, $lang = 'es') {
   $lines = array();
 
   $subject = myapi_claim_excerpt($subject, MYAPI_CLAIM_SUBJECT_EXCERPT);
@@ -565,7 +579,7 @@ function myapi_claim_published_push_body($subject, $timestamp) {
     $lines[] = $subject;
   }
 
-  $lines[] = t('Publicado el @date', array('@date' => myapi_claim_date_label($timestamp)));
+  $lines[] = myapi_t('claim_published_push_body_published', array('@date' => myapi_claim_date_label($timestamp)), $lang);
 
   return implode("\n", $lines);
 }
@@ -596,23 +610,25 @@ function myapi_claim_published_push_body($subject, $timestamp) {
  *   status. Defaults to TRUE, which is the pre-SPEC-71 wording: a caller that
  *   cannot tell keeps the behaviour it had.
  * @param bool        $has_comment     Whether the transaction carries a comment.
+ * @param string      $lang            'es' (default) or 'en' (SPEC 154). The
+ *   status label must come resolved in this same language.
  *
  * @return string  With no resolvable status: 'Novedad en tu reclamo'.
  */
-function myapi_claim_transaction_push_title($claim_type, $status_label, $status_changed = TRUE, $has_comment = FALSE) {
-  $noun = myapi_claim_type_noun($claim_type);
+function myapi_claim_transaction_push_title($claim_type, $status_label, $status_changed = TRUE, $has_comment = FALSE, $lang = 'es') {
+  $noun = myapi_claim_type_noun($claim_type, $lang);
 
   if (!$status_changed) {
     return $has_comment
-      ? t('Nueva respuesta en tu @noun', array('@noun' => $noun))
-      : t('Novedad en tu @noun', array('@noun' => $noun));
+      ? myapi_t('claim_transaction_created_push_title_reply', array('@noun' => $noun), $lang)
+      : myapi_t('claim_transaction_created_push_title_update', array('@noun' => $noun), $lang);
   }
 
   if ($status_label === NULL || $status_label === '') {
-    return t('Novedad en tu @noun', array('@noun' => $noun));
+    return myapi_t('claim_transaction_created_push_title_update', array('@noun' => $noun), $lang);
   }
 
-  return t('Tu @noun pasó a "@status"', array('@noun' => $noun, '@status' => $status_label));
+  return myapi_t('claim_transaction_created_push_title', array('@noun' => $noun, '@status' => $status_label), $lang);
 }
 
 /**
@@ -673,17 +689,18 @@ function myapi_claim_transaction_push_body($subject, $comment, $timestamp, $now)
  * @param string|null $claim_type      field_claim_type, as stored.
  * @param bool        $status_changed  Whether the transaction moved the status.
  * @param bool        $has_comment     Whether it carries a comment.
+ * @param string      $lang            'es' (default) or 'en' (SPEC 154).
  *
  * @return string  'Novedad en un reclamo de tu condominio'.
  */
-function myapi_claim_transaction_neighbour_push_title($claim_type, $status_changed = TRUE, $has_comment = FALSE) {
-  $noun = myapi_claim_type_noun($claim_type);
+function myapi_claim_transaction_neighbour_push_title($claim_type, $status_changed = TRUE, $has_comment = FALSE, $lang = 'es') {
+  $noun = myapi_claim_type_noun($claim_type, $lang);
 
   if (!$status_changed && $has_comment) {
-    return t('Nueva respuesta en un @noun de tu condominio', array('@noun' => $noun));
+    return myapi_t('claim_transaction_created_push_title_neighbour_reply', array('@noun' => $noun), $lang);
   }
 
-  return t('Novedad en un @noun de tu condominio', array('@noun' => $noun));
+  return myapi_t('claim_transaction_created_push_title_neighbour_update', array('@noun' => $noun), $lang);
 }
 
 /**
@@ -710,10 +727,12 @@ function myapi_claim_transaction_neighbour_push_title($claim_type, $status_chang
  * @param string|null $comment       field_comment of the transaction.
  * @param int         $timestamp     Timestamp of field_status_date.
  * @param int         $now           Instant the notification is produced.
+ * @param string      $lang          'es' (default) or 'en' (SPEC 154). The
+ *   status label must come resolved in this same language.
  *
  * @return string
  */
-function myapi_claim_transaction_neighbour_push_body($subject, $status_label, $comment, $timestamp, $now) {
+function myapi_claim_transaction_neighbour_push_body($subject, $status_label, $comment, $timestamp, $now, $lang = 'es') {
   $lines = array();
 
   $subject = myapi_claim_excerpt($subject, MYAPI_CLAIM_SUBJECT_EXCERPT);
@@ -725,10 +744,10 @@ function myapi_claim_transaction_neighbour_push_body($subject, $status_label, $c
   $date = myapi_claim_date_is_today($timestamp, $now) ? NULL : myapi_claim_date_label($timestamp);
 
   if ($has_status && $date !== NULL) {
-    $lines[] = t('Estado: @status · @date', array('@status' => $status_label, '@date' => $date));
+    $lines[] = myapi_t('claim_transaction_created_push_body_status_date', array('@status' => $status_label, '@date' => $date), $lang);
   }
   elseif ($has_status) {
-    $lines[] = t('Estado: @status', array('@status' => $status_label));
+    $lines[] = myapi_t('claim_transaction_created_push_body_status', array('@status' => $status_label), $lang);
   }
   elseif ($date !== NULL) {
     $lines[] = $date;
@@ -754,28 +773,29 @@ function myapi_claim_transaction_neighbour_push_body($subject, $status_label, $c
  * What the operator needs from the email is whether it is worth opening.
  *
  * @param int  $image_count     Files in field_images.
- * @param bool $has_attachment  Whether field_attachment carries one.
+ * @param bool   $has_attachment  Whether field_attachment carries one.
+ * @param string $lang            'es' (default) or 'en' (SPEC 154).
  *
  * @return string  '2 imágenes, 1 documento'. Empty string when there is
  *   nothing, which is what drops the line from the email.
  */
-function myapi_claim_attachment_label($image_count, $has_attachment) {
+function myapi_claim_attachment_label($image_count, $has_attachment, $lang = 'es') {
   $parts = array();
 
   $image_count = (int) $image_count;
   if ($image_count === 1) {
-    $parts[] = t('1 imagen');
+    $parts[] = myapi_t('claim_attachment_one_image', array(), $lang);
   }
   elseif ($image_count > 1) {
     // '@number' and not '@count': the latter is the placeholder format_plural()
     // reserves, and this function does its own branching to stay pure.
-    $parts[] = t('@number imágenes', array('@number' => $image_count));
+    $parts[] = myapi_t('claim_attachment_images', array('@number' => $image_count), $lang);
   }
 
   if ($has_attachment) {
     // field_attachment holds at most one file, so the singular is the only
     // form this branch can produce.
-    $parts[] = t('1 documento');
+    $parts[] = myapi_t('claim_attachment_one_document', array(), $lang);
   }
 
   return implode(', ', $parts);
@@ -789,11 +809,12 @@ function myapi_claim_attachment_label($image_count, $has_attachment) {
  * anything.
  *
  * @param string|null $visibility  field_visibility, as stored.
+ * @param string      $lang        'es' (default) or 'en' (SPEC 154).
  *
  * @return string  'Público' or 'Privado'.
  */
-function myapi_claim_visibility_label($visibility) {
-  return ($visibility === MYAPI_CLAIM_VISIBILITY_PUBLIC) ? t('Público') : t('Privado');
+function myapi_claim_visibility_label($visibility, $lang = 'es') {
+  return myapi_t(($visibility === MYAPI_CLAIM_VISIBILITY_PUBLIC) ? 'claim_visibility_public' : 'claim_visibility_private', array(), $lang);
 }
 
 /* ---------------------------------------------------------------------------
@@ -933,11 +954,15 @@ function myapi_claim_transaction_changed_status($node) {
  * Each "text + audience" combination is its own call, because
  * myapi_notification_create() writes one single body for every uid it receives.
  *
- * @param object $row    Claim row from myapi_claim_notification_row().
- * @param string $type   Notification type constant.
- * @param string $title  Push and inbox title.
- * @param string $body   Push and inbox body.
- * @param array  $uids   Recipients. A no-op when empty.
+ * SPEC 154: $title and $body are either a string — one text, stored in
+ * Spanish only, as before — or a map array('es' => ..., 'en' => ...), which
+ * fills the two languages of the row and of the push.
+ *
+ * @param object       $row    Claim row from myapi_claim_notification_row().
+ * @param string       $type   Notification type constant.
+ * @param string|array $title  Push and inbox title, or one per language.
+ * @param string|array $body   Push and inbox body, or one per language.
+ * @param array        $uids   Recipients. A no-op when empty.
  */
 function myapi_claim_notify_inbox($row, $type, $title, $body, array $uids) {
   if (empty($uids)) {
@@ -950,13 +975,14 @@ function myapi_claim_notify_inbox($row, $type, $title, $body, array $uids) {
     'source_type'      => MYAPI_NOTIFICATION_SOURCE_CLAIM,
     'source_nid'       => $row->nid,
     'type'             => $type,
-    'title'            => $title,
-    'body'             => $body,
     'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_CLAIM,
     'deep_link_id'     => $row->nid,
     'condominium_id'   => $row->condominium_id,
     'unit_id'          => NULL,
     'uids'             => $uids,
+  ) + array(
+    is_array($title) ? 'title_i18n' : 'title' => $title,
+    is_array($body) ? 'body_i18n' : 'body'    => $body,
   ));
 }
 
@@ -1120,8 +1146,14 @@ function myapi_claim_notify_neighbours($row, $timestamp) {
   myapi_claim_notify_inbox(
     $row,
     MYAPI_NOTIFICATION_TYPE_CLAIM_PUBLISHED,
-    myapi_claim_published_push_title($row->claim_type),
-    myapi_claim_published_push_body($row->subject, $timestamp),
+    array(
+      'es' => myapi_claim_published_push_title($row->claim_type, 'es'),
+      'en' => myapi_claim_published_push_title($row->claim_type, 'en'),
+    ),
+    array(
+      'es' => myapi_claim_published_push_body($row->subject, $timestamp, 'es'),
+      'en' => myapi_claim_published_push_body($row->subject, $timestamp, 'en'),
+    ),
     $uids
   );
 
@@ -1185,8 +1217,14 @@ function myapi_claim_notify_created($node, $from_api) {
       myapi_claim_notify_inbox(
         $row,
         MYAPI_NOTIFICATION_TYPE_CLAIM_CREATED,
-        myapi_claim_push_title($row->claim_type),
-        myapi_claim_push_body($row->subject, $row->reception_date),
+        array(
+          'es' => myapi_claim_push_title($row->claim_type, 'es'),
+          'en' => myapi_claim_push_title($row->claim_type, 'en'),
+        ),
+        array(
+          'es' => myapi_claim_push_body($row->subject, $row->reception_date, 'es'),
+          'en' => myapi_claim_push_body($row->subject, $row->reception_date, 'en'),
+        ),
         array($row->requester_uid)
       );
 
@@ -1282,7 +1320,8 @@ function myapi_claim_notify_transaction($node) {
 
     $row = myapi_claim_notification_row($claim);
 
-    $status_label = myapi_claim_status_label(myapi_building_admin_field_value($node, 'field_status'));
+    $status = myapi_building_admin_field_value($node, 'field_status');
+    $status_label = myapi_claim_status_label($status);
     $comment = myapi_building_admin_field_value($node, 'field_comment');
 
     // field_status_date is 'Y-m-d H:i:00' since SPEC 58. An empty or
@@ -1305,12 +1344,24 @@ function myapi_claim_notify_transaction($node) {
     $status_changed = myapi_claim_transaction_changed_status($node);
     $has_comment = (trim((string) $comment) !== '');
 
+    // SPEC 154. The four texts once per language, each with the status label
+    // of its own language. The requester's body has nothing to translate —
+    // subject, comment and date — so it is the same text in both.
+    $titles = $neighbour_titles = $neighbour_bodies = array();
+    foreach (array('es', 'en') as $lang) {
+      $label = myapi_claim_status_label($status, $lang);
+      $titles[$lang] = myapi_claim_transaction_push_title($row->claim_type, $label, $status_changed, $has_comment, $lang);
+      $neighbour_titles[$lang] = myapi_claim_transaction_neighbour_push_title($row->claim_type, $status_changed, $has_comment, $lang);
+      $neighbour_bodies[$lang] = myapi_claim_transaction_neighbour_push_body($row->subject, $label, $comment, $timestamp, REQUEST_TIME, $lang);
+    }
+    $body = myapi_claim_transaction_push_body($row->subject, $comment, $timestamp, REQUEST_TIME);
+
     if ($row->requester_uid !== NULL) {
       myapi_claim_notify_inbox(
         $row,
         MYAPI_NOTIFICATION_TYPE_CLAIM_TRANSACTION,
-        myapi_claim_transaction_push_title($row->claim_type, $status_label, $status_changed, $has_comment),
-        myapi_claim_transaction_push_body($row->subject, $comment, $timestamp, REQUEST_TIME),
+        $titles,
+        array('es' => $body, 'en' => $body),
         array($row->requester_uid)
       );
 
@@ -1336,8 +1387,8 @@ function myapi_claim_notify_transaction($node) {
     myapi_claim_notify_inbox(
       $row,
       MYAPI_NOTIFICATION_TYPE_CLAIM_TRANSACTION,
-      myapi_claim_transaction_neighbour_push_title($row->claim_type, $status_changed, $has_comment),
-      myapi_claim_transaction_neighbour_push_body($row->subject, $status_label, $comment, $timestamp, REQUEST_TIME),
+      $neighbour_titles,
+      $neighbour_bodies,
       $uids
     );
 
