@@ -531,4 +531,275 @@ class MailTemplatesTest extends TestCase {
     $this->assertStringContainsString('Fuga &lt;b&gt;grave&lt;/b&gt;', $html);
     $this->assertStringNotContainsString('<b>grave</b>', $html, 'and nothing becomes live markup');
   }
+
+  /* -------------------------------------------------------------------------
+   * The fourteen end-user emails in the recipient's language (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * The fourteen keys addressed to a resident or a provider: the formatter of
+   * each, its params as the notifier hands them over, and what the subject and
+   * the body must say in each language.
+   *
+   * @return array  mail key => ['formatter', 'key' (third argument or NULL),
+   *   'params', 'es' => [subject, body fragments], 'en' => [...]].
+   */
+  private function userMails() {
+    $reservation = [
+      'name' => 'Pablo', 'area' => 'Piscina', 'condominium' => 'Torre', 'unit' => 'A-101',
+      'date' => '15/06/2026', 'schedule' => '10:00 - 11:30', 'duration' => '1h 30min',
+      'nid' => 800, 'cancel_reason' => 'Mantenimiento',
+    ];
+    $claim = $this->claimParams();
+    $transaction = [
+      'nid' => 500, 'type_label' => 'Reclamo', 'type_noun' => 'reclamo',
+      'subject' => 'Fuga', 'subject_short' => 'Fuga', 'status' => 'En proceso',
+      'date' => '15/06/2026 10:30', 'comment' => 'Se revisó.', 'name' => 'Pablo',
+    ];
+    $service = [
+      'nid' => 900, 'title' => 'Fuga en el calentador', 'subject' => 'Fuga en el calentador',
+      'category' => 'Plomería', 'desired_start' => '05/08/2026 09:30', 'condominium' => 'Torre Norte',
+      'provider_name' => 'Plomería Sur', 'amount_text' => '150.00', 'name' => 'Ana',
+      'deep_link_url' => 'myapp://service-requests/900', 'stars' => '5', 'comment' => 'Excelente',
+      'reason' => 'Sin cupo', 'is_direct' => FALSE, 'direct_award' => FALSE,
+    ];
+
+    return [
+      'reservation_created_user' => [
+        'formatter' => 'myapi_mail_format_reservation_user', 'key' => 'reservation_created_user', 'params' => $reservation,
+        'es' => ['Reserva confirmada — Piscina, 15/06/2026', ['Hola Pablo', 'Tu reserva ha sido confirmada.', '>Área<', '>Vivienda<', '>Horario<', '>Duración<', 'Reserva #800']],
+        'en' => ['Reservation confirmed — Piscina, 15/06/2026', ['Hello Pablo', 'Your reservation has been confirmed.', '>Area<', '>Unit<', '>Time<', '>Duration<', 'Reservation #800']],
+      ],
+      'reservation_cancelled_user' => [
+        'formatter' => 'myapi_mail_format_reservation_user', 'key' => 'reservation_cancelled_user', 'params' => $reservation,
+        'es' => ['Reserva cancelada — Piscina, 15/06/2026', ['Tu reserva ha sido cancelada por un operador.', '>Motivo<', 'Si crees que se trata de un error']],
+        'en' => ['Reservation cancelled — Piscina, 15/06/2026', ['Your reservation has been cancelled by an operator.', '>Reason<', 'If you think this is a mistake']],
+      ],
+      'claim_created_requester' => [
+        'formatter' => 'myapi_mail_format_claim_created_user', 'key' => NULL, 'params' => $claim,
+        'es' => ['Reclamo recibido — Fuga de agua en el pasillo', ['Hola Pablo', 'Hemos recibido tu reclamo.', '>Asunto<', '>Tipo<', '>Estado<', '>Recibido el<', '>Descripción<']],
+        'en' => ['Reclamo received — Fuga de agua en el pasillo', ['Hello Pablo', 'We have received your reclamo.', '>Subject<', '>Type<', '>Status<', '>Received on<', '>Description<']],
+      ],
+      'claim_published_neighbour' => [
+        'formatter' => 'myapi_mail_format_claim_published_neighbour', 'key' => NULL, 'params' => ['name' => ''] + $claim,
+        'es' => ['Nuevo reclamo en tu condominio — Fuga de agua en el pasillo', ['>Hola<', 'Se publicó un nuevo reclamo en tu condominio.']],
+        'en' => ['New reclamo in your condominium — Fuga de agua en el pasillo', ['>Hello<', 'A new reclamo was published in your condominium.']],
+      ],
+      'claim_transaction_requester' => [
+        'formatter' => 'myapi_mail_format_claim_transaction_user', 'key' => 'claim_transaction_requester', 'params' => $transaction,
+        'es' => ['Novedad en tu reclamo — Fuga', ['Tu reclamo tiene una novedad.', '>Fecha<', '>Comentario<']],
+        'en' => ['Update on your reclamo — Fuga', ['Your reclamo has an update.', '>Date<', '>Comment<']],
+      ],
+      'claim_transaction_neighbour' => [
+        'formatter' => 'myapi_mail_format_claim_transaction_user', 'key' => 'claim_transaction_neighbour', 'params' => $transaction,
+        'es' => ['Novedad en un reclamo de tu condominio — Fuga', ['Un reclamo de tu condominio tiene una novedad.']],
+        'en' => ['Update on a reclamo in your condominium — Fuga', ['A reclamo in your condominium has an update.']],
+      ],
+      'service_request_provider' => [
+        'formatter' => 'myapi_mail_format_service_request_provider', 'key' => NULL, 'params' => $service,
+        'es' => ['Nueva solicitud de servicio — Fuga en el calentador', ['Solicitud #900', 'en una de tus categorías.', '>Proveedor<', '>Categoría<', '>Fecha de inicio<', 'Revisa la solicitud en la app.']],
+        'en' => ['New service request — Fuga en el calentador', ['Request #900', 'in one of your categories.', '>Provider<', '>Category<', '>Start date<', 'Check the request in the app.']],
+      ],
+      'service_request_offer_resident' => [
+        'formatter' => 'myapi_mail_format_service_request_offer_resident', 'key' => NULL, 'params' => $service,
+        'es' => ['Nueva oferta recibida — Fuga en el calentador', ['Hola Ana', 'Recibiste una nueva oferta', '>Monto<', 'Ver solicitud', 'desde el botón de abajo.']],
+        'en' => ['New offer received — Fuga en el calentador', ['Hello Ana', 'You received a new offer', '>Amount<', 'View request', 'from the button below.']],
+      ],
+      'service_request_offer_withdrawn_resident' => [
+        'formatter' => 'myapi_mail_format_service_request_offer_withdrawn_resident', 'key' => NULL, 'params' => $service,
+        'es' => ['Oferta retirada — Fuga en el calentador', ['El proveedor retiró la oferta']],
+        'en' => ['Offer withdrawn — Fuga en el calentador', ['The provider withdrew the offer']],
+      ],
+      'service_request_offer_accepted_provider' => [
+        'formatter' => 'myapi_mail_format_service_offer_accepted_provider', 'key' => NULL, 'params' => $service,
+        'es' => ['Fuiste seleccionado — Fuga en el calentador', ['¡Fuiste seleccionado!', 'Tu oferta fue elegida']],
+        'en' => ['You were selected — Fuga en el calentador', ['You were selected!', 'Your offer was chosen']],
+      ],
+      'service_request_offer_rejected_provider' => [
+        'formatter' => 'myapi_mail_format_service_offer_rejected_provider', 'key' => NULL, 'params' => $service,
+        'es' => ['Solicitud adjudicada — Fuga en el calentador', ['Ya se seleccionó un proveedor', 'Se seleccionó a otro proveedor']],
+        'en' => ['Request awarded — Fuga en el calentador', ['A provider has already been selected', 'Another provider was selected']],
+      ],
+      'service_request_cancelled_provider' => [
+        'formatter' => 'myapi_mail_format_service_request_cancelled_provider', 'key' => NULL, 'params' => $service,
+        'es' => ['Solicitud cancelada — Fuga en el calentador', ['El residente canceló esta solicitud']],
+        'en' => ['Request cancelled — Fuga en el calentador', ['The resident cancelled this service request.']],
+      ],
+      'service_request_rated_provider' => [
+        'formatter' => 'myapi_mail_format_service_request_rated_provider', 'key' => NULL, 'params' => $service,
+        'es' => ['Te calificaron — Fuga en el calentador', ['El residente calificó tu trabajo', '>Estrellas<']],
+        'en' => ['You were rated — Fuga en el calentador', ['The resident rated your work', '>Stars<']],
+      ],
+      'service_request_rejected_resident' => [
+        'formatter' => 'myapi_mail_format_service_request_rejected_resident', 'key' => NULL, 'params' => $service,
+        'es' => ['El proveedor canceló tu solicitud — Fuga en el calentador', ['no puede tomar el trabajo', 'Puedes crear una nueva solicitud']],
+        'en' => ['The provider cancelled your request — Fuga en el calentador', ['cannot take the job', 'You can create a new request']],
+      ],
+    ];
+  }
+
+  /**
+   * The list above is the fourteen keys of the spec, no more and no fewer.
+   */
+  public function testTheUserMailListIsTheFourteenKeysOfTheSpec() {
+    $this->assertCount(14, $this->userMails());
+  }
+
+  /**
+   * EACH OF THE FOURTEEN KEYS IS WRITTEN IN ENGLISH WITH lang = en: subject,
+   * sentences and labels, in a document that declares its language. The
+   * Spanish sentences of the same mail are not in it.
+   */
+  public function testEveryUserMailIsWrittenInEnglishWhenAskedTo() {
+    foreach ($this->userMails() as $key => $mail) {
+      $message = $this->format($mail['formatter'], ['lang' => 'en'] + $mail['params'], $mail['key']);
+      $body = $this->body($message);
+
+      $this->assertSame($mail['en'][0], $message['subject'], $key);
+      $this->assertStringStartsWith('<!DOCTYPE html><html lang="en">', $body, $key);
+      foreach ($mail['en'][1] as $fragment) {
+        $this->assertStringContainsString($fragment, $body, $key . ': ' . $fragment);
+      }
+      foreach ($mail['es'][1] as $fragment) {
+        $this->assertStringNotContainsString($fragment, $body, $key . ' still carries: ' . $fragment);
+      }
+      $this->assertSame('text/html; charset=UTF-8', $message['headers']['Content-Type'], $key);
+    }
+  }
+
+  /**
+   * WITH lang = es, AND WITHOUT lang AT ALL, THE MAIL IS THE SPANISH ONE —
+   * and the two are the very same message. An item enqueued before SPEC 154
+   * carries no 'lang' and must render what it would have rendered then.
+   */
+  public function testEveryUserMailIsSpanishByDefault() {
+    foreach ($this->userMails() as $key => $mail) {
+      $without = $this->format($mail['formatter'], $mail['params'], $mail['key']);
+      $spanish = $this->format($mail['formatter'], ['lang' => 'es'] + $mail['params'], $mail['key']);
+      $body = $this->body($without);
+
+      $this->assertSame($without, $spanish, $key);
+      $this->assertSame($mail['es'][0], $without['subject'], $key);
+      $this->assertStringStartsWith('<!DOCTYPE html><html lang="es">', $body, $key);
+      foreach ($mail['es'][1] as $fragment) {
+        $this->assertStringContainsString($fragment, $body, $key . ': ' . $fragment);
+      }
+    }
+  }
+
+  /**
+   * An unsupported or malformed 'lang' is Spanish, never a mail of raw
+   * catalogue keys.
+   */
+  public function testAnUnsupportedLanguageFallsBackToSpanish() {
+    foreach ($this->userMails() as $key => $mail) {
+      $spanish = $this->format($mail['formatter'], $mail['params'], $mail['key']);
+
+      foreach (['fr', '', NULL, 'EN', ['en']] as $lang) {
+        $message = $this->format($mail['formatter'], ['lang' => $lang] + $mail['params'], $mail['key']);
+
+        $this->assertSame($spanish['subject'], $message['subject'], $key . ' ' . json_encode($lang));
+        $this->assertSame($spanish['body'], $message['body'], $key . ' ' . json_encode($lang));
+      }
+    }
+  }
+
+  /**
+   * No mail, in either language, leaks a catalogue key or a placeholder the
+   * template forgot to fill.
+   */
+  public function testNoUserMailLeaksAKeyOrAPlaceholder() {
+    foreach ($this->userMails() as $key => $mail) {
+      foreach (['es', 'en'] as $lang) {
+        $message = $this->format($mail['formatter'], ['lang' => $lang] + $mail['params'], $mail['key']);
+        $text = $message['subject'] . ' ' . strip_tags($this->body($message));
+
+        $this->assertDoesNotMatchRegularExpression('/_mail_|mail_label_|mail_greeting|service_label_|_label_/', $text, $key . ' ' . $lang);
+        $this->assertDoesNotMatchRegularExpression('/@(name|nid|area|date|type|noun|subject|title)\b/', $text, $key . ' ' . $lang);
+      }
+    }
+  }
+
+  /**
+   * The English templates print the params as given, like the Spanish ones:
+   * nothing is escaped twice, and the catalogue's own apostrophe is escaped
+   * once.
+   */
+  public function testTheEnglishTemplatesDoNotEscapeTwice() {
+    $mails = $this->userMails();
+
+    $claim = $mails['claim_created_requester'];
+    $body = $this->body($this->format($claim['formatter'], [
+      'lang' => 'en', 'condominium' => 'Torre &amp; Cía', 'subject' => 'Fuga &lt;b&gt;grave&lt;/b&gt;',
+    ] + $claim['params']));
+    $this->assertStringContainsString('Torre &amp; Cía', $body);
+    $this->assertStringNotContainsString('&amp;amp;', $body);
+    $this->assertStringNotContainsString('<b>grave</b>', $body);
+
+    $cancelled = $mails['reservation_cancelled_user'];
+    $body = $this->body($this->format($cancelled['formatter'], ['lang' => 'en'] + $cancelled['params'], $cancelled['key']));
+    $this->assertStringContainsString('your condominium&#039;s administration.', $body);
+  }
+
+  /**
+   * The subject is plain text in English too: an escaped value is decoded
+   * back.
+   */
+  public function testTheEnglishSubjectIsDecoded() {
+    $mail = $this->userMails()['service_request_provider'];
+    $message = $this->format($mail['formatter'], ['lang' => 'en', 'title' => 'Baño A&amp;B'] + $mail['params']);
+
+    $this->assertSame('New service request — Baño A&B', $message['subject']);
+  }
+
+  /**
+   * The two variants that share a key have their own English: the direct
+   * request to a provider and the direct award to a resident.
+   */
+  public function testTheDirectVariantsAreTranslatedToo() {
+    $mails = $this->userMails();
+
+    $provider = $mails['service_request_provider'];
+    $message = $this->format($provider['formatter'], ['lang' => 'en', 'is_direct' => TRUE] + $provider['params']);
+    $this->assertSame('New direct request — Fuga en el calentador', $message['subject']);
+    $this->assertStringContainsString('assigned it directly to you.', $this->body($message));
+
+    $offer = $mails['service_request_offer_resident'];
+    $message = $this->format($offer['formatter'], ['lang' => 'en', 'direct_award' => TRUE] + $offer['params']);
+    $this->assertSame('Your provider took the job — Fuga en el calentador', $message['subject']);
+    $this->assertStringContainsString('Your request is now awarded.', $this->body($message));
+  }
+
+  /**
+   * AN '*_admin' KEY IGNORES lang: the back office is in Spanish, and the
+   * mail it gets with lang = en is byte for byte the one it gets without.
+   */
+  public function testTheAdminMailsIgnoreTheLanguage() {
+    $claim = $this->claimParams([
+      'visibility' => 'Pública', 'requester' => 'Pablo', 'email' => 'p@example.com',
+      'node_url' => 'https://x/node/500', 'date' => '15/06/2026 10:30', 'comment' => 'Listo',
+    ]);
+    $reservation = [
+      'nid' => 800, 'user' => 'Pablo (pcordero)', 'email' => 'p@example.com', 'unit' => 'A-101',
+      'area' => 'Piscina', 'condominium' => 'Torre', 'date' => '15/06/2026', 'schedule' => '10:00 – 11:30',
+      'duration' => '1h 30min', 'status' => 'Confirmada', 'created' => '14/06/2026 09:00',
+      'node_url' => 'https://x/node/800', 'cancelled_by' => 'Usuario', 'cancel_reason' => '',
+    ];
+
+    $admin = [
+      'claim_created_admin'         => ['myapi_mail_format_claim_created_admin', $claim, NULL],
+      'claim_closed_admin'          => ['myapi_mail_format_claim_closed_admin', $claim, NULL],
+      'reservation_created_admin'   => ['myapi_mail_format_reservation_admin', $reservation, 'reservation_created_admin'],
+      'reservation_cancelled_admin' => ['myapi_mail_format_reservation_admin', $reservation, 'reservation_cancelled_admin'],
+    ];
+
+    foreach ($admin as $key => list($formatter, $params, $mail_key)) {
+      $without = $this->format($formatter, $params, $mail_key);
+      $english = $this->format($formatter, ['lang' => 'en'] + $params, $mail_key);
+
+      $this->assertSame($without, $english, $key);
+      $this->assertStringContainsString('<html lang="es">', $this->body($english), $key);
+    }
+  }
+
 }

@@ -124,10 +124,114 @@ function myapi_mail_password_reset_html($params) {
  * subject line runs them through decode_entities() because a mail subject is
  * plain text, not markup.
  *
- * The texts are fixed in Spanish and do not go through myapi_t(), same
- * criterion as specs 27/28/30: the cancellation fires inside a
- * hook_node_update() where there is no Accept-Language to resolve.
+ * The two resident keys are written in the recipient's language since
+ * SPEC 154 (see the block above); the two 'backend' keys stay fixed in
+ * Spanish.
  * ------------------------------------------------------------------------ */
+
+/* ---------------------------------------------------------------------------
+ * Language of the end-user emails (SPEC 154).
+ *
+ * The fourteen keys addressed to a resident or to a provider are written in
+ * the recipient's language: $params['lang'] ('es' or 'en'), read from
+ * users.language when the mail was enqueued. Their subject, sentences and
+ * labels come from the catalogue of myapi_t(); the values keep arriving
+ * resolved and escaped, as always.
+ *
+ * AN ITEM WITHOUT 'lang' IS SPANISH. That is every item enqueued before the
+ * spec was deployed, and it must render exactly the email it would have
+ * rendered then.
+ *
+ * The nine '*_admin' keys do not go through these helpers and ignore 'lang':
+ * the back office is in Spanish only.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * The language a mail must be written in.
+ *
+ * @param array $params  Mail params; 'lang' is optional.
+ *
+ * @return string  'en' when asked for; 'es' for anything else, absent included.
+ */
+function myapi_mail_lang($params) {
+  return (isset($params['lang']) && $params['lang'] === 'en') ? 'en' : 'es';
+}
+
+/**
+ * A catalogue text for the HTML body of a mail.
+ *
+ * The catalogue text is escaped HERE, and the replacements are put in
+ * afterwards, untouched: they are params, which arrive already escaped, and
+ * escaping them again would print '&amp;amp;'.
+ *
+ * @param string $key           Catalogue key.
+ * @param string $lang          'es' or 'en'.
+ * @param array  $replacements  '@placeholder' => already-escaped value.
+ *
+ * @return string  HTML-safe text.
+ */
+function myapi_mail_html_text($key, $lang, array $replacements = []) {
+  $text = check_plain(myapi_t($key, [], $lang));
+
+  return empty($replacements) ? $text : strtr($text, $replacements);
+}
+
+/**
+ * A catalogue text for the subject line of a mail.
+ *
+ * A subject is plain text: nothing is escaped, and the replacements — params,
+ * escaped for HTML — are decoded back, so 'A&amp;B' reads 'A&B' in the inbox
+ * list.
+ *
+ * @param string $key           Catalogue key.
+ * @param string $lang          'es' or 'en'.
+ * @param array  $replacements  '@placeholder' => escaped value.
+ *
+ * @return string  Plain text.
+ */
+function myapi_mail_subject_text($key, $lang, array $replacements = []) {
+  foreach ($replacements as $placeholder => $value) {
+    $replacements[$placeholder] = decode_entities((string) $value);
+  }
+
+  return myapi_t($key, $replacements, $lang);
+}
+
+/**
+ * The greeting every resident-facing mail opens with.
+ *
+ * 'Hola {name}' when the name resolved, 'Hola' alone otherwise — the neighbour
+ * emails carry no name, because resolving one per recipient would be a query
+ * each for a greeting.
+ *
+ * @param array  $params  Mail params; 'name' is optional and already escaped.
+ * @param string $lang    'es' or 'en'.
+ *
+ * @return string  HTML-safe heading.
+ */
+function myapi_mail_greeting($params, $lang) {
+  return (isset($params['name']) && $params['name'] !== '')
+    ? myapi_mail_html_text('mail_greeting_name', $lang, ['@name' => $params['name']])
+    : myapi_mail_html_text('mail_greeting', $lang);
+}
+
+/**
+ * The data block of a mail: catalogue label => value, in the given order.
+ *
+ * @param array  $rows  Catalogue key of the label => already-escaped value.
+ * @param string $lang  'es' or 'en'.
+ *
+ * @return array  Escaped label => value, as myapi_mail_reservation_html()
+ *   takes its lines.
+ */
+function myapi_mail_lines(array $rows, $lang) {
+  $lines = [];
+  foreach ($rows as $label_key => $value) {
+    $lines[myapi_mail_html_text($label_key, $lang)] = $value;
+  }
+
+  return $lines;
+}
 
 /**
  * Formats the reservation email sent to the resident.
@@ -143,9 +247,13 @@ function myapi_mail_password_reset_html($params) {
  */
 function myapi_mail_format_reservation_user(&$message, $params, $key) {
   $cancelled = ($key === 'reservation_cancelled_user');
+  $lang = myapi_mail_lang($params);
 
-  $message['subject'] = ($cancelled ? 'Reserva cancelada — ' : 'Reserva confirmada — ')
-    . decode_entities($params['area']) . ', ' . decode_entities($params['date']);
+  $message['subject'] = myapi_mail_subject_text(
+    $cancelled ? 'reservation_cancelled_user_mail_subject' : 'reservation_created_user_mail_subject',
+    $lang,
+    ['@area' => $params['area'], '@date' => $params['date']]
+  );
   $message['body'][] = myapi_mail_reservation_user_html($params, $cancelled);
 
   // Full HTML replaces the default 'text/plain; format=flowed' header set by
@@ -194,35 +302,43 @@ function myapi_mail_format_reservation_admin(&$message, $params, $key) {
  * @return string  Full HTML document.
  */
 function myapi_mail_reservation_user_html($params, $cancelled) {
-  $title = $cancelled ? 'Reserva cancelada' : 'Reserva confirmada';
-  $intro = $cancelled
-    ? 'Tu reserva ha sido cancelada por un operador.'
-    : 'Tu reserva ha sido confirmada.';
+  $lang = myapi_mail_lang($params);
 
-  $lines = [
-    'Área'       => $params['area'],
-    'Condominio' => $params['condominium'],
-    'Vivienda'   => $params['unit'],
-    'Fecha'      => $params['date'],
-    'Horario'    => $params['schedule'],
-    'Duración'   => $params['duration'],
+  $title = myapi_mail_html_text($cancelled ? 'reservation_cancelled_user_mail_title' : 'reservation_created_user_mail_title', $lang);
+  $intro = myapi_mail_html_text($cancelled ? 'reservation_cancelled_user_mail_intro' : 'reservation_created_user_mail_intro', $lang);
+
+  $rows = [
+    'mail_label_area'            => $params['area'],
+    'service_label_condominium'  => $params['condominium'],
+    'mail_label_unit'            => $params['unit'],
+    'reservation_label_date'     => $params['date'],
+    'reservation_label_schedule' => $params['schedule'],
+    'mail_label_duration'        => $params['duration'],
   ];
 
   // SPEC 50: last line of the data block, only when there is a reason. The
   // isset() also covers the items enqueued before that spec, which carry no
   // such key and must keep rendering exactly as they did.
   if ($cancelled && isset($params['cancel_reason']) && $params['cancel_reason'] !== '') {
-    $lines['Motivo'] = $params['cancel_reason'];
+    $rows['notification_label_reason'] = $params['cancel_reason'];
   }
 
   // The closing line only makes sense on a cancellation the resident did not
   // ask for; on a confirmation there is nothing to dispute.
-  $footer = 'Reserva #' . $params['nid'];
+  $footer = myapi_mail_html_text('reservation_user_mail_footer', $lang, ['@nid' => $params['nid']]);
   if ($cancelled) {
-    $footer .= '<br>Si crees que se trata de un error, comunícate con la administración de tu condominio.';
+    $footer .= '<br>' . myapi_mail_html_text('reservation_cancelled_user_mail_footer', $lang);
   }
 
-  return myapi_mail_reservation_html($title, 'Hola ' . $params['name'], $intro, $lines, $footer);
+  return myapi_mail_reservation_html(
+    $title,
+    myapi_mail_html_text('mail_greeting_name', $lang, ['@name' => $params['name']]),
+    $intro,
+    myapi_mail_lines($rows, $lang),
+    $footer,
+    NULL,
+    $lang
+  );
 }
 
 /**
@@ -316,11 +432,15 @@ function myapi_mail_reservation_admin_html($params, $cancelled = FALSE) {
  *                        'name', already escaped.
  */
 function myapi_mail_format_claim_created_user(&$message, $params) {
-  $message['subject'] = decode_entities($params['type_label']) . ' recibido — '
-    . decode_entities($params['subject_short']);
+  $lang = myapi_mail_lang($params);
+
+  $message['subject'] = myapi_mail_subject_text('claim_created_requester_mail_subject', $lang, [
+    '@type'    => $params['type_label'],
+    '@subject' => $params['subject_short'],
+  ]);
   $message['body'][] = myapi_mail_claim_html(
     $params,
-    'Hemos recibido tu ' . $params['type_noun'] . '. Será revisado por la administración y te notificaremos cualquier novedad.'
+    myapi_mail_html_text('claim_created_requester_mail_intro', $lang, ['@noun' => $params['type_noun']])
   );
 
   // Full HTML replaces the default 'text/plain; format=flowed' header set by
@@ -341,11 +461,15 @@ function myapi_mail_format_claim_created_user(&$message, $params) {
  * @param array $params   Same keys as myapi_mail_format_claim_created_user().
  */
 function myapi_mail_format_claim_published_neighbour(&$message, $params) {
-  $message['subject'] = 'Nuevo ' . decode_entities($params['type_noun']) . ' en tu condominio — '
-    . decode_entities($params['subject_short']);
+  $lang = myapi_mail_lang($params);
+
+  $message['subject'] = myapi_mail_subject_text('claim_published_neighbour_mail_subject', $lang, [
+    '@noun'    => $params['type_noun'],
+    '@subject' => $params['subject_short'],
+  ]);
   $message['body'][] = myapi_mail_claim_html(
     $params,
-    'Se publicó un nuevo ' . $params['type_noun'] . ' en tu condominio.'
+    myapi_mail_html_text('claim_published_neighbour_mail_intro', $lang, ['@noun' => $params['type_noun']])
   );
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -370,10 +494,13 @@ function myapi_mail_format_claim_published_neighbour(&$message, $params) {
  */
 function myapi_mail_format_claim_transaction_user(&$message, $params, $key) {
   $neighbour = ($key === 'claim_transaction_neighbour');
+  $lang = myapi_mail_lang($params);
 
-  $message['subject'] = $neighbour
-    ? 'Novedad en un ' . decode_entities($params['type_noun']) . ' de tu condominio — ' . decode_entities($params['subject_short'])
-    : 'Novedad en tu ' . decode_entities($params['type_noun']) . ' — ' . decode_entities($params['subject_short']);
+  $message['subject'] = myapi_mail_subject_text(
+    $neighbour ? 'claim_transaction_neighbour_mail_subject' : 'claim_transaction_requester_mail_subject',
+    $lang,
+    ['@noun' => $params['type_noun'], '@subject' => $params['subject_short']]
+  );
 
   $message['body'][] = myapi_mail_claim_transaction_html($params, $neighbour);
 
@@ -422,34 +549,34 @@ function myapi_mail_format_claim_created_admin(&$message, $params) {
  * @return string  Full HTML document.
  */
 function myapi_mail_claim_html($params, $intro) {
-  $lines = array(
-    'Asunto'      => $params['subject'],
-    'Tipo'        => $params['type_label'],
-    'Condominio'  => $params['condominium'],
-    'Estado'      => $params['status'],
-    'Recibido el' => $params['reception_date'],
+  $lang = myapi_mail_lang($params);
+
+  $rows = array(
+    'mail_label_subject'        => $params['subject'],
+    'mail_label_type'           => $params['type_label'],
+    'service_label_condominium' => $params['condominium'],
+    'mail_label_status'         => $params['status'],
+    'mail_label_received_on'    => $params['reception_date'],
   );
 
   // nl2br() over the already-escaped value: field_description is a textarea and
   // its line breaks are part of what the resident wrote. An empty description
   // drops the line rather than printing an empty block.
   if (isset($params['description']) && $params['description'] !== '') {
-    $lines['Descripción'] = nl2br($params['description']);
+    $rows['mail_label_description'] = nl2br($params['description']);
   }
 
   // The neighbour emails carry no 'name': resolving the display name of every
   // owner and occupant of a condominium would be one query per recipient for a
   // greeting. 'Hola' alone reads perfectly well.
-  $heading = (isset($params['name']) && $params['name'] !== '')
-    ? 'Hola ' . $params['name']
-    : 'Hola';
-
   return myapi_mail_reservation_html(
     $params['type_label'] . ' #' . $params['nid'],
-    $heading,
+    myapi_mail_greeting($params, $lang),
     $intro,
-    $lines,
-    $params['type_label'] . ' #' . $params['nid']
+    myapi_mail_lines($rows, $lang),
+    $params['type_label'] . ' #' . $params['nid'],
+    NULL,
+    $lang
   );
 }
 
@@ -466,32 +593,34 @@ function myapi_mail_claim_html($params, $intro) {
  * @return string  Full HTML document.
  */
 function myapi_mail_claim_transaction_html($params, $neighbour) {
-  $lines = array(
-    'Asunto' => $params['subject'],
-    'Estado' => $params['status'],
-    'Fecha'  => $params['date'],
+  $lang = myapi_mail_lang($params);
+
+  $rows = array(
+    'mail_label_subject'     => $params['subject'],
+    'mail_label_status'      => $params['status'],
+    'reservation_label_date' => $params['date'],
   );
 
   if (isset($params['comment']) && $params['comment'] !== '') {
-    $lines['Comentario'] = nl2br($params['comment']);
+    $rows['mail_label_comment'] = nl2br($params['comment']);
   }
 
-  $intro = $neighbour
-    ? 'Un ' . $params['type_noun'] . ' de tu condominio tiene una novedad.'
-    : 'Tu ' . $params['type_noun'] . ' tiene una novedad.';
+  $intro = myapi_mail_html_text(
+    $neighbour ? 'claim_transaction_neighbour_mail_intro' : 'claim_transaction_requester_mail_intro',
+    $lang,
+    ['@noun' => $params['type_noun']]
+  );
 
   // Same greeting rule as the creation emails: the requester's name is already
   // resolved in the row, the neighbours' are not (see myapi_mail_claim_html()).
-  $heading = (isset($params['name']) && $params['name'] !== '')
-    ? 'Hola ' . $params['name']
-    : 'Hola';
-
   return myapi_mail_reservation_html(
     $params['type_label'] . ' #' . $params['nid'],
-    $heading,
+    myapi_mail_greeting($params, $lang),
     $intro,
-    $lines,
-    $params['type_label'] . ' #' . $params['nid']
+    myapi_mail_lines($rows, $lang),
+    $params['type_label'] . ' #' . $params['nid'],
+    NULL,
+    $lang
   );
 }
 
@@ -904,9 +1033,7 @@ function myapi_mail_payment_receipt_html($params, $lang) {
  *                        'condominium' and 'is_direct', already escaped.
  */
 function myapi_mail_format_service_request_provider(&$message, $params) {
-  $heading = !empty($params['is_direct'])
-    ? 'Nueva solicitud directa'
-    : 'Nueva solicitud de servicio';
+  $lang = myapi_mail_lang($params);
 
   // The trade name is NOT in the subject: it is a line of the body, the same
   // place the push carries it. The subject stays the headline it has always
@@ -914,7 +1041,7 @@ function myapi_mail_format_service_request_provider(&$message, $params) {
   //
   // A subject is plain text, so the escaped title is decoded back: a request
   // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
-  $message['subject'] = $heading . ' — ' . decode_entities($params['title']);
+  $message['subject'] = myapi_t(!empty($params['is_direct']) ? 'service_request_provider_mail_heading_direct' : 'service_request_provider_mail_heading', [], $lang) . ' — ' . decode_entities($params['title']);
   $message['body'][] = myapi_mail_service_request_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -939,28 +1066,27 @@ function myapi_mail_format_service_request_provider(&$message, $params) {
  * @return string  Full HTML document.
  */
 function myapi_mail_service_request_provider_html($params) {
+  $lang = myapi_mail_lang($params);
   $is_direct = !empty($params['is_direct']);
 
-  $intro = $is_direct
-    ? 'Un residente creó una solicitud de servicio y te la asignó directamente.'
-    : 'Un residente creó una solicitud de servicio en una de tus categorías.';
-
-  $lines = array(
-    'Asunto'          => $params['title'],
+  $rows = array(
+    'mail_label_subject'        => $params['title'],
     // Defaulted, not read straight: a mail item enqueued before the param
     // existed is still a valid item the queue worker will hand over.
-    'Proveedor'       => isset($params['provider_name']) ? $params['provider_name'] : '—',
-    'Categoría'       => $params['category'],
-    'Fecha de inicio' => $params['desired_start'],
-    'Condominio'      => $params['condominium'],
+    'service_label_provider'    => isset($params['provider_name']) ? $params['provider_name'] : '—',
+    'service_label_category'    => $params['category'],
+    'mail_label_start_date'     => $params['desired_start'],
+    'service_label_condominium' => $params['condominium'],
   );
 
   return myapi_mail_reservation_html(
-    'Solicitud #' . $params['nid'],
-    $is_direct ? 'Nueva solicitud directa' : 'Nueva solicitud de servicio',
-    $intro,
-    $lines,
-    'Revisa la solicitud en la app.'
+    myapi_mail_html_text('service_mail_title', $lang, ['@nid' => $params['nid']]),
+    myapi_mail_html_text($is_direct ? 'service_request_provider_mail_heading_direct' : 'service_request_provider_mail_heading', $lang),
+    myapi_mail_html_text($is_direct ? 'service_request_provider_mail_intro_direct' : 'service_request_provider_mail_intro', $lang),
+    myapi_mail_lines($rows, $lang),
+    myapi_mail_html_text('service_mail_footer_review', $lang),
+    NULL,
+    $lang
   );
 }
 
@@ -1051,16 +1177,15 @@ function myapi_mail_service_request_admin_html($params) {
  *                        'amount_text' and 'deep_link_url', already escaped.
  */
 function myapi_mail_format_service_request_offer_resident(&$message, $params) {
+  $lang = myapi_mail_lang($params);
+
   // SPEC 120: the same key carries the direct award, and the subject is the
   // first of the two things that change with it. 'Nueva oferta recibida' is
   // true there and misleading — the job is not being bid for, it is taken.
-  $heading = !empty($params['direct_award'])
-    ? 'Tu proveedor tomó el trabajo'
-    : 'Nueva oferta recibida';
-
-  // A subject is plain text, so the escaped title is decoded back — same
-  // reason myapi_mail_format_service_request_provider() does it.
-  $message['subject'] = $heading . ' — ' . decode_entities($params['subject']);
+  //
+  // A subject is plain text, so the escaped title is decoded back: a request
+  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
+  $message['subject'] = myapi_t(!empty($params['direct_award']) ? 'service_request_offer_resident_mail_subject_direct' : 'service_request_offer_resident_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
   $message['body'][] = myapi_mail_service_request_offer_resident_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1080,29 +1205,24 @@ function myapi_mail_format_service_request_offer_resident(&$message, $params) {
  * @return string  Full HTML document.
  */
 function myapi_mail_service_request_offer_resident_html($params) {
-  // Same greeting rule as the request creation emails: 'Hola {name}' when it
-  // resolved, 'Hola' alone otherwise.
-  $heading = (isset($params['name']) && $params['name'] !== '')
-    ? 'Hola ' . $params['name']
-    : 'Hola';
+  $lang = myapi_mail_lang($params);
 
-  $lines = array(
-    'Asunto'    => $params['subject'],
-    'Proveedor' => $params['provider_name'],
-    'Monto'     => $params['amount_text'],
+  $rows = array(
+    'mail_label_subject'     => $params['subject'],
+    'service_label_provider' => $params['provider_name'],
+    'service_label_amount'   => $params['amount_text'],
   );
 
-  $intro = !empty($params['direct_award'])
-    ? 'El proveedor que elegiste envió su presupuesto y tomó el trabajo. Tu solicitud queda adjudicada.'
-    : 'Recibiste una nueva oferta para tu solicitud de servicio.';
-
   return myapi_mail_reservation_html(
-    'Solicitud #' . $params['nid'],
-    $heading,
-    $intro,
-    $lines,
-    'Puedes ver el detalle completo desde el botón de abajo.',
-    array('label' => 'Ver solicitud', 'url' => $params['deep_link_url'])
+    myapi_mail_html_text('service_mail_title', $lang, ['@nid' => $params['nid']]),
+    // Same greeting rule as the request creation emails: 'Hola {name}' when it
+    // resolved, 'Hola' alone otherwise.
+    myapi_mail_greeting($params, $lang),
+    myapi_mail_html_text(!empty($params['direct_award']) ? 'service_request_offer_resident_mail_intro_direct' : 'service_request_offer_resident_mail_intro', $lang),
+    myapi_mail_lines($rows, $lang),
+    myapi_mail_html_text('service_mail_footer_button', $lang),
+    array('label' => myapi_mail_html_text('service_mail_button_view', $lang), 'url' => $params['deep_link_url']),
+    $lang
   );
 }
 
@@ -1131,9 +1251,11 @@ function myapi_mail_service_request_offer_resident_html($params) {
  *                        'deep_link_url', already escaped.
  */
 function myapi_mail_format_service_request_offer_withdrawn_resident(&$message, $params) {
-  // A subject is plain text, so the escaped title is decoded back — same
-  // reason myapi_mail_format_service_request_offer_resident() does it.
-  $message['subject'] = 'Oferta retirada — ' . decode_entities($params['subject']);
+  $lang = myapi_mail_lang($params);
+
+  // A subject is plain text, so the escaped title is decoded back: a request
+  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
+  $message['subject'] = myapi_t('service_request_offer_withdrawn_resident_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
   $message['body'][] = myapi_mail_service_request_offer_withdrawn_resident_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1150,24 +1272,23 @@ function myapi_mail_format_service_request_offer_withdrawn_resident(&$message, $
  * @return string  Full HTML document.
  */
 function myapi_mail_service_request_offer_withdrawn_resident_html($params) {
-  // Same greeting rule as the offer-received email: 'Hola {name}' when it
-  // resolved, 'Hola' alone otherwise.
-  $heading = (isset($params['name']) && $params['name'] !== '')
-    ? 'Hola ' . $params['name']
-    : 'Hola';
+  $lang = myapi_mail_lang($params);
 
-  $lines = array(
-    'Asunto'    => $params['subject'],
-    'Proveedor' => $params['provider_name'],
+  $rows = array(
+    'mail_label_subject'     => $params['subject'],
+    'service_label_provider' => $params['provider_name'],
   );
 
   return myapi_mail_reservation_html(
-    'Solicitud #' . $params['nid'],
-    $heading,
-    'El proveedor retiró la oferta que había enviado para tu solicitud de servicio.',
-    $lines,
-    'Puedes ver el detalle completo desde el botón de abajo.',
-    array('label' => 'Ver solicitud', 'url' => $params['deep_link_url'])
+    myapi_mail_html_text('service_mail_title', $lang, ['@nid' => $params['nid']]),
+    // Same greeting rule as the offer-received email: 'Hola {name}' when it
+    // resolved, 'Hola' alone otherwise.
+    myapi_mail_greeting($params, $lang),
+    myapi_mail_html_text('service_request_offer_withdrawn_resident_mail_intro', $lang),
+    myapi_mail_lines($rows, $lang),
+    myapi_mail_html_text('service_mail_footer_button', $lang),
+    array('label' => myapi_mail_html_text('service_mail_button_view', $lang), 'url' => $params['deep_link_url']),
+    $lang
   );
 }
 
@@ -1202,9 +1323,11 @@ function myapi_mail_service_request_offer_withdrawn_resident_html($params) {
  * @param array $params   'nid', 'subject' and 'amount_text', already escaped.
  */
 function myapi_mail_format_service_offer_accepted_provider(&$message, $params) {
-  // A subject is plain text, so the escaped title is decoded back — same
-  // reason myapi_mail_format_service_request_provider() does it.
-  $message['subject'] = 'Fuiste seleccionado — ' . decode_entities($params['subject']);
+  $lang = myapi_mail_lang($params);
+
+  // A subject is plain text, so the escaped title is decoded back: a request
+  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
+  $message['subject'] = myapi_t('service_request_offer_accepted_provider_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
   $message['body'][] = myapi_mail_service_offer_accepted_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1222,17 +1345,21 @@ function myapi_mail_format_service_offer_accepted_provider(&$message, $params) {
  * @return string  Full HTML document.
  */
 function myapi_mail_service_offer_accepted_provider_html($params) {
-  $lines = array(
-    'Asunto' => $params['subject'],
-    'Monto'  => $params['amount_text'],
+  $lang = myapi_mail_lang($params);
+
+  $rows = array(
+    'mail_label_subject'   => $params['subject'],
+    'service_label_amount' => $params['amount_text'],
   );
 
   return myapi_mail_reservation_html(
-    'Solicitud #' . $params['nid'],
-    '¡Fuiste seleccionado!',
-    'Tu oferta fue elegida para esta solicitud de servicio.',
-    $lines,
-    'Revisa la solicitud en la app.'
+    myapi_mail_html_text('service_mail_title', $lang, ['@nid' => $params['nid']]),
+    myapi_mail_html_text('service_request_offer_accepted_provider_mail_heading', $lang),
+    myapi_mail_html_text('service_request_offer_accepted_provider_mail_intro', $lang),
+    myapi_mail_lines($rows, $lang),
+    myapi_mail_html_text('service_mail_footer_review', $lang),
+    NULL,
+    $lang
   );
 }
 
@@ -1246,9 +1373,11 @@ function myapi_mail_service_offer_accepted_provider_html($params) {
  * @param array $params   'nid' and 'subject', already escaped.
  */
 function myapi_mail_format_service_offer_rejected_provider(&$message, $params) {
-  // A subject is plain text, so the escaped title is decoded back — same
-  // reason myapi_mail_format_service_offer_accepted_provider() does it.
-  $message['subject'] = 'Solicitud adjudicada — ' . decode_entities($params['subject']);
+  $lang = myapi_mail_lang($params);
+
+  // A subject is plain text, so the escaped title is decoded back: a request
+  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
+  $message['subject'] = myapi_t('service_request_offer_rejected_provider_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
   $message['body'][] = myapi_mail_service_offer_rejected_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1266,16 +1395,20 @@ function myapi_mail_format_service_offer_rejected_provider(&$message, $params) {
  * @return string  Full HTML document.
  */
 function myapi_mail_service_offer_rejected_provider_html($params) {
-  $lines = array(
-    'Asunto' => $params['subject'],
+  $lang = myapi_mail_lang($params);
+
+  $rows = array(
+    'mail_label_subject' => $params['subject'],
   );
 
   return myapi_mail_reservation_html(
-    'Solicitud #' . $params['nid'],
-    'Ya se seleccionó un proveedor',
-    'Se seleccionó a otro proveedor para esta solicitud de servicio.',
-    $lines,
-    'Revisa la solicitud en la app.'
+    myapi_mail_html_text('service_mail_title', $lang, ['@nid' => $params['nid']]),
+    myapi_mail_html_text('service_request_offer_rejected_provider_mail_heading', $lang),
+    myapi_mail_html_text('service_request_offer_rejected_provider_mail_intro', $lang),
+    myapi_mail_lines($rows, $lang),
+    myapi_mail_html_text('service_mail_footer_review', $lang),
+    NULL,
+    $lang
   );
 }
 
@@ -1359,9 +1492,11 @@ function myapi_mail_service_request_awarded_admin_html($params) {
  * @param array $params   'nid' and 'subject', already escaped.
  */
 function myapi_mail_format_service_request_cancelled_provider(&$message, $params) {
-  // A subject is plain text, so the escaped title is decoded back — same
-  // reason myapi_mail_format_service_offer_accepted_provider() does it.
-  $message['subject'] = 'Solicitud cancelada — ' . decode_entities($params['subject']);
+  $lang = myapi_mail_lang($params);
+
+  // A subject is plain text, so the escaped title is decoded back: a request
+  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
+  $message['subject'] = myapi_t('service_request_cancelled_provider_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
   $message['body'][] = myapi_mail_service_request_cancelled_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1379,16 +1514,20 @@ function myapi_mail_format_service_request_cancelled_provider(&$message, $params
  * @return string  Full HTML document.
  */
 function myapi_mail_service_request_cancelled_provider_html($params) {
-  $lines = array(
-    'Asunto' => $params['subject'],
+  $lang = myapi_mail_lang($params);
+
+  $rows = array(
+    'mail_label_subject' => $params['subject'],
   );
 
   return myapi_mail_reservation_html(
-    'Solicitud #' . $params['nid'],
-    'Solicitud cancelada',
-    'El residente canceló esta solicitud de servicio.',
-    $lines,
-    'Revisa la solicitud en la app.'
+    myapi_mail_html_text('service_mail_title', $lang, ['@nid' => $params['nid']]),
+    myapi_mail_html_text('service_request_cancelled_provider_mail_subject', $lang),
+    myapi_mail_html_text('service_request_cancelled_provider_mail_intro', $lang),
+    myapi_mail_lines($rows, $lang),
+    myapi_mail_html_text('service_mail_footer_review', $lang),
+    NULL,
+    $lang
   );
 }
 
@@ -1478,9 +1617,11 @@ function myapi_mail_service_request_cancelled_admin_html($params) {
  *   escaped.
  */
 function myapi_mail_format_service_request_rated_provider(&$message, $params) {
-  // A subject is plain text, so the escaped title is decoded back — same
-  // reason myapi_mail_format_service_request_cancelled_provider() does it.
-  $message['subject'] = 'Te calificaron — ' . decode_entities($params['subject']);
+  $lang = myapi_mail_lang($params);
+
+  // A subject is plain text, so the escaped title is decoded back: a request
+  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
+  $message['subject'] = myapi_t('service_request_rated_provider_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
   $message['body'][] = myapi_mail_service_request_rated_provider_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1497,18 +1638,22 @@ function myapi_mail_format_service_request_rated_provider(&$message, $params) {
  * @return string  Full HTML document.
  */
 function myapi_mail_service_request_rated_provider_html($params) {
-  $lines = array(
-    'Asunto'     => $params['subject'],
-    'Estrellas'  => $params['stars'],
-    'Comentario' => $params['comment'],
+  $lang = myapi_mail_lang($params);
+
+  $rows = array(
+    'mail_label_subject' => $params['subject'],
+    'mail_label_stars'   => $params['stars'],
+    'mail_label_comment' => $params['comment'],
   );
 
   return myapi_mail_reservation_html(
-    'Solicitud #' . $params['nid'],
-    'Te calificaron',
-    'El residente calificó tu trabajo en esta solicitud de servicio.',
-    $lines,
-    'Revisa la solicitud en la app.'
+    myapi_mail_html_text('service_mail_title', $lang, ['@nid' => $params['nid']]),
+    myapi_mail_html_text('service_request_rated_provider_mail_subject', $lang),
+    myapi_mail_html_text('service_request_rated_provider_mail_intro', $lang),
+    myapi_mail_lines($rows, $lang),
+    myapi_mail_html_text('service_mail_footer_review', $lang),
+    NULL,
+    $lang
   );
 }
 
@@ -1671,13 +1816,15 @@ function myapi_mail_reservation_html($title, $heading, $intro, array $lines, $fo
  *                        and 'deep_link_url', already escaped.
  */
 function myapi_mail_format_service_request_rejected_resident(&$message, $params) {
-  // A subject is plain text, so the escaped title is decoded back — same reason
-  // every other formatter of this family does it.
-  //
+  $lang = myapi_mail_lang($params);
+
   // 'El proveedor canceló' and never 'Solicitud cancelada': the resident did
   // not cancel anything, and a subject line that reads as if they had is the
   // exact confusion SPEC 121 exists to avoid.
-  $message['subject'] = 'El proveedor canceló tu solicitud — ' . decode_entities($params['subject']);
+  //
+  // A subject is plain text, so the escaped title is decoded back: a request
+  // titled 'Fuga en el baño A&B' must not read 'A&amp;B' in the inbox list.
+  $message['subject'] = myapi_t('service_request_rejected_resident_mail_subject', [], $lang) . ' — ' . decode_entities($params['subject']);
   $message['body'][] = myapi_mail_service_request_rejected_resident_html($params);
 
   $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
@@ -1694,24 +1841,23 @@ function myapi_mail_format_service_request_rejected_resident(&$message, $params)
  * @return string  Full HTML document.
  */
 function myapi_mail_service_request_rejected_resident_html($params) {
-  // Same greeting rule as every resident-facing email of this module: 'Hola
-  // {name}' when it resolved, 'Hola' alone otherwise.
-  $heading = (isset($params['name']) && $params['name'] !== '')
-    ? 'Hola ' . $params['name']
-    : 'Hola';
+  $lang = myapi_mail_lang($params);
 
-  $lines = array(
-    'Asunto'    => $params['subject'],
-    'Proveedor' => $params['provider_name'],
-    'Motivo'    => $params['reason'],
+  $rows = array(
+    'mail_label_subject'        => $params['subject'],
+    'service_label_provider'    => $params['provider_name'],
+    'notification_label_reason' => $params['reason'],
   );
 
   return myapi_mail_reservation_html(
-    'Solicitud #' . $params['nid'],
-    $heading,
-    'El proveedor que habías elegido no puede tomar el trabajo, así que tu solicitud quedó cancelada.',
-    $lines,
-    'Puedes crear una nueva solicitud desde el botón de abajo.',
-    array('label' => 'Ver solicitud', 'url' => $params['deep_link_url'])
+    myapi_mail_html_text('service_mail_title', $lang, ['@nid' => $params['nid']]),
+    // Same greeting rule as every resident-facing email of this module: 'Hola
+    // {name}' when it resolved, 'Hola' alone otherwise.
+    myapi_mail_greeting($params, $lang),
+    myapi_mail_html_text('service_request_rejected_resident_mail_intro', $lang),
+    myapi_mail_lines($rows, $lang),
+    myapi_mail_html_text('service_request_rejected_resident_mail_footer', $lang),
+    array('label' => myapi_mail_html_text('service_mail_button_view', $lang), 'url' => $params['deep_link_url']),
+    $lang
   );
 }

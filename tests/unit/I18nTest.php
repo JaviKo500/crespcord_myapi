@@ -678,6 +678,9 @@ class I18nTest extends TestCase {
       'myapi_error'   => 0,
       'myapi_t'       => 0,
       'myapi_t_all'   => 0,
+      // SPEC 154: the two readers the mail templates take their texts through.
+      'myapi_mail_html_text'    => 0,
+      'myapi_mail_subject_text' => 0,
       'myapi_respond' => 2,
     ];
 
