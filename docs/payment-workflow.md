@@ -105,8 +105,9 @@ directly-created node, which does not go through the preconditions above) do
 not block the notification: it is built with whatever the node has (empty
 reference, `"0.00"` amount, `NULL` unit/condominium).
 
-Text is fixed in Spanish, not translated via `myapi_t()` — same criterion as
-the bulletin notification body.
+Since SPEC 154 the notice is written in Spanish and English (see
+`docs/notification.md`). English: title `Payment approved — Ref. {reference}`,
+body `Your payment of {amount} has been approved.\nReference: {reference}\nThank you.`
 
 ### Recipients
 
@@ -243,8 +244,10 @@ Missing `field_referencia`/`field_valor`/`field_vivienda` do not block the
 notification: it is built with whatever the node has (empty reference,
 `"0.00"` amount, `NULL` unit/condominium).
 
-Text is fixed in Spanish, not translated via `myapi_t()` — same criterion as
-the approval notification and the bulletin notification body.
+Since SPEC 154 the notice is written in Spanish and English (see
+`docs/notification.md`). English: title `Payment cancelled — Ref. {reference}`,
+body `Your payment of {amount} has been cancelled.` plus the `Reason: …` line
+when there is one.
 
 ## Email to the back office on registration
 

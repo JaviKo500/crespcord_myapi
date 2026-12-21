@@ -164,9 +164,25 @@ Motivo: Mantenimiento de la piscina
 - The reason travels **raw**, like the area title: this body is stored in
   `myapi_notifications` and rendered by the app as plain text, never as HTML.
 
-The texts are **fixed in Spanish** and do not go through `myapi_t()`, the same
-criterion as specs 27/28/30: the cancellation fires inside a
-`hook_node_update()` where there is no `Accept-Language` to resolve.
+#### In English (SPEC 154)
+
+The push and the inbox row are written in both languages (see
+`docs/notification.md`); the examples above are the Spanish half.
+
+| | Created | Cancelled |
+|---|---|---|
+| `title` | `Reservation created` | `Reservation cancelled` |
+| First line | `Your reservation of the area "Cancha de golf" has been confirmed.` | `Your reservation of the area "Cancha de golf" has been cancelled by an operator.` |
+| Without area | `Your reservation has been confirmed.` | `Your reservation has been cancelled by an operator.` |
+
+```
+Your reservation of the area "Cancha de golf" has been cancelled by an operator.
+Date: 27/07/2026
+Time: 22:00 - 02:00 (+1 day)
+Reason: Mantenimiento de la piscina
+```
+
+The date stays `d/m/Y` and the reason and the area name are printed as typed.
 
 ---
 
@@ -208,6 +224,26 @@ carries `Reserva #501513` and, **only on the cancellation**, the closing line:
 ```
 Si crees que se trata de un error, comunícate con la administración de tu condominio.
 ```
+
+#### In English (SPEC 154)
+
+The two resident keys are written in the **recipient's** language
+(`users.language`), read when the mail is enqueued and carried in the item as
+`lang`. The `schedule` param is built in that language too, so its marker reads
+`(+1 day)`. An item without `lang` is Spanish. The two `*_admin` keys ignore
+`lang`.
+
+| | Created | Cancelled |
+|---|---|---|
+| Subject | `Reservation confirmed — Cancha de golf, 27/07/2026` | `Reservation cancelled — Cancha de golf, 27/07/2026` |
+| Context sentence | `Your reservation has been confirmed.` | `Your reservation has been cancelled by an operator.` |
+
+Greeting `Hello {name}`; lines `Area`, `Condominium`, `Unit`, `Date`, `Time`,
+`Duration`, `Reason`; footer `Reservation #501513` and, on the cancellation,
+`If you think this is a mistake, contact your condominium's administration.`
+
+The duration (`2h 0min`) and the placeholders for a deleted area, unit or
+condominium (`Sin área`, `Condominio no disponible`, …) are not translated.
 
 ### To the `backend` role
 

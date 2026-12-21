@@ -139,6 +139,68 @@ provider is one recipient.
 
 ---
 
+## Languages (SPEC 154)
+
+Every push, inbox row and end-user email of this document is written in
+Spanish and English. The examples in each section are the Spanish half; this
+is the English one.
+
+- **Push + inbox** carry both texts (`title_i18n` / `body_i18n`); the inbox is
+  read in the language of the request. See `docs/notification.md`.
+- **Emails to a resident or a provider** are written in the recipient's
+  language (`users.language`), read when the mail is enqueued
+  (`myapi_mail_params_for_account()`) and carried in the item as `lang`. An
+  item without `lang` is Spanish.
+- **Emails to the back office** (`*_admin`) stay in Spanish and ignore `lang`.
+- Titles, names, comments and reasons are printed as typed. The amount text
+  (`150.00 (Precio cerrado)`, `A presupuestar en sitio`) is not translated.
+
+Push and inbox:
+
+| `type` | `title` (`es`) | `title` (`en`) |
+|--------|----------------|----------------|
+| `service_request_open` | `Nueva solicitud de servicio` | `New service request` |
+| `service_request_direct` | `Nueva solicitud directa para ti` | `New direct request for you` |
+| `service_offer_received` | `Nueva oferta recibida` | `New offer received` |
+| `service_offer_received` (direct award) | `Tu proveedor tomó el trabajo` | `Your provider took the job` |
+| `service_offer_withdrawn` | `Oferta retirada` | `Offer withdrawn` |
+| `service_offer_accepted` | `¡Fuiste seleccionado!` | `You were selected!` |
+| `service_offer_rejected` | `Ya se seleccionó un proveedor` | `A provider has already been selected` |
+| `service_request_cancelled` | `Solicitud cancelada` | `Request cancelled` |
+| `service_request_rated` | `¡Te calificaron!` | `You were rated!` |
+| `service_request_rejected` | `El proveedor canceló tu solicitud` | `The provider cancelled your request` |
+
+Body labels: `Proveedor` / `Provider`, `Categoría` / `Category`, `Condominio` /
+`Condominium`, `Inicio` / `Start`, `Monto` / `Amount`, `Motivo` / `Reason`;
+`{n} estrellas` / `{n} stars`; direct award sentence `The provider sent their
+quote and took the job.` The bodies of `service_offer_rejected` and
+`service_request_cancelled` are the request title alone, identical in both
+languages.
+
+Emails (subject is `{headline} — {request title}`):
+
+| Mail key | Headline (`en`) | Context sentence (`en`) |
+|----------|-----------------|-------------------------|
+| `service_request_provider` | `New service request` | `A resident created a service request in one of your categories.` |
+| `service_request_provider` (direct) | `New direct request` | `A resident created a service request and assigned it directly to you.` |
+| `service_request_offer_resident` | `New offer received` | `You received a new offer for your service request.` |
+| `service_request_offer_resident` (direct award) | `Your provider took the job` | `The provider you chose sent their quote and took the job. Your request is now awarded.` |
+| `service_request_offer_withdrawn_resident` | `Offer withdrawn` | `The provider withdrew the offer they had sent for your service request.` |
+| `service_request_offer_accepted_provider` | `You were selected` | `Your offer was chosen for this service request.` |
+| `service_request_offer_rejected_provider` | `Request awarded` | `Another provider was selected for this service request.` |
+| `service_request_cancelled_provider` | `Request cancelled` | `The resident cancelled this service request.` |
+| `service_request_rated_provider` | `You were rated` | `The resident rated your work on this service request.` |
+| `service_request_rejected_resident` | `The provider cancelled your request` | `The provider you had chosen cannot take the job, so your request was cancelled.` |
+
+Common to all: title `Request #{nid}`; greeting `Hello {name}` / `Hello` in the
+resident emails; lines `Subject`, `Provider`, `Category`, `Start date`,
+`Condominium`, `Amount`, `Stars`, `Comment`, `Reason`; footers `Check the
+request in the app.`, `You can see the full details from the button below.`
+and, for the rejection, `You can create a new request from the button below.`;
+button `View request`.
+
+---
+
 ## Push + inbox
 
 One call to `myapi_notification_create()` **per provider** inserts that
@@ -205,8 +267,8 @@ and it sits where the offer notice of SPEC 110 already puts it.
 - `Condominio` is the `title` of the `field_condominium` node.
 - `Inicio` is `field_desired_start` as `d/m/Y H:i`.
 - Any value that does not resolve prints as `—`, never as an empty line.
-- The texts are **fixed in Spanish** and do not go through `myapi_t()`, the same
-  criterion as every other push and email of the module.
+- Since SPEC 154 the texts are written in **Spanish and English**; see
+  [Languages](#languages-spec-154).
 - The full body reaches the inbox; `myapi_onesignal_truncate_body()` cuts the
   banner to 200 characters as usual.
 
@@ -435,8 +497,8 @@ Cuerpo:  Fuga en el calentador
   and would crowd the push banner. The resident reads it by opening the
   detail.
 - Any value that does not resolve prints as `—`, never as an empty line. The
-  texts are fixed in Spanish, same criterion as every other push and email of
-  the module.
+  text is written in Spanish and English since SPEC 154; see
+  [Languages](#languages-spec-154).
 
 #### On a `direct` the texts change, and the notice does not (SPEC 120)
 
@@ -610,8 +672,8 @@ Cuerpo:  Fuga en el calentador
 - **No amount anywhere** — the offer is no longer valid, so its figure is not
   something the resident needs to decide on.
 - Any value that does not resolve prints as `—`, never as an empty line. The
-  texts are fixed in Spanish, same criterion as every other push and email of
-  the module.
+  text is written in Spanish and English since SPEC 154; see
+  [Languages](#languages-spec-154).
 
 #### The push payload
 
@@ -770,8 +832,8 @@ Cuerpo:  Fuga en el calentador
   withdrawn notice (SPEC 111), whose amount is stale by the time it fires.
 - The loser's body is **one line**: the request's own subject, nothing else.
 - Any value that does not resolve prints as `—`, never as an empty line. The
-  texts are fixed in Spanish, same criterion as every other push and email of
-  the module.
+  text is written in Spanish and English since SPEC 154; see
+  [Languages](#languages-spec-154).
 - A request with a single offer (no losers) produces only the winner's row —
   a silent no-op for the loser block, not an error.
 
@@ -986,8 +1048,8 @@ Cuerpo:  Fuga en el calentador
 - The body is **one line**: the request's own subject, nothing else — no
   reason, no distinction between a `sent` and a `selected` offer.
 - Any value that does not resolve prints as `—`, never as an empty line. The
-  text is fixed in Spanish, same criterion as every other push and email of
-  the module.
+  text is written in Spanish and English since SPEC 154; see
+  [Languages](#languages-spec-154).
 
 #### The push payload
 
@@ -1169,8 +1231,8 @@ Cuerpo:  Fuga en el calentador
   the comment appended to that same second line — only when there was one.
   A rating with no comment reads `5 estrellas`, with no trailing dash.
 - Any value that does not resolve prints as `—`, never as an empty line. The
-  text is fixed in Spanish, same criterion as every other push and email of
-  the module.
+  text is written in Spanish and English since SPEC 154; see
+  [Languages](#languages-spec-154).
 
 #### The push payload
 

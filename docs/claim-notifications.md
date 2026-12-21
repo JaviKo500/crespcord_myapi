@@ -329,12 +329,34 @@ back, because an empty push is worse than a redundant one.
 - The full body still goes through `myapi_onesignal_truncate_body()` (200-char
   cut). With the subject already cut to 80, that cut can only ever reach the
   tail of the comment, never the first line.
-- The texts are **fixed in Spanish** and do not go through `myapi_t()`, the same
-  criterion as specs 27/28/30/48: these fire inside `node_save()`, where there
-  is no `Accept-Language` to resolve, and translating only the API-born half
-  would leave two notifications of the same claim in two different languages.
+- Since SPEC 154 every text is written in **Spanish and English** from the
+  catalogue of `myapi_t()`; see [In English](#in-english-spec-154) below. The
+  examples of this section are the Spanish half.
 - Everything travels **raw**: these bodies are stored in `myapi_notifications`
   and rendered by the app as plain text, never as HTML.
+
+### In English (SPEC 154)
+
+The push and the inbox row carry both languages (see `docs/notification.md`).
+Nouns: `reclamo` → `claim`, `requerimiento` → `request`. Status labels:
+`Received`, `In progress`, `Resolved`, `Closed`.
+
+| Text | Spanish | English |
+|------|---------|---------|
+| `claim_created` title | `Reclamo recibido` | `Claim received` |
+| `claim_created` date line | `Recibido el {date}` | `Received on {date}` |
+| `claim_published` title | `Nuevo reclamo en tu condominio` | `New claim in your condominium` |
+| `claim_published` date line | `Publicado el {date}` | `Published on {date}` |
+| Transaction, requester, status moved | `Tu reclamo pasó a "En proceso"` | `Your claim moved to "In progress"` |
+| Transaction, requester, reply | `Nueva respuesta en tu reclamo` | `New reply on your claim` |
+| Transaction, requester, no label | `Novedad en tu reclamo` | `Update on your claim` |
+| Transaction, neighbours, reply | `Nueva respuesta en un reclamo de tu condominio` | `New reply on a claim in your condominium` |
+| Transaction, neighbours | `Novedad en un reclamo de tu condominio` | `Update on a claim in your condominium` |
+| Transaction, neighbours, middle line | `Estado: En proceso · {date}` | `Status: In progress · {date}` |
+
+The subject and the operator's comment are printed as typed. The requester's
+transaction **body** has no server-written word (subject, comment or date), so
+it is the same in both languages; only its title changes.
 
 ### Degraded texts
 
@@ -421,6 +443,25 @@ here):
 | Comentario | text block |
 
 Footer of all four: `Reclamo #141` (`Requerimiento #141` when the type says so).
+
+#### In English (SPEC 154)
+
+The four resident keys are written in the **recipient's** language
+(`users.language`), carried in the queue item as `lang`; the params (type,
+status) are built once per language, so a neighbourhood with both languages
+gets each mail in its own. An item without `lang` is Spanish. The two
+`*_admin` keys stay in Spanish and ignore `lang`.
+
+| Key | Subject | Context sentence |
+|-----|---------|------------------|
+| `claim_created_requester` | `Claim received — {subject}` | `We have received your claim. The administration will review it and we will notify you of any update.` |
+| `claim_published_neighbour` | `New claim in your condominium — {subject}` | `A new claim was published in your condominium.` |
+| `claim_transaction_requester` | `Update on your claim — {subject}` | `Your claim has an update.` |
+| `claim_transaction_neighbour` | `Update on a claim in your condominium — {subject}` | `A claim in your condominium has an update.` |
+
+Greeting `Hello {name}` / `Hello`; lines `Subject`, `Type`, `Condominium`,
+`Status`, `Received on`, `Description` (creation) and `Subject`, `Status`,
+`Date`, `Comment` (transaction); footer `Claim #141` / `Request #141`.
 
 ### To the back office (`claim_created_admin`)
 

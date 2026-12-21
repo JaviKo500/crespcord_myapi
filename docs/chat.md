@@ -254,6 +254,10 @@ Nuevo mensaje de Ferretería El Tornillo
 Solicitud: Fuga en el calentador
 ```
 
+- Since SPEC 154 the push carries both languages: in English the two fixed
+  texts read `New message from Ferretería El Tornillo` and
+  `Request: Fuga en el calentador`. The preview is the message as typed. This
+  push has no inbox row.
 - The title names **the other side of the conversation**, never the individual
   employee: whoever hired talks to the company. When the resident writes, it is
   their profile name (`field_nombre` + `field_apellidos`), with their username
