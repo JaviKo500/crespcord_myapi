@@ -1014,6 +1014,42 @@ function myapi_claim_enqueue_mails($key, array $uids, array $params) {
 }
 
 /**
+ * Enqueues one email per recipient uid, each in the recipient's language
+ * (SPEC 154).
+ *
+ * The four keys addressed to residents — the requester and the neighbours —
+ * go through here; the back-office keys keep using myapi_claim_enqueue_mails()
+ * and stay in Spanish.
+ *
+ * The params are built by $build once per language actually needed and get
+ * 'lang' added, which is what the formatter reads. A building where everybody
+ * reads Spanish builds them once, exactly as before.
+ *
+ * @param string   $key    Mail key.
+ * @param array    $uids   Recipient uids.
+ * @param callable $build  Receives 'es' or 'en' and returns the params of the
+ *   mail in that language, already resolved and escaped.
+ */
+function myapi_claim_enqueue_user_mails($key, array $uids, callable $build) {
+  if (empty($uids)) {
+    return;
+  }
+
+  module_load_include('inc', 'myapi', 'includes/myapi.mail_queue');
+  module_load_include('inc', 'myapi', 'includes/myapi.user');
+
+  $params = array();
+  foreach (user_load_multiple($uids) as $account) {
+    $lang = myapi_user_language($account);
+    if (!isset($params[$lang])) {
+      $params[$lang] = array('lang' => $lang) + $build($lang);
+    }
+
+    myapi_mail_queue_enqueue($key, (string) $account->mail, $params[$lang]);
+  }
+}
+
+/**
  * Params of the two creation/publication emails.
  *
  * Everything travels already resolved and escaped — strings, not nids: the
@@ -1021,21 +1057,30 @@ function myapi_claim_enqueue_mails($key, array $uids, array $params) {
  * was true at the instant of the trigger. A claim deleted or a condominium
  * renamed in between changes nothing.
  *
- * @param object $row  Claim row.
+ * SPEC 154: the three values the server words itself — the type, its noun and
+ * the status — are resolved in $lang, the language of whoever receives the
+ * mail. Everything else is what somebody typed, or a date.
+ *
+ * @param object $row   Claim row.
+ * @param string $lang  'es' (default) or 'en'.
  *
  * @return array
  */
-function myapi_claim_mail_params($row) {
+function myapi_claim_mail_params($row, $lang = 'es') {
+  // Spanish keeps reading the label the row already resolved; any other
+  // language resolves its own from the stored status.
+  $status_label = ($lang === 'es') ? $row->status_label : myapi_claim_status_label(isset($row->status) ? $row->status : NULL, $lang);
+
   return array(
     'nid'            => $row->nid,
-    'type_label'     => myapi_claim_type_label($row->claim_type),
-    'type_noun'      => myapi_claim_type_noun($row->claim_type),
+    'type_label'     => myapi_claim_type_label($row->claim_type, $lang),
+    'type_noun'      => myapi_claim_type_noun($row->claim_type, $lang),
     // The full subject for the data block; the cut one only for the mail
     // subject line, which is the one the spec limits to 80.
     'subject'        => check_plain($row->subject),
     'subject_short'  => check_plain(myapi_claim_excerpt($row->subject, MYAPI_CLAIM_SUBJECT_EXCERPT)),
     'condominium'    => check_plain($row->condominium_name),
-    'status'         => $row->status_label !== NULL ? check_plain($row->status_label) : '—',
+    'status'         => $status_label !== NULL ? check_plain($status_label) : '—',
     'reception_date' => check_plain(myapi_claim_date_label($row->reception_date)),
     'description'    => check_plain($row->description),
   );
@@ -1048,17 +1093,19 @@ function myapi_claim_mail_params($row) {
  * is no 200-character budget to respect in an email.
  *
  * @param object      $row           Claim row.
- * @param string|null $status_label  Resolved status of the TRANSACTION.
+ * @param string|null $status_label  Resolved status of the TRANSACTION, in
+ *   the language given in $lang.
  * @param string|null $comment       field_comment of the transaction.
  * @param int         $timestamp     Timestamp of field_status_date.
+ * @param string      $lang          'es' (default) or 'en' (SPEC 154).
  *
  * @return array
  */
-function myapi_claim_transaction_mail_params($row, $status_label, $comment, $timestamp) {
+function myapi_claim_transaction_mail_params($row, $status_label, $comment, $timestamp, $lang = 'es') {
   return array(
     'nid'           => $row->nid,
-    'type_label'    => myapi_claim_type_label($row->claim_type),
-    'type_noun'     => myapi_claim_type_noun($row->claim_type),
+    'type_label'    => myapi_claim_type_label($row->claim_type, $lang),
+    'type_noun'     => myapi_claim_type_noun($row->claim_type, $lang),
     'subject'       => check_plain($row->subject),
     'subject_short' => check_plain(myapi_claim_excerpt($row->subject, MYAPI_CLAIM_SUBJECT_EXCERPT)),
     'status'        => $status_label !== NULL ? check_plain($status_label) : '—',
@@ -1165,7 +1212,9 @@ function myapi_claim_notify_neighbours($row, $timestamp) {
   //
   // The neighbour email carries no 'name' either: resolving the display name of
   // every owner and occupant would be one query per recipient for a greeting.
-  myapi_claim_enqueue_mails('claim_published_neighbour', $uids, myapi_claim_mail_params($row));
+  myapi_claim_enqueue_user_mails('claim_published_neighbour', $uids, function ($lang) use ($row) {
+    return myapi_claim_mail_params($row, $lang);
+  });
 }
 
 /* ---------------------------------------------------------------------------
@@ -1228,11 +1277,14 @@ function myapi_claim_notify_created($node, $from_api) {
         array($row->requester_uid)
       );
 
-      $params = myapi_claim_mail_params($row);
-      if ($row->requester_name !== NULL) {
-        $params['name'] = check_plain($row->requester_name);
-      }
-      myapi_claim_enqueue_mails('claim_created_requester', array($row->requester_uid), $params);
+      myapi_claim_enqueue_user_mails('claim_created_requester', array($row->requester_uid), function ($lang) use ($row) {
+        $params = myapi_claim_mail_params($row, $lang);
+        if ($row->requester_name !== NULL) {
+          $params['name'] = check_plain($row->requester_name);
+        }
+
+        return $params;
+      });
     }
     else {
       watchdog('myapi', 'Reclamo @nid: field_requester vacío; no se notifica al solicitante.', array('@nid' => $row->nid), WATCHDOG_WARNING);
@@ -1321,7 +1373,6 @@ function myapi_claim_notify_transaction($node) {
     $row = myapi_claim_notification_row($claim);
 
     $status = myapi_building_admin_field_value($node, 'field_status');
-    $status_label = myapi_claim_status_label($status);
     $comment = myapi_building_admin_field_value($node, 'field_comment');
 
     // field_status_date is 'Y-m-d H:i:00' since SPEC 58. An empty or
@@ -1335,7 +1386,11 @@ function myapi_claim_notify_transaction($node) {
       }
     }
 
-    $params = myapi_claim_transaction_mail_params($row, $status_label, $comment, $timestamp);
+    // SPEC 154. The params of the two transaction emails, in the language of
+    // each recipient: the status of the TRANSACTION, the type and its noun.
+    $mail_params = function ($lang) use ($row, $status, $comment, $timestamp) {
+      return myapi_claim_transaction_mail_params($row, myapi_claim_status_label($status, $lang), $comment, $timestamp, $lang);
+    };
 
     // SPEC 71. The two inputs the four texts branch on, resolved once: whether
     // this transaction moved the status, and whether it says anything. The
@@ -1365,11 +1420,14 @@ function myapi_claim_notify_transaction($node) {
         array($row->requester_uid)
       );
 
-      $requester_params = $params;
-      if ($row->requester_name !== NULL) {
-        $requester_params['name'] = check_plain($row->requester_name);
-      }
-      myapi_claim_enqueue_mails('claim_transaction_requester', array($row->requester_uid), $requester_params);
+      myapi_claim_enqueue_user_mails('claim_transaction_requester', array($row->requester_uid), function ($lang) use ($row, $mail_params) {
+        $params = $mail_params($lang);
+        if ($row->requester_name !== NULL) {
+          $params['name'] = check_plain($row->requester_name);
+        }
+
+        return $params;
+      });
     }
     else {
       watchdog('myapi', 'Reclamo @nid: field_requester vacío; no se notifica la transacción al solicitante.', array('@nid' => $row->nid), WATCHDOG_WARNING);
@@ -1392,7 +1450,7 @@ function myapi_claim_notify_transaction($node) {
       $uids
     );
 
-    myapi_claim_enqueue_mails('claim_transaction_neighbour', $uids, $params);
+    myapi_claim_enqueue_user_mails('claim_transaction_neighbour', $uids, $mail_params);
   }
   catch (Exception $e) {
     watchdog_exception('myapi', $e);

@@ -1499,7 +1499,7 @@ function myapi_service_request_notify_created($node, array $context = []) {
         myapi_mail_queue_enqueue(
           MYAPI_SERVICE_REQUEST_PROVIDER_MAIL_KEY,
           (string) $account->mail,
-          $provider_params
+          myapi_mail_params_for_account($provider_params, $account)
         );
       }
     }
@@ -1675,7 +1675,7 @@ function myapi_service_request_notify_offer_received($offer_node, array $context
       'direct_award'  => $direct_award,
     ]);
 
-    myapi_mail_queue_enqueue(MYAPI_SERVICE_OFFER_RECEIVED_MAIL_KEY, (string) $account->mail, $params);
+    myapi_mail_queue_enqueue(MYAPI_SERVICE_OFFER_RECEIVED_MAIL_KEY, (string) $account->mail, myapi_mail_params_for_account($params, $account));
   }
   catch (Exception $e) {
     watchdog_exception('myapi', $e);
@@ -1767,7 +1767,7 @@ function myapi_service_request_notify_offer_withdrawn($offer_node, array $contex
       'provider_name' => $context['provider_name'],
     ]);
 
-    myapi_mail_queue_enqueue(MYAPI_SERVICE_OFFER_WITHDRAWN_MAIL_KEY, (string) $account->mail, $params);
+    myapi_mail_queue_enqueue(MYAPI_SERVICE_OFFER_WITHDRAWN_MAIL_KEY, (string) $account->mail, myapi_mail_params_for_account($params, $account));
   }
   catch (Exception $e) {
     watchdog_exception('myapi', $e);
@@ -1863,7 +1863,7 @@ function myapi_service_request_notify_offer_accepted($offer_node, array $losers,
       ]);
 
       foreach (user_load_multiple($winner_uids) as $account) {
-        myapi_mail_queue_enqueue(MYAPI_SERVICE_OFFER_ACCEPTED_MAIL_KEY, (string) $account->mail, $winner_params);
+        myapi_mail_queue_enqueue(MYAPI_SERVICE_OFFER_ACCEPTED_MAIL_KEY, (string) $account->mail, myapi_mail_params_for_account($winner_params, $account));
       }
     }
 
@@ -1897,7 +1897,7 @@ function myapi_service_request_notify_offer_accepted($offer_node, array $losers,
       ]);
 
       foreach (user_load_multiple($loser_uids) as $account) {
-        myapi_mail_queue_enqueue(MYAPI_SERVICE_OFFER_REJECTED_MAIL_KEY, (string) $account->mail, $loser_params);
+        myapi_mail_queue_enqueue(MYAPI_SERVICE_OFFER_REJECTED_MAIL_KEY, (string) $account->mail, myapi_mail_params_for_account($loser_params, $account));
       }
     }
 
@@ -2043,7 +2043,7 @@ function myapi_service_request_notify_cancelled($node, array $providers, array $
       ]);
 
       foreach (user_load_multiple($uids) as $account) {
-        myapi_mail_queue_enqueue(MYAPI_SERVICE_REQUEST_CANCELLED_PROVIDER_MAIL_KEY, (string) $account->mail, $provider_params);
+        myapi_mail_queue_enqueue(MYAPI_SERVICE_REQUEST_CANCELLED_PROVIDER_MAIL_KEY, (string) $account->mail, myapi_mail_params_for_account($provider_params, $account));
       }
     }
 
@@ -2191,7 +2191,7 @@ function myapi_service_request_notify_closed($node, $rating, array $context = []
         ]);
 
         foreach (user_load_multiple($uids) as $account) {
-          myapi_mail_queue_enqueue(MYAPI_SERVICE_REQUEST_RATED_PROVIDER_MAIL_KEY, (string) $account->mail, $provider_params);
+          myapi_mail_queue_enqueue(MYAPI_SERVICE_REQUEST_RATED_PROVIDER_MAIL_KEY, (string) $account->mail, myapi_mail_params_for_account($provider_params, $account));
         }
       }
     }
@@ -2439,7 +2439,7 @@ function myapi_service_request_notify_rejected($node, array $context = []) {
       'reason'        => $context['reason'],
     ]);
 
-    myapi_mail_queue_enqueue(MYAPI_SERVICE_REQUEST_REJECTED_RESIDENT_MAIL_KEY, (string) $account->mail, $params);
+    myapi_mail_queue_enqueue(MYAPI_SERVICE_REQUEST_REJECTED_RESIDENT_MAIL_KEY, (string) $account->mail, myapi_mail_params_for_account($params, $account));
   }
   catch (Exception $e) {
     watchdog_exception('myapi', $e);

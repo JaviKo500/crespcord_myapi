@@ -762,4 +762,138 @@ class ClaimNotificationRowTest extends TestCase {
     $this->assertSame('&lt;script&gt;alert(1)&lt;/script&gt;', $params['comment']);
   }
 
+
+  /* -------------------------------------------------------------------------
+   * The mail params in the recipient's language (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * 'es' is the default and changes nothing: the params every case above
+   * pins.
+   */
+  public function testSpanishIsTheDefaultOfBothParamSets() {
+    $row = $this->mailRow(['status' => 'received']);
+
+    $this->assertSame(myapi_claim_mail_params($row), myapi_claim_mail_params($row, 'es'));
+    $this->assertSame(
+      myapi_claim_transaction_mail_params($row, 'Cerrado', 'Listo', REQUEST_TIME),
+      myapi_claim_transaction_mail_params($row, 'Cerrado', 'Listo', REQUEST_TIME, 'es')
+    );
+  }
+
+  /**
+   * In English the three values the server words itself change — type, noun
+   * and status — and what the resident typed does not.
+   */
+  public function testTheCreationMailParamsInEnglish() {
+    $row = $this->mailRow(['claim_type' => 'requirement', 'status' => 'in_progress', 'status_label' => 'En proceso']);
+
+    $es = myapi_claim_mail_params($row, 'es');
+    $en = myapi_claim_mail_params($row, 'en');
+
+    $this->assertSame('Requerimiento', $es['type_label']);
+    $this->assertSame('requerimiento', $es['type_noun']);
+    $this->assertSame('En proceso', $es['status']);
+
+    $this->assertSame('Request', $en['type_label']);
+    $this->assertSame('request', $en['type_noun']);
+    $this->assertSame('In progress', $en['status']);
+
+    foreach (['nid', 'subject', 'subject_short', 'condominium', 'reception_date', 'description'] as $key) {
+      $this->assertSame($es[$key], $en[$key], $key);
+    }
+  }
+
+  /**
+   * An unresolvable status prints the dash in English too, and a row with no
+   * 'status' property raises nothing.
+   */
+  public function testAnUnresolvedStatusPrintsADashInEnglish() {
+    $this->assertSame('—', myapi_claim_mail_params($this->mailRow(['status' => 'duplicated']), 'en')['status']);
+    $this->assertSame('—', myapi_claim_mail_params($this->mailRow(), 'en')['status']);
+  }
+
+  /**
+   * The transaction params in English: the caller hands the status label in
+   * the same language, and type and noun follow.
+   */
+  public function testTheTransactionMailParamsInEnglish() {
+    $params = myapi_claim_transaction_mail_params(
+      $this->mailRow(),
+      myapi_claim_status_label('closed', 'en'),
+      'Se cambió la tubería.',
+      mktime(9, 30, 0, 8, 5, 2026),
+      'en'
+    );
+
+    $this->assertSame('Claim', $params['type_label']);
+    $this->assertSame('claim', $params['type_noun']);
+    $this->assertSame('Closed', $params['status']);
+    $this->assertSame('Se cambió la tubería.', $params['comment']);
+    $this->assertSame('05/08/2026 09:30', $params['date']);
+  }
+
+  /**
+   * EACH RECIPIENT GETS THE MAIL IN THEIR OWN LANGUAGE. One item per address,
+   * 'lang' in the params, and the params built once per language needed —
+   * not once per recipient.
+   */
+  public function testUserMailsAreEnqueuedInEachRecipientsLanguage() {
+    require_once __DIR__ . '/../../includes/myapi.i18n.inc';
+    require_once __DIR__ . '/../../includes/myapi.user.inc';
+    require_once __DIR__ . '/../../includes/myapi.mail_queue.inc';
+    myapi_test_queue_reset();
+
+    $GLOBALS['myapi_test_users'] = [
+      3 => ['uid' => 3, 'name' => 'ana', 'mail' => 'ana@example.com', 'status' => 1, 'language' => 'en'],
+      4 => ['uid' => 4, 'name' => 'luis', 'mail' => 'luis@example.com', 'status' => 1, 'language' => 'es'],
+      5 => ['uid' => 5, 'name' => 'eva', 'mail' => 'eva@example.com', 'status' => 1],
+      6 => ['uid' => 6, 'name' => 'tom', 'mail' => 'tom@example.com', 'status' => 1, 'language' => 'en'],
+    ];
+
+    $row = $this->mailRow(['status' => 'received']);
+    $built = [];
+
+    myapi_claim_enqueue_user_mails('claim_published_neighbour', [3, 4, 5, 6], function ($lang) use ($row, &$built) {
+      $built[] = $lang;
+
+      return myapi_claim_mail_params($row, $lang);
+    });
+
+    $by_address = [];
+    foreach (myapi_test_queue_items(MYAPI_MAIL_QUEUE) as $item) {
+      $this->assertSame('claim_published_neighbour', $item['data']['key']);
+      $by_address[$item['data']['to']] = $item['data']['params'];
+    }
+
+    $this->assertCount(4, $by_address);
+    $this->assertSame(['en', 'es'], $built, 'built once per language, in order of first need');
+
+    $this->assertSame('en', $by_address['ana@example.com']['lang']);
+    $this->assertSame('Claim', $by_address['ana@example.com']['type_label']);
+    $this->assertSame('Received', $by_address['ana@example.com']['status']);
+    $this->assertSame('en', $by_address['tom@example.com']['lang']);
+
+    $this->assertSame('es', $by_address['luis@example.com']['lang']);
+    $this->assertSame('Reclamo', $by_address['luis@example.com']['type_label']);
+    $this->assertSame('Recibido', $by_address['luis@example.com']['status']);
+    $this->assertSame('es', $by_address['eva@example.com']['lang'], 'no language on the account is Spanish');
+
+    myapi_test_queue_reset();
+  }
+
+  /**
+   * No recipients: the builder is never called and nothing is enqueued.
+   */
+  public function testUserMailsWithoutRecipientsBuildNothing() {
+    require_once __DIR__ . '/../../includes/myapi.mail_queue.inc';
+    myapi_test_queue_reset();
+
+    myapi_claim_enqueue_user_mails('claim_published_neighbour', [], function ($lang) {
+      $this->fail('the params must not be built for nobody');
+    });
+
+    $this->assertSame([], myapi_test_queue_items(MYAPI_MAIL_QUEUE));
+  }
+
 }

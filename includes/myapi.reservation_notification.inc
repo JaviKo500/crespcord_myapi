@@ -99,8 +99,9 @@ define('MYAPI_RESERVATION_NOTIFY_ROLE', 'backend');
  *
  * @return object  Row with nid, created, date, start_time, end_time, status,
  *   cancelled_by, cancel_reason, area_id, area_title, unit_id, unit_title,
- *   condominium_id, uid, user_name, user_mail, user_first_name and
- *   user_last_name.
+ *   condominium_id, uid, user_name, user_mail, user_first_name,
+ *   user_last_name and user_language ('es' or 'en', SPEC 154: the language
+ *   of the requester's account, 'es' when there is no account).
  */
 function myapi_reservation_notification_row($node) {
   $row = new stdClass();
@@ -145,10 +146,14 @@ function myapi_reservation_notification_row($node) {
   $row->user_mail = NULL;
   $row->user_first_name = NULL;
   $row->user_last_name = NULL;
+  // SPEC 154. The resident's email is enqueued from this row, with no account
+  // at hand, so the language it must be written in travels in the row too.
+  $row->user_language = 'es';
   if ($row->uid !== NULL) {
     $account = user_load($row->uid);
     if ($account) {
       $row->user_name = $account->name;
+      $row->user_language = myapi_user_language($account);
       $row->user_mail = $account->mail !== '' ? $account->mail : NULL;
 
       // SPEC 54: same profile fields myapi_calendar_user_label() already
@@ -359,7 +364,12 @@ function myapi_reservation_enqueue_user_mail($row, $cancelled) {
   module_load_include('inc', 'myapi', 'includes/myapi.mail_queue');
   module_load_include('inc', 'myapi', 'includes/myapi.reservation_calendar');
 
+  // SPEC 154. The language of the requester, resolved with the row. A row
+  // built before that spec (or by hand) has no such property: Spanish.
+  $lang = (isset($row->user_language) && $row->user_language === 'en') ? 'en' : 'es';
+
   $params = [
+    'lang'        => $lang,
     // SPEC 54: full name, no username suffix — the calendar label reused
     // here on purpose is myapi_calendar_user_name_label(), not
     // myapi_calendar_user_label(), which is reserved for the admin panel.
@@ -368,7 +378,8 @@ function myapi_reservation_enqueue_user_mail($row, $cancelled) {
     'condominium' => myapi_calendar_condominium_label($row, myapi_calendar_condominium_options()),
     'unit'        => myapi_calendar_unit_label($row),
     'date'        => myapi_reservation_date_label($row),
-    'schedule'    => myapi_reservation_schedule_label($row),
+    // The overnight marker is the one word of these params that translates.
+    'schedule'    => myapi_reservation_schedule_label($row, '-', $lang),
     'duration'    => myapi_calendar_duration_label($row),
     'nid'         => $row->nid,
     // SPEC 50. Empty string on a creation and on a cancellation with no

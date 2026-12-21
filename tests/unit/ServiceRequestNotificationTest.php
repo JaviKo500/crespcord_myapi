@@ -2810,4 +2810,140 @@ class ServiceRequestNotificationTest extends TestCase {
     }
   }
 
+
+  /* -- The mails: the recipient's language (SPEC 154) ------------------------- */
+
+  /**
+   * Sets users.language on every fixture account seeded so far.
+   */
+  private function setAccountLanguages($lang) {
+    foreach ($GLOBALS['myapi_test_users'] as $uid => $account) {
+      $GLOBALS['myapi_test_users'][$uid]['language'] = $lang;
+    }
+  }
+
+  /**
+   * The eight mail keys addressed to a provider or to a resident, each with
+   * the event that enqueues it.
+   */
+  private function userMailEvents() {
+    $provider_account = function (array $provider_ids = [self::PROVIDER]) {
+      $this->seedProviderAccount($provider_ids);
+      $GLOBALS['myapi_test_users'][7] = ['uid' => 7, 'mail' => 'proveedor@example.com', 'status' => 1];
+    };
+
+    return [
+      MYAPI_SERVICE_REQUEST_PROVIDER_MAIL_KEY => [
+        function () { $this->seedTwoProvidersOfOneAccount(); },
+        function () { $this->notify(); },
+      ],
+      MYAPI_SERVICE_OFFER_RECEIVED_MAIL_KEY => [
+        function () { $this->seedResident(); },
+        function () { myapi_service_request_notify_offer_received($this->offerNode(), $this->offerContext()); },
+      ],
+      MYAPI_SERVICE_OFFER_WITHDRAWN_MAIL_KEY => [
+        function () { $this->seedResident(); },
+        function () { myapi_service_request_notify_offer_withdrawn($this->withdrawnOfferNode(), $this->withdrawnOfferContext()); },
+      ],
+      MYAPI_SERVICE_OFFER_ACCEPTED_MAIL_KEY => [
+        function () use ($provider_account) { $provider_account(); },
+        function () { myapi_service_request_notify_offer_accepted($this->awardedOfferNode(), [], $this->awardedContext()); },
+      ],
+      MYAPI_SERVICE_OFFER_REJECTED_MAIL_KEY => [
+        function () use ($provider_account) { $provider_account([602]); },
+        function () {
+          myapi_service_request_notify_offer_accepted(
+            $this->awardedOfferNode(),
+            [(object) ['nid' => 9102, 'provider_raw' => 602, 'provider_name' => 'Perdedor B']],
+            $this->awardedContext()
+          );
+        },
+      ],
+      MYAPI_SERVICE_REQUEST_CANCELLED_PROVIDER_MAIL_KEY => [
+        function () use ($provider_account) { $provider_account(); },
+        function () {
+          myapi_service_request_notify_cancelled(
+            $this->cancelledNode(),
+            [(object) ['nid' => 9201, 'provider_raw' => self::PROVIDER, 'provider_name' => 'Plomería Sur']],
+            $this->cancelledContext()
+          );
+        },
+      ],
+      MYAPI_SERVICE_REQUEST_RATED_PROVIDER_MAIL_KEY => [
+        function () use ($provider_account) { $provider_account(); },
+        function () { myapi_service_request_notify_closed($this->closedNode(), $this->ratingFixture(), $this->closedContext()); },
+      ],
+      MYAPI_SERVICE_REQUEST_REJECTED_RESIDENT_MAIL_KEY => [
+        function () { $this->seedResident(); },
+        function () {
+          myapi_service_request_notify_rejected($this->cancelledNode(), [
+            'request_nid'    => self::NID,
+            'request_title'  => 'Fuga en el calentador',
+            'requester_uid'  => self::REQUESTER,
+            'condominium_id' => self::CONDO,
+            'unit_id'        => self::UNIT,
+            'provider_id'    => self::PROVIDER,
+            'provider_name'  => 'Plomería Sur',
+            'reason'         => 'Sin cupo esta semana',
+          ]);
+        },
+      ],
+    ];
+  }
+
+  /**
+   * The mail items of one key enqueued so far.
+   */
+  private function queuedMails($key) {
+    return array_values(array_filter(myapi_test_queue_items(MYAPI_MAIL_QUEUE), function ($item) use ($key) {
+      return $item['data']['key'] === $key;
+    }));
+  }
+
+  /**
+   * EACH OF THE EIGHT KEYS IS ENQUEUED WITH THE RECIPIENT'S LANGUAGE: 'en'
+   * for an account in English, 'es' for one in Spanish and for one that never
+   * chose (users.language empty).
+   */
+  public function testEachUserMailCarriesTheRecipientsLanguage() {
+    foreach ($this->userMailEvents() as $key => list($seed, $event)) {
+      foreach (['en' => 'en', 'es' => 'es', 'none' => 'es'] as $account_language => $expected) {
+        myapi_test_db_seed();
+        myapi_test_queue_reset();
+        myapi_test_static_reset();
+        $GLOBALS['myapi_test_users'] = [];
+        $GLOBALS['myapi_test_watchdog'] = [];
+
+        $seed();
+        if ($account_language !== 'none') {
+          $this->setAccountLanguages($account_language);
+        }
+        $event();
+
+        $mails = $this->queuedMails($key);
+        $this->assertNotEmpty($mails, $key . ' was enqueued');
+        foreach ($mails as $mail) {
+          $this->assertSame($expected, $mail['data']['params']['lang'], $key . ' / account ' . $account_language);
+        }
+        $this->assertSame([], $GLOBALS['myapi_test_watchdog'], $key);
+      }
+    }
+  }
+
+  /**
+   * The helper every one of those points goes through: it adds 'lang' and
+   * touches nothing else, and an unsupported language is Spanish.
+   */
+  public function testTheParamsHelperAddsOnlyTheLanguage() {
+    $params = ['nid' => 5, 'subject' => 'Fuga'];
+
+    $this->assertSame(
+      ['nid' => 5, 'subject' => 'Fuga', 'lang' => 'en'],
+      myapi_mail_params_for_account($params, (object) ['uid' => 7, 'language' => 'en'])
+    );
+    $this->assertSame('es', myapi_mail_params_for_account($params, (object) ['uid' => 7, 'language' => 'fr'])['lang']);
+    $this->assertSame('es', myapi_mail_params_for_account($params, (object) ['uid' => 7])['lang']);
+    $this->assertSame('es', myapi_mail_params_for_account(['lang' => 'en'], (object) ['uid' => 7, 'language' => 'es'])['lang']);
+  }
+
 }

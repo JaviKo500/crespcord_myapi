@@ -790,3 +790,25 @@ function myapi_t_each(callable $build) {
   ];
 }
 
+/**
+ * Adds the recipient's language to the params of a mail (SPEC 154).
+ *
+ * The mail formatters of the keys addressed to an end user read
+ * $params['lang'] and take their texts from the catalogue in that language.
+ * The language is the recipient's users.language, read here, when the mail is
+ * ENQUEUED: the rest of the params travel resolved at that moment too, and
+ * the language is one more of them. An account without a supported language
+ * gets 'es' (myapi_user_language()).
+ *
+ * @param array  $params   Params of the mail, already resolved and escaped.
+ * @param object $account  Loaded account of the recipient.
+ *
+ * @return array  The same params with 'lang' set to 'es' or 'en'.
+ */
+function myapi_mail_params_for_account(array $params, $account) {
+  module_load_include('inc', 'myapi', 'includes/myapi.user');
+
+  $params['lang'] = myapi_user_language($account);
+
+  return $params;
+}

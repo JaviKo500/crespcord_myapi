@@ -518,6 +518,102 @@ class ReservationNotificationTest extends TestCase {
     $this->assertSame('', $params['cancel_reason'], 'a creation carries no reason');
   }
 
+  /* -------------------------------------------------------------------------
+   * The language of the resident's email (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * The row carries the language of the requester's account: the resident's
+   * email is enqueued from the row, with no account loaded.
+   */
+  public function testTheRowCarriesTheRequestersLanguage() {
+    $this->seedWorld(['user' => ['name' => 'pcordero', 'mail' => 'p@example.com', 'language' => 'en']]);
+    $this->assertSame('en', myapi_reservation_notification_row($this->reservation())->user_language);
+
+    $this->seedWorld(['user' => ['name' => 'pcordero', 'mail' => 'p@example.com', 'language' => 'es']]);
+    $this->assertSame('es', myapi_reservation_notification_row($this->reservation())->user_language);
+  }
+
+  /**
+   * No language on the account, an unsupported one, a deleted account and a
+   * reservation with no requester all land on Spanish.
+   */
+  public function testTheRowLanguageDefaultsToSpanish() {
+    $this->seedWorld();
+    $this->assertSame('es', myapi_reservation_notification_row($this->reservation())->user_language);
+
+    $this->seedWorld(['user' => ['name' => 'pcordero', 'mail' => 'p@example.com', 'language' => 'fr']]);
+    $this->assertSame('es', myapi_reservation_notification_row($this->reservation())->user_language);
+
+    $this->seedWorld(['user' => NULL]);
+    $this->assertSame('es', myapi_reservation_notification_row($this->reservation())->user_language);
+    $this->assertSame('es', myapi_reservation_notification_row($this->reservation(['requester' => NULL]))->user_language);
+  }
+
+  /**
+   * Both resident emails are enqueued with the requester's language in
+   * params['lang'], and the operators' email is not given one.
+   */
+  public function testTheResidentEmailsCarryTheRequestersLanguage() {
+    foreach (['en', 'es'] as $lang) {
+      $this->seedWorld([
+        'user'    => ['name' => 'pcordero', 'mail' => 'p@example.com', 'language' => $lang],
+        'backend' => [10 => 'op@example.com'],
+      ]);
+      myapi_test_static_reset();
+
+      myapi_reservation_notify_created($this->reservation());
+
+      $this->assertSame($lang, $this->mails('reservation_created_user')[0]['data']['params']['lang']);
+      $this->assertArrayNotHasKey('lang', $this->mails('reservation_created_admin')[0]['data']['params']);
+
+      $this->seedWorld(['user' => ['name' => 'pcordero', 'mail' => 'p@example.com', 'language' => $lang]]);
+      myapi_test_static_reset();
+
+      myapi_reservation_notify_cancelled($this->reservation(['state' => 'cancelled', 'cancelled_by' => 'admin']));
+
+      $this->assertSame($lang, $this->mails('reservation_cancelled_user')[0]['data']['params']['lang']);
+    }
+  }
+
+  /**
+   * The overnight marker of the schedule is the one pre-worded param: it is
+   * resolved in the resident's language, and stays Spanish for the operators.
+   */
+  public function testTheScheduleParamFollowsTheRequestersLanguage() {
+    $overnight = ['start' => '22:00', 'end' => '02:00'];
+
+    $this->seedWorld([
+      'user'    => ['name' => 'pcordero', 'mail' => 'p@example.com', 'language' => 'en'],
+      'backend' => [10 => 'op@example.com'],
+    ]);
+    myapi_test_static_reset();
+    myapi_reservation_notify_created($this->reservation($overnight));
+
+    $this->assertSame('22:00 - 02:00 (+1 day)', $this->mails('reservation_created_user')[0]['data']['params']['schedule']);
+    $this->assertStringContainsString('(+1 día)', $this->mails('reservation_created_admin')[0]['data']['params']['schedule']);
+
+    $this->seedWorld();
+    myapi_test_static_reset();
+    myapi_reservation_notify_created($this->reservation($overnight));
+
+    $this->assertSame('22:00 - 02:00 (+1 día)', $this->mails('reservation_created_user')[0]['data']['params']['schedule']);
+  }
+
+  /**
+   * A row with no user_language — built before SPEC 154, or by hand — is
+   * mailed in Spanish with no Notice.
+   */
+  public function testARowWithoutALanguageIsMailedInSpanish() {
+    $this->seedWorld();
+    $row = myapi_reservation_notification_row($this->reservation());
+    unset($row->user_language);
+
+    myapi_reservation_enqueue_user_mail($row, FALSE);
+
+    $this->assertSame('es', $this->mails('reservation_created_user')[0]['data']['params']['lang']);
+  }
+
   /**
    * A resident with no email is skipped and logged, and the push and the inbox
    * row still went out — they are the immediate channel.
