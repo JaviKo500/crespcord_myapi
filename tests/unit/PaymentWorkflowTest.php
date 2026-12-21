@@ -712,6 +712,131 @@ class PaymentWorkflowTest extends TestCase {
   }
 
   /* -------------------------------------------------------------------------
+   * The two notices in Spanish and English (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  private function seedAuthor() {
+    $this->seedBuilding();
+    $GLOBALS['myapi_test_users'][self::UID] = ['uid' => self::UID, 'name' => 'pcordero', 'status' => 1, 'roles' => []];
+    myapi_test_db_seed(['users' => [['uid' => (string) self::UID, 'status' => '1', 'name' => 'pcordero']]]);
+  }
+
+  /**
+   * The push item queued by the last notice.
+   */
+  private function queuedPush() {
+    return myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE)[0]['data'];
+  }
+
+  /**
+   * THE SPANISH DID NOT MOVE. The exact text the approval notice had before
+   * its words went to the catalogue, byte for byte, in the row and in the
+   * push.
+   */
+  public function testTheApprovalNoticeKeepsItsSpanishTextByteForByte() {
+    $this->seedAuthor();
+
+    myapi_payment_notify_approved($this->payment(MYAPI_PAYMENT_STATUS_COMPLETED, [
+      'reference' => 'REF-777', 'amount' => '1234.5',
+    ]));
+
+    $row = $this->insertedNotifications()[0];
+    $this->assertSame('Pago aprobado — Ref. REF-777', $row['title']);
+    $this->assertSame("Tu pago de 1,234.50 ha sido aprobado.\nReferencia: REF-777\nGracias.", $row['body']);
+
+    $push = $this->queuedPush();
+    $this->assertSame($row['title'], $push['title']['es']);
+    $this->assertSame($row['body'], $push['body']['es']);
+  }
+
+  /**
+   * The English of the approval notice: same reference, same amount, in the
+   * row and in the push.
+   */
+  public function testTheApprovalNoticeHasItsEnglishText() {
+    $this->seedAuthor();
+
+    myapi_payment_notify_approved($this->payment(MYAPI_PAYMENT_STATUS_COMPLETED, [
+      'reference' => 'REF-777', 'amount' => '1234.5',
+    ]));
+
+    $row = $this->insertedNotifications()[0];
+    $this->assertSame('Payment approved — Ref. REF-777', $row['title_en']);
+    $this->assertSame("Your payment of 1,234.50 has been approved.\nReference: REF-777\nThank you.", $row['body_en']);
+
+    $push = $this->queuedPush();
+    $this->assertSame(['es' => $row['title'], 'en' => $row['title_en']], $push['title']);
+    $this->assertSame(['es' => $row['body'], 'en' => $row['body_en']], $push['body']);
+    $this->assertNotSame($push['title']['es'], $push['title']['en']);
+    $this->assertNotSame($push['body']['es'], $push['body']['en']);
+  }
+
+  /**
+   * The cancellation notice, with and without a reason, byte for byte as it
+   * was in Spanish.
+   */
+  public function testTheCancellationNoticeKeepsItsSpanishTextByteForByte() {
+    foreach ([
+      'con motivo' => [
+        'detail' => '  Transferencia no acreditada  ',
+        'body'   => "Tu pago de 80.00 ha sido anulado.\nMotivo: Transferencia no acreditada\nReferencia: REF-001",
+      ],
+      'sin motivo' => [
+        'detail' => NULL,
+        'body'   => "Tu pago de 80.00 ha sido anulado.\nReferencia: REF-001",
+      ],
+    ] as $name => $case) {
+      $this->seedAuthor();
+
+      myapi_payment_notify_cancelled($this->payment(MYAPI_PAYMENT_STATUS_CANCELLED, [
+        'amount' => '80.00', 'detail' => $case['detail'],
+      ]));
+
+      $row = $this->insertedNotifications()[0];
+      $this->assertSame('Pago anulado — Ref. REF-001', $row['title'], $name);
+      $this->assertSame($case['body'], $row['body'], $name);
+
+      $push = $this->queuedPush();
+      $this->assertSame($row['title'], $push['title']['es'], $name);
+      $this->assertSame($row['body'], $push['body']['es'], $name);
+    }
+  }
+
+  /**
+   * The English of the cancellation notice. The reason is the operator's own
+   * words and travels as written; its line is present in both languages or in
+   * neither.
+   */
+  public function testTheCancellationNoticeHasItsEnglishText() {
+    foreach ([
+      'con motivo' => [
+        'detail' => '  Transferencia no acreditada  ',
+        'body'   => "Your payment of 80.00 has been cancelled.\nReason: Transferencia no acreditada\nReference: REF-001",
+      ],
+      'sin motivo' => [
+        'detail' => NULL,
+        'body'   => "Your payment of 80.00 has been cancelled.\nReference: REF-001",
+      ],
+    ] as $name => $case) {
+      $this->seedAuthor();
+
+      myapi_payment_notify_cancelled($this->payment(MYAPI_PAYMENT_STATUS_CANCELLED, [
+        'amount' => '80.00', 'detail' => $case['detail'],
+      ]));
+
+      $row = $this->insertedNotifications()[0];
+      $this->assertSame('Payment cancelled — Ref. REF-001', $row['title_en'], $name);
+      $this->assertSame($case['body'], $row['body_en'], $name);
+
+      $push = $this->queuedPush();
+      $this->assertSame(['es' => $row['title'], 'en' => $row['title_en']], $push['title'], $name);
+      $this->assertSame(['es' => $row['body'], 'en' => $row['body_en']], $push['body'], $name);
+      $this->assertNotSame($push['title']['es'], $push['title']['en'], $name);
+      $this->assertNotSame($push['body']['es'], $push['body']['en'], $name);
+    }
+  }
+
+  /* -------------------------------------------------------------------------
    * myapi_payment_notify_recipients(): who gets told.
    * ---------------------------------------------------------------------- */
 

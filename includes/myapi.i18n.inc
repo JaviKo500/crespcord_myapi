@@ -384,6 +384,20 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'payment_receipt_mail_label_amount'    => 'Amount',
       'payment_receipt_mail_label_date'      => 'Payment date',
       'payment_receipt_mail_label_code'      => 'Code',
+      // SPEC 154 — texts of the push and of the inbox row, written in both
+      // languages by the server. <type>_push_title / <type>_push_body follow
+      // payment_receipt_push_*; notification_label_* are the loose labels a
+      // push line and a mail row share.
+      'notification_label_reason'    => 'Reason',
+      'notification_label_reference' => 'Reference',
+      'payment_approved_push_title'  => 'Payment approved — Ref. @ref',
+      'payment_approved_push_body'   => "Your payment of @amount has been approved.\n@reference_label: @ref\nThank you.",
+      'payment_cancelled_push_title' => 'Payment cancelled — Ref. @ref',
+      'payment_cancelled_push_body'  => 'Your payment of @amount has been cancelled.',
+      'receipt_sent_push_title'      => 'New fee issued',
+      'receipt_sent_push_body'       => "New fee recorded for @unit\nTotal amount: @amount",
+      'extra_fee_sent_push_title'    => 'New extra fee issued',
+      'extra_fee_sent_push_body'     => "New extra fee recorded for @unit\nTotal amount: @amount",
       // SPEC 147 — the public receipt verification page (verificar/%). Not API
       // errors either: they are the texts of an HTML page opened by whoever
       // scans the QR of a receipt, usually a third party without the app.
@@ -567,6 +581,20 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'payment_receipt_mail_label_amount'    => 'Valor',
       'payment_receipt_mail_label_date'      => 'Fecha de pago',
       'payment_receipt_mail_label_code'      => 'Código',
+      // SPEC 154 — texts of the push and of the inbox row, written in both
+      // languages by the server. <type>_push_title / <type>_push_body follow
+      // payment_receipt_push_*; notification_label_* are the loose labels a
+      // push line and a mail row share.
+      'notification_label_reason'    => 'Motivo',
+      'notification_label_reference' => 'Referencia',
+      'payment_approved_push_title'  => 'Pago aprobado — Ref. @ref',
+      'payment_approved_push_body'   => "Tu pago de @amount ha sido aprobado.\n@reference_label: @ref\nGracias.",
+      'payment_cancelled_push_title' => 'Pago anulado — Ref. @ref',
+      'payment_cancelled_push_body'  => 'Tu pago de @amount ha sido anulado.',
+      'receipt_sent_push_title'      => 'Nueva alícuota generada',
+      'receipt_sent_push_body'       => "Nueva alícuota registrada para @unit\nValor total: @amount",
+      'extra_fee_sent_push_title'    => 'Nueva alícuota extra generada',
+      'extra_fee_sent_push_body'     => "Nueva alícuota extra registrada para @unit\nValor total: @amount",
       // SPEC 147 — ver la nota junto al bloque en inglés.
       'receipt_verify_title'              => 'Verificación de comprobante',
       'receipt_verify_valid'              => 'Comprobante válido',

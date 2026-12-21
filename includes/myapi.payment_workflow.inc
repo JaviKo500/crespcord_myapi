@@ -440,8 +440,12 @@ function myapi_payment_notify_approved($node) {
     'source_type'      => MYAPI_NOTIFICATION_SOURCE_PAYMENT,
     'source_nid'       => (int) $node->nid,
     'type'             => MYAPI_NOTIFICATION_TYPE_PAYMENT_APPROVED,
-    'title'            => 'Pago aprobado — Ref. ' . $reference,
-    'body'             => 'Tu pago de ' . $amount . " ha sido aprobado.\nReferencia: " . $reference . "\nGracias.",
+    'title_i18n'       => myapi_t_all('payment_approved_push_title', ['@ref' => $reference]),
+    'body_i18n'        => myapi_t_all('payment_approved_push_body', [
+      '@amount'          => $amount,
+      '@reference_label' => myapi_t_all('notification_label_reference'),
+      '@ref'             => $reference,
+    ]),
     'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_PAYMENT,
     'deep_link_id'     => (int) $node->nid,
     'condominium_id'   => $condominium_id,
@@ -475,11 +479,16 @@ function myapi_payment_notify_cancelled($node) {
   $reason = myapi_payment_field_value($node, 'field_detalle');
   $reason = ($reason !== NULL && trim($reason) !== '') ? trim($reason) : NULL;
 
-  $body = 'Tu pago de ' . $amount . ' ha sido anulado.';
-  if ($reason !== NULL) {
-    $body .= "\nMotivo: " . $reason;
+  // One body per language (SPEC 154). The reason is the operator's own text
+  // and travels as stored; only the sentence and the two labels translate.
+  $body = [];
+  foreach (['es', 'en'] as $lang) {
+    $body[$lang] = myapi_t('payment_cancelled_push_body', ['@amount' => $amount], $lang);
+    if ($reason !== NULL) {
+      $body[$lang] .= "\n" . myapi_t('notification_label_reason', [], $lang) . ': ' . $reason;
+    }
+    $body[$lang] .= "\n" . myapi_t('notification_label_reference', [], $lang) . ': ' . $reference;
   }
-  $body .= "\nReferencia: " . $reference;
 
   $unit_id = isset($node->field_vivienda[LANGUAGE_NONE][0]['target_id'])
     ? (int) $node->field_vivienda[LANGUAGE_NONE][0]['target_id']
@@ -497,8 +506,8 @@ function myapi_payment_notify_cancelled($node) {
     'source_type'      => MYAPI_NOTIFICATION_SOURCE_PAYMENT,
     'source_nid'       => (int) $node->nid,
     'type'             => MYAPI_NOTIFICATION_TYPE_PAYMENT_CANCELLED,
-    'title'            => 'Pago anulado — Ref. ' . $reference,
-    'body'             => $body,
+    'title_i18n'       => myapi_t_all('payment_cancelled_push_title', ['@ref' => $reference]),
+    'body_i18n'        => $body,
     'deep_link_target' => MYAPI_NOTIFICATION_DEEP_LINK_PAYMENT,
     'deep_link_id'     => (int) $node->nid,
     'condominium_id'   => $condominium_id,

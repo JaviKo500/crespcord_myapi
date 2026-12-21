@@ -86,8 +86,8 @@ function myapi_fee_is_sent_transition($node) {
  * Resolves the unit (field_vivienda), its condominium (field_condominio of the
  * unit) and its title, then notifies the occupants of the unit. Behaviour is
  * parameterized by $node->type ('recibo' vs 'alicuota_extra'): only the value
- * field, the inserted word ("extra ") and the notification source_type/type
- * differ. If the node type is unknown, or the unit cannot be resolved (empty
+ * field, the catalogue keys of the text and the notification source_type/type
+ * differ. Title and body are written in Spanish and English (SPEC 154). If the node type is unknown, or the unit cannot be resolved (empty
  * uids), myapi_notification_create() is a no-op and nothing is created.
  *
  * Notifies at most once per node per request (drupal_static guard): a fee node
@@ -106,13 +106,15 @@ function myapi_fee_notify_issued($node) {
       'source' => MYAPI_NOTIFICATION_SOURCE_RECEIPT,
       'type'   => MYAPI_NOTIFICATION_TYPE_RECEIPT_SENT,
       'field'  => 'field_total_mes',
-      'word'   => '',
+      'title'  => 'receipt_sent_push_title',
+      'body'   => 'receipt_sent_push_body',
     ],
     'alicuota_extra' => [
       'source' => MYAPI_NOTIFICATION_SOURCE_EXTRA_FEE,
       'type'   => MYAPI_NOTIFICATION_TYPE_EXTRA_FEE_SENT,
       'field'  => 'field_valor_extra',
-      'word'   => 'extra ',
+      'title'  => 'extra_fee_sent_push_title',
+      'body'   => 'extra_fee_sent_push_body',
     ],
   ];
   if (!isset($map[$node->type])) {
@@ -153,9 +155,8 @@ function myapi_fee_notify_issued($node) {
     'source_type'      => $cfg['source'],
     'source_nid'       => (int) $node->nid,
     'type'             => $cfg['type'],
-    'title'            => 'Nueva alícuota ' . $cfg['word'] . 'generada',
-    'body'             => 'Nueva alícuota ' . $cfg['word'] . 'registrada para '
-                          . $unit_title . "\nValor total: " . $amount,
+    'title_i18n'       => myapi_t_all($cfg['title']),
+    'body_i18n'        => myapi_t_all($cfg['body'], ['@unit' => $unit_title, '@amount' => $amount]),
     'deep_link_target' => $cfg['source'],
     'deep_link_id'     => (int) $node->nid,
     'condominium_id'   => $condominium_id,
