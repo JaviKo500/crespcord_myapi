@@ -448,6 +448,8 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'service_request_rated_push_title'         => 'You were rated!',
       'service_request_rated_push_body_stars'    => '@stars stars',
       'service_request_rejected_push_title'      => 'The provider cancelled your request',
+      'chat_message_push_title'        => 'New message from @sender',
+      'chat_message_push_body_request' => 'Request: @title',
       // SPEC 147 — the public receipt verification page (verificar/%). Not API
       // errors either: they are the texts of an HTML page opened by whoever
       // scans the QR of a receipt, usually a third party without the app.
@@ -695,6 +697,8 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
       'service_request_rated_push_title'         => '¡Te calificaron!',
       'service_request_rated_push_body_stars'    => '@stars estrellas',
       'service_request_rejected_push_title'      => 'El proveedor canceló tu solicitud',
+      'chat_message_push_title'        => 'Nuevo mensaje de @sender',
+      'chat_message_push_body_request' => 'Solicitud: @title',
       // SPEC 147 — ver la nota junto al bloque en inglés.
       'receipt_verify_title'              => 'Verificación de comprobante',
       'receipt_verify_valid'              => 'Comprobante válido',

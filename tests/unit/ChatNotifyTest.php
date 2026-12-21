@@ -572,16 +572,22 @@ class ChatNotifyTest extends TestCase {
    * It is still written as reflection, and still for the same reason: it is a
    * statement about the SHAPE of the function, which no assertion over values
    * can make.
+   *
+   * SPEC 154 added a third parameter, and it is pinned too so the door stays
+   * one: it is the LANGUAGE of the label ('es' by default), a code chosen by
+   * the server, and no text of the conversation travels through it.
    */
   public function testTheBodyTakesTheRequestTitleAndOnlyThePreview() {
     $builder = new ReflectionFunction('myapi_chat_message_push_body');
     $parameters = $builder->getParameters();
 
-    $this->assertSame(2, $builder->getNumberOfParameters());
+    $this->assertSame(3, $builder->getNumberOfParameters());
     $this->assertSame('request_title', $parameters[0]->getName());
     $this->assertSame('preview', $parameters[1]->getName());
     $this->assertTrue($parameters[1]->isOptional(), 'a client that sends none still gets a banner');
     $this->assertNull($parameters[1]->getDefaultValue());
+    $this->assertSame('lang', $parameters[2]->getName());
+    $this->assertSame('es', $parameters[2]->getDefaultValue());
   }
 
   /**
@@ -980,10 +986,81 @@ class ChatNotifyTest extends TestCase {
     $payload = $this->push();
 
     $this->assertSame(['en', 'es'], array_keys($payload['contents']));
-    $this->assertSame('Solicitud: ' . self::REQUEST_TITLE, $payload['contents']['en']);
+    $this->assertSame('Solicitud: ' . self::REQUEST_TITLE, $payload['contents']['es']);
+    // SPEC 154: the English slot is English now, and still the title alone.
+    $this->assertSame('Request: ' . self::REQUEST_TITLE, $payload['contents']['en']);
     $this->assertArrayNotHasKey('text', $payload['data']);
     $this->assertArrayNotHasKey('message', $payload['data']);
     $this->assertArrayNotHasKey('preview', $payload['data']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * The banner in Spanish and English (SPEC 154).
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * 'es' is the default of both builders: no language and 'es' are the same
+   * bytes, the ones every case of this class pins.
+   */
+  public function testSpanishIsTheDefaultOfBothBuilders() {
+    $this->assertSame(
+      myapi_chat_message_push_title(self::PROVIDER_NAME),
+      myapi_chat_message_push_title(self::PROVIDER_NAME, 'es')
+    );
+    $this->assertSame(
+      myapi_chat_message_push_body(self::REQUEST_TITLE, '¿Te viene bien el jueves?'),
+      myapi_chat_message_push_body(self::REQUEST_TITLE, '¿Te viene bien el jueves?', 'es')
+    );
+  }
+
+  /**
+   * The two builders in English: the sentence and the label translate, the
+   * sender, the request's title and the preview do not.
+   */
+  public function testBothBuildersInEnglish() {
+    $this->assertSame('New message from ' . self::PROVIDER_NAME, myapi_chat_message_push_title(self::PROVIDER_NAME, 'en'));
+    $this->assertSame(
+      'New message from ' . MYAPI_SERVICE_REQUEST_MAIL_EMPTY,
+      myapi_chat_message_push_title(NULL, 'en')
+    );
+    $this->assertSame('Request: ' . self::REQUEST_TITLE, myapi_chat_message_push_body(self::REQUEST_TITLE, NULL, 'en'));
+    $this->assertSame(
+      'Request: ' . self::REQUEST_TITLE . "\n¿Te viene bien el jueves?",
+      myapi_chat_message_push_body(self::REQUEST_TITLE, '¿Te viene bien el jueves?', 'en')
+    );
+  }
+
+  /**
+   * A sender or a request title that looks like a placeholder is somebody's
+   * text and is never read as one.
+   */
+  public function testNamesAreNeverTreatedAsPlaceholders() {
+    $this->assertSame('New message from @title @sender', myapi_chat_message_push_title('@title @sender', 'en'));
+    $this->assertSame('Request: @sender @title', myapi_chat_message_push_body('@sender @title', NULL, 'en'));
+  }
+
+  /**
+   * THE BANNER LEAVES IN BOTH LANGUAGES, each in its own slot of the payload,
+   * and the four delivery options of SPEC 116 are still on it.
+   */
+  public function testTheBannerLeavesInBothLanguagesWithItsDeliveryOptions() {
+    $this->notify(self::TOKEN_PROVIDER);
+    $payload = $this->push();
+
+    $this->assertSame(
+      ['en' => 'New message from ' . self::PROVIDER_NAME, 'es' => 'Nuevo mensaje de ' . self::PROVIDER_NAME],
+      $payload['headings']
+    );
+    $this->assertSame(
+      ['en' => 'Request: ' . self::REQUEST_TITLE, 'es' => 'Solicitud: ' . self::REQUEST_TITLE],
+      $payload['contents']
+    );
+
+    $this->assertSame('chat_' . self::OFFER_NID, $payload['collapse_id']);
+    $this->assertSame('service_offers/' . self::OFFER_NID, $payload['thread_id']);
+    $this->assertSame('chat_' . self::OFFER_NID, $payload['android_group']);
+    $this->assertSame(3600, $payload['ttl']);
+    $this->assertCount(1, myapi_test_http_requests(), 'still one call for both languages');
   }
 
   /* -------------------------------------------------------------------------

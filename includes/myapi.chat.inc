@@ -687,15 +687,16 @@ function myapi_chat_sender_label(array $thread, $side, $sender_uid) {
 /**
  * Title of the chat push (SPEC 116).
  *
- * PURE, and fixed Spanish like every push builder of the module: the catalogue
- * translates API responses, and a banner is not one.
+ * PURE. The sentence comes from the catalogue in the language asked for
+ * (SPEC 154); the sender's name travels as it is stored.
  *
  * @param string|null $sender_label  From myapi_chat_sender_label().
+ * @param string      $lang          'es' (default) or 'en'.
  *
- * @return string  'Nuevo mensaje de {who}'.
+ * @return string  'Nuevo mensaje de {who}' / 'New message from {who}'.
  */
-function myapi_chat_message_push_title($sender_label) {
-  return 'Nuevo mensaje de ' . myapi_service_request_notification_label($sender_label);
+function myapi_chat_message_push_title($sender_label, $lang = 'es') {
+  return myapi_t('chat_message_push_title', ['@sender' => myapi_service_request_notification_label($sender_label)], $lang);
 }
 
 /**
@@ -764,11 +765,14 @@ function myapi_chat_message_preview($value) {
  * @param string|null $preview        ALREADY through myapi_chat_message_preview().
  *   This function sanitises nothing — it is pure text assembly, and the raw
  *   message must never reach it.
+ * @param string      $lang           'es' (default) or 'en' (SPEC 154). Only
+ *   the 'Solicitud:' label translates; the request's title and the preview
+ *   are what somebody wrote.
  *
  * @return string  Two lines, or three.
  */
-function myapi_chat_message_push_body($request_title, $preview = NULL) {
-  $body = 'Solicitud: ' . myapi_service_request_notification_label($request_title);
+function myapi_chat_message_push_body($request_title, $preview = NULL, $lang = 'es') {
+  $body = myapi_t('chat_message_push_body_request', ['@title' => myapi_service_request_notification_label($request_title)], $lang);
 
   if ($preview !== NULL && $preview !== '') {
     $body .= "\n" . $preview;

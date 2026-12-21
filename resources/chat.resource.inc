@@ -429,15 +429,19 @@ function myapi_chat_notify($offer_nid) {
       'unit'              => $audience === MYAPI_NOTIFICATION_AUDIENCE_RESIDENT ? $thread['unit_id'] : NULL,
     ];
 
+    // Resolved once: the name is the same whatever the language of the banner.
+    $sender_label = myapi_chat_sender_label($thread, $side, $uid);
+
     $sent = myapi_onesignal_send(
       $allowed,
       // The company when the provider writes, the resident's own name when the
-      // resident does — never the employee's (decision 9).
-      myapi_chat_message_push_title(myapi_chat_sender_label($thread, $side, $uid)),
+      // resident does — never the employee's (decision 9). One text per
+      // language (SPEC 154): OneSignal picks by the language of each device.
+      myapi_t_each(fn($lang) => myapi_chat_message_push_title($sender_label, $lang)),
       // The request's title, and the preview under it when there is one. The
       // title is NOT replaced by the message: a provider with five open jobs
       // has to learn which of the five wrote.
-      myapi_chat_message_push_body($thread['request_title'], $preview),
+      myapi_t_each(fn($lang) => myapi_chat_message_push_body($thread['request_title'], $preview, $lang)),
       $data,
       [
         // Twenty messages in a row are ONE banner that gets replaced, not
