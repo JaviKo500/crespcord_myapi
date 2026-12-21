@@ -595,3 +595,45 @@ function myapi_t($key, $replacements = [], $lang = NULL) {
 
   return empty($replacements) ? $message : strtr($message, $replacements);
 }
+
+/**
+ * Translates a catalogue key into every supported language at once (SPEC 154).
+ *
+ * The shape is the one myapi_notification_create() takes as 'title_i18n' /
+ * 'body_i18n' and myapi_onesignal_send() takes as a per-language text, so a
+ * trigger writes its text once and hands the same map to the inbox and to the
+ * push.
+ *
+ * A replacement is either a scalar, used as-is in both languages (a name, an
+ * amount, a date), or a map ['es' => ..., 'en' => ...] for a fragment that is
+ * translated too — typically the result of another call to this function:
+ *
+ *   myapi_t_all('some_push_body', [
+ *     '@name'   => $name,
+ *     '@status' => myapi_t_all('some_status_label'),
+ *   ]);
+ *
+ * A map that lacks a language contributes an empty string for it.
+ *
+ * @param string $key           Stable catalogue key (English, snake_case).
+ * @param array  $replacements  Placeholder map; each value a scalar or a
+ *                              per-language map.
+ *
+ * @return array  ['es' => string, 'en' => string], always in that order.
+ */
+function myapi_t_all($key, $replacements = []) {
+  $texts = [];
+
+  foreach (['es', 'en'] as $lang) {
+    $resolved = [];
+    foreach ($replacements as $placeholder => $value) {
+      if (is_array($value)) {
+        $value = isset($value[$lang]) ? $value[$lang] : '';
+      }
+      $resolved[$placeholder] = $value;
+    }
+    $texts[$lang] = myapi_t($key, $resolved, $lang);
+  }
+
+  return $texts;
+}

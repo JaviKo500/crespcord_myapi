@@ -1365,11 +1365,8 @@ function myapi_payment_receipt_issue_push_texts($receipt, $payment) {
     '@code'   => myapi_payment_receipt_issue_code($receipt),
   ];
 
-  $texts = ['title' => [], 'body' => []];
-  foreach (['es', 'en'] as $lang) {
-    $texts['title'][$lang] = myapi_t('payment_receipt_push_title', $replacements, $lang);
-    $texts['body'][$lang] = myapi_t('payment_receipt_push_body', $replacements, $lang);
-  }
-
-  return $texts;
+  return [
+    'title' => myapi_t_all('payment_receipt_push_title', $replacements),
+    'body'  => myapi_t_all('payment_receipt_push_body', $replacements),
+  ];
 }

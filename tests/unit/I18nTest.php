@@ -193,6 +193,65 @@ class I18nTest extends TestCase {
   }
 
   /**
+   * myapi_t_all() answers both languages of a key, Spanish first: the order
+   * the queue item of a bilingual push has had since SPEC 140.
+   */
+  public function testAllLanguagesOfAKey() {
+    $this->assertSame(
+      ['es' => 'Usuario o contraseña incorrectos.', 'en' => 'Invalid username or password.'],
+      myapi_t_all('invalid_credentials')
+    );
+  }
+
+  /**
+   * A scalar replacement is the same in both languages.
+   */
+  public function testAllLanguagesShareAScalarReplacement() {
+    $this->assertSame(
+      ['es' => 'Falta el campo requerido: username', 'en' => 'Missing required field: username'],
+      myapi_t_all('missing_field', ['@field' => 'username'])
+    );
+    $this->assertSame(
+      [
+        'es' => myapi_t('password_reset_email_expiry', ['@minutes' => 30], 'es'),
+        'en' => myapi_t('password_reset_email_expiry', ['@minutes' => 30], 'en'),
+      ],
+      myapi_t_all('password_reset_email_expiry', ['@minutes' => 30])
+    );
+  }
+
+  /**
+   * A replacement given as a per-language map puts each text in its own
+   * language — the way a translated fragment travels inside a sentence — and
+   * the result of one call is a valid replacement of another.
+   */
+  public function testAllLanguagesTakeAPerLanguageReplacement() {
+    $this->assertSame(
+      ['es' => 'Falta el campo requerido: nombre', 'en' => 'Missing required field: name'],
+      myapi_t_all('missing_field', ['@field' => ['es' => 'nombre', 'en' => 'name']])
+    );
+
+    $nested = myapi_t_all('missing_field', ['@field' => myapi_t_all('invalid_token')]);
+    $this->assertSame('Falta el campo requerido: ' . myapi_t('invalid_token', [], 'es'), $nested['es']);
+    $this->assertSame('Missing required field: ' . myapi_t('invalid_token', [], 'en'), $nested['en']);
+  }
+
+  /**
+   * A per-language map that lacks a language contributes an empty string for
+   * it, without a Notice; an unknown key falls back to the key in both.
+   */
+  public function testAllLanguagesToleratePartialMapsAndUnknownKeys() {
+    $this->assertSame(
+      ['es' => 'Falta el campo requerido: nombre', 'en' => 'Missing required field: '],
+      myapi_t_all('missing_field', ['@field' => ['es' => 'nombre']])
+    );
+    $this->assertSame(
+      ['es' => 'no_such_key_anywhere', 'en' => 'no_such_key_anywhere'],
+      myapi_t_all('no_such_key_anywhere')
+    );
+  }
+
+  /**
    * Calling a placeholder message with no map leaves the raw '@field' in the
    * text instead of raising anything.
    *
@@ -618,6 +677,7 @@ class I18nTest extends TestCase {
     $calls = [
       'myapi_error'   => 0,
       'myapi_t'       => 0,
+      'myapi_t_all'   => 0,
       'myapi_respond' => 2,
     ];
 
