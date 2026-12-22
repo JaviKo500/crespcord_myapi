@@ -50,6 +50,7 @@ Para corregirlo después, usa la pestaña **Editar**.
   ![Error al guardar un boletín sin condominio](../assets/ae_boletin_error_condominio.png)
 
   *«Debe seleccionar uno de los condominios que administra.»*
+- **El boletín no se traduce.** Algunos residentes usan la app en inglés, y la app les muestra en inglés sus botones y sus avisos. El boletín, en cambio, les llega **tal como lo escribiste**. Si en un condominio hay residentes que no hablan español, puedes escribir el mensaje en los dos idiomas, uno debajo del otro.
 
 ## Boletines con el rol backend
 
