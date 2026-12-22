@@ -126,7 +126,13 @@ Para decidir a nombre de quién sale el comprobante de un pago. Es un bloque del
 - El PDF del comprobante se envía al **Correo electrónico** del bloque. Revísalo bien.
 - Lo que escribas aquí vale **solo para este pago** y tiene prioridad sobre los datos de la app y los del perfil (ver [De dónde salen los datos del pagador](07_comprobantes.md#de-dónde-salen-los-datos-del-pagador)).
 - Si la vivienda no tiene comprobantes anteriores, el botón responde *«Esta vivienda no tiene comprobantes anteriores.»* y no cambia nada.
-- Si al condominio le falta el logo, el RUC, la dirección o el teléfono, en el bloque aparece el aviso *«El comprobante de este pago saldrá sin: …»*, con el nombre del condominio. Pulsa el nombre para completar esos datos **antes** de verificar el pago (ver [Datos del condominio](07_comprobantes.md#datos-del-condominio)). El aviso solo informa: el pago se puede guardar y verificar igual.
+- Si al condominio le falta el logo, el RUC, la dirección o el teléfono, verás un aviso en letra negrita al final del bloque (en el recuadro naranja):
+
+  ![Aviso de que al condominio le faltan datos para el comprobante](../assets/pago_aviso_condominio.png)
+
+  El aviso dice qué datos **no saldrán** en el comprobante. El nombre del condominio, en azul, es un enlace: púlsalo para completar esos datos **antes** de verificar el pago (ver [Datos del condominio](07_comprobantes.md#datos-del-condominio)).
+
+  El aviso solo informa, no impide nada: el pago se puede guardar y verificar igual. Pero si lo verificas sin completar los datos, el comprobante saldrá con esos espacios en blanco y **ya no se podrá corregir**.
 
 **Cuando el pago ya tiene comprobante**
 
