@@ -26,6 +26,23 @@ El residente lo recibe de dos formas:
 - **Por correo**: el PDF llega adjunto al correo de los datos de facturación.
 - **En la app**: puede descargarlo desde el pago.
 
+## En qué idioma le llega al residente
+
+Cada residente elige en la app si la quiere ver en **español** o en **inglés**. El sistema respeta esa elección:
+
+| Qué recibe el residente | Si eligió español | Si eligió inglés |
+|---|---|---|
+| El **correo** con el comprobante | En español | En inglés |
+| El **nombre del archivo** adjunto | *comprobante-000027.pdf* | *receipt-000027.pdf* |
+| El **aviso en el teléfono** | En español | En inglés |
+| El **PDF** del comprobante | En español | **También en español** |
+
+**Consideraciones**
+
+- Si un residente te dice que «le llegó un correo en inglés», no es un error: tiene la app puesta en inglés. Puede cambiarlo él mismo en la app, en **Cuenta**.
+- El PDF es el mismo para todos y siempre está en español.
+- Lo que tú ves en el back office (pantallas, avisos y los correos para la administración) sigue siempre en español.
+
 ## Cuánto tarda
 
 El comprobante **no es inmediato**. Al verificar el pago, el comprobante aparece en el listado como **Pendiente**, y el PDF se genera **uno o dos minutos después**. Entonces pasa a **Generado** y se envía el correo.
@@ -51,6 +68,8 @@ Para ver qué datos de facturación guardaron los usuarios en la app, y revisar 
 Menú **Navegación** → **Datos de facturación**.
 
 **Interfaz**
+
+![Listado de datos de facturación](../assets/datos_facturacion_listado.png)
 
 1. **Filtros**:
    - **Condominio** y **Vivienda**.
@@ -102,6 +121,10 @@ Menú **Navegación** → **Comprobantes de pago**.
 **Interfaz**
 
 ![Listado de comprobantes de pago](../assets/comprobantes_listado.png)
+
+Arriba de todo, en el recuadro naranja, puede aparecer el bloque **Condominios con datos incompletos**. Avisa de los condominios a los que les falta algún dato para el comprobante (ver [Datos del condominio](#datos-del-condominio)). Si todos los condominios están completos, el bloque no aparece.
+
+Debajo están:
 
 1. **Filtros**:
    - **Pago (ID o referencia)**: el número de registro del pago o su referencia.
@@ -159,7 +182,7 @@ En **Comprobantes de pago**, pulsa el **Número**. También puedes llegar desde 
 6. **Relacionados**: enlaces al **Pago**, a la **Vivienda** y al **Usuario**.
 7. **Otras versiones de este pago**: aparece solo si el comprobante se emitió más de una vez. Pulsa el número de **Versión** para abrir esa otra versión.
 
-Cuando el PDF no se pudo generar, debajo de **Comprobante** aparecen además el bloque **Último error** y el botón **Reintentar** (ver [Si un comprobante falló](#si-un-comprobante-falló)).
+Cuando el PDF no se pudo generar, debajo de **Comprobante** aparecen además el bloque **Último error** y el enlace **Reintentar** (ver [Si un comprobante falló](#si-un-comprobante-falló)).
 
 **Consideraciones**
 
@@ -189,15 +212,21 @@ En **Comprobantes de pago**, filtra por **Estado** *Fallido* y pulsa el **Númer
 
 **Interfaz**
 
-En el detalle, debajo del bloque **Comprobante**:
+En el detalle, debajo del bloque **Comprobante**, aparece lo que está en el recuadro naranja:
 
-1. **Último error**: la fecha y la hora del último intento, y un texto técnico con el motivo. No hace falta entenderlo: es el dato que te pedirá soporte si el problema continúa.
-2. **Reintentar**: el botón para volver a generar el PDF.
+![Comprobante fallido, con el bloque Último error y el enlace Reintentar](../assets/comprobante_ultimo_error.png)
+
+1. **Último error**: la fecha y la hora del último intento, y debajo, en un recuadro gris, un texto técnico (muchas veces en inglés) con el motivo. **No hace falta entenderlo.** Es el dato que te pedirá soporte si el problema continúa.
+2. **Reintentar**: el texto azul del final. Es un enlace: púlsalo para volver a generar el PDF.
 
 **Cómo utilizarla**
 
-1. Pulsa **Reintentar**.
-2. En la pantalla de confirmación, pulsa otra vez **Reintentar**. **Cancelar** te devuelve al detalle sin hacer nada.
+1. Pulsa **Reintentar** (el texto azul).
+2. Se abre una pantalla que pregunta si de verdad quieres reintentarlo:
+
+   ![Pantalla de confirmación del reintento](../assets/comprobante_reintentar_confirmar.png)
+
+   Pulsa el botón **Reintentar**. Si te arrepientes, pulsa **Cancelar**: vuelves al detalle sin que pase nada.
 3. Espera uno o dos segundos. Vuelves al detalle con un mensaje arriba:
 
 | Mensaje | Qué significa | Qué hacer |
@@ -208,7 +237,7 @@ En el detalle, debajo del bloque **Comprobante**:
 | *El comprobante se está generando en este momento. Vuelva a abrirlo en un minuto.* | El sistema ya lo estaba generando. | Esperar un minuto y abrir de nuevo el comprobante. |
 | *El comprobante ya no necesita reintento.* | Mientras confirmabas, el comprobante se generó o cambió de estado. | Nada. |
 
-**Cuándo aparece el botón**
+**Cuándo aparece el enlace Reintentar**
 
 - En un comprobante **Fallido**.
 - En un comprobante **Pendiente**. Úsalo solo si lleva varios minutos sin pasar a *Generado*.
@@ -216,7 +245,7 @@ En el detalle, debajo del bloque **Comprobante**:
 
 No aparece en un comprobante **Generado**, ni en una versión anterior de un comprobante que se volvió a emitir.
 
-Si una versión anterior muestra el bloque **Último error**, verás el texto *«No se pudo generar el PDF. Avise a soporte con este detalle.»* y ningún botón: esa versión no se puede reintentar desde aquí. Avisa a soporte con el texto del error.
+Si una versión anterior muestra el bloque **Último error**, verás el texto *«No se pudo generar el PDF. Avise a soporte con este detalle.»* y ningún enlace **Reintentar**: esa versión no se puede reintentar desde aquí. Avisa a soporte con el texto del error.
 
 **Consideraciones**
 
@@ -252,19 +281,22 @@ En el detalle, debajo del bloque **PDF**:
 **Cómo utilizarla**
 
 1. Mira el **Destinatario** y pregunta al residente si esa es su dirección.
-2. Pulsa **Reenviar correo**.
-3. En **Correo** aparece la dirección del último envío. Déjala, o escribe otra.
-4. Pulsa **Reenviar correo**. **Cancelar** te devuelve al detalle sin hacer nada.
+2. Pulsa **Reenviar correo**. Se abre esta pantalla:
+
+   ![Pantalla para reenviar el correo del comprobante](../assets/comprobante_reenviar.png)
+
+3. En **Correo** ya viene escrita la dirección del último envío. Si es la correcta, déjala como está. Si el residente te dio otra, bórrala y escribe la nueva con cuidado, letra por letra.
+4. Pulsa el botón **Reenviar correo**. Si te arrepientes, pulsa **Cancelar**: vuelves al detalle sin que se envíe nada.
 5. Vuelves al detalle con el mensaje *Correo en cola para* y la dirección, *Sale en un minuto.* El bloque **Correo** muestra **En cola**.
 6. Un par de minutos después, vuelve a abrir el comprobante: el estado pasa a **Enviado** o a **No enviado**.
 
-**Cuándo aparece el botón**
+**Cuándo aparece el enlace Reenviar correo**
 
 Solo en un comprobante **Generado**, que sea la versión más reciente de su pago y cuyo PDF exista. No aparece en un comprobante **Pendiente**, **Fallido** o **Anulado**, ni en una versión anterior.
 
 **Consideraciones**
 
-- Se envía **el mismo correo** que la primera vez, con el mismo PDF.
+- Se envía **el mismo correo** que la primera vez, con el mismo PDF y en el mismo idioma (ver [En qué idioma le llega al residente](#en-qué-idioma-le-llega-al-residente)).
 - La dirección que escribas vale **solo para ese envío**. Los **Datos de facturación usados** y el PDF no cambian: el PDF sigue mostrando el correo original.
 - El aviso en la app no se vuelve a enviar.
 - El bloque **Correo** muestra solo el **último** envío. Si reenvías a otra dirección, la anterior ya no aparece.
@@ -310,11 +342,13 @@ Hay dos formas:
 |---|---|
 | **Comprobante válido** | El comprobante es auténtico y su pago sigue en pie. |
 | **Comprobante anulado** | El comprobante existió, pero ya no vale: el pago se anuló o hay una versión más nueva. |
-| **Comprobante no encontrado** | El código no corresponde a ningún comprobante. Revisa que esté bien escrito. |
+| **Comprobante no encontrado** | El código no corresponde a ningún comprobante, o el comprobante todavía no está listo (ver abajo). Revisa que esté bien escrito. |
 
 Cuando el comprobante existe, la página muestra su número, la fecha de pago, la versión, la fecha de emisión, el importe y el condominio. Compara esos datos con los del documento que te presentan. La página **no** muestra el nombre ni la cédula del pagador.
 
 **Consideraciones**
+
+- Un comprobante que está **Pendiente** o **Fallido** (ver [Qué significa cada estado](#qué-significa-cada-estado)) todavía no tiene PDF, y la página responde **Comprobante no encontrado** aunque el código esté bien escrito. No significa que sea falso: búscalo en el [listado](#listado-de-comprobantes) y mira su estado. Cuando pase a **Generado**, la página ya dirá **Comprobante válido**.
 
 - Después de varios intentos seguidos, la página responde *«Demasiados intentos. Inténtalo de nuevo más tarde.»* Espera un rato y vuelve a probar.
 
@@ -334,7 +368,7 @@ Menú **Navegación** → **Reporte Condominios**, pulsa el nombre del condomini
 2. **RUC / Cédula**, **Dirección** y **Teléfono**: salen debajo del nombre del condominio.
 3. **Comprobantes de pago**: un bloque informativo, justo encima del número inicial.
    - **Último comprobante emitido**: el número del último comprobante del condominio, por ejemplo *000026*. Si el condominio todavía no ha emitido ninguno, el bloque lo dice.
-   - **Aviso de datos incompletos**: si falta el logo, el RUC, la dirección o el teléfono, el bloque dice cuáles: *«Los comprobantes de este condominio saldrán sin: RUC / Cédula, Logo.»*
+   - **Aviso de datos incompletos**: si falta el logo, el RUC, la dirección o el teléfono, el bloque dice cuáles, en letra negrita. En la captura faltan los cuatro: *«Los comprobantes de este condominio saldrán sin: RUC / Cédula, Dirección, Teléfono, Logo. Complete esos datos en este formulario.»*
 4. **Número inicial de comprobantes**: el número con el que empieza la numeración del condominio. Si lo dejas vacío, el primer comprobante es el *000001*.
 
 **Cómo utilizarla**
@@ -348,7 +382,11 @@ Menú **Navegación** → **Reporte Condominios**, pulsa el nombre del condomini
 Cuando a un condominio le falta alguno de esos cuatro datos, el sistema también lo avisa en otros dos sitios:
 
 - **En el pago**: en el bloque **Datos de facturación** de un pago que todavía no tiene comprobante, con el texto *«El comprobante de este pago saldrá sin: …»* y el nombre del condominio. Pulsa el nombre para ir a completar los datos **antes** de verificar el pago.
-- **En el listado de comprobantes**: encima de los filtros, el bloque **Condominios con datos incompletos**, con el número de condominios entre paréntesis. Viene plegado: pulsa el título para abrirlo. Muestra una línea por condominio con lo que le falta; pulsa el nombre para editarlo.
+- **En el listado de comprobantes**: encima de los filtros, el bloque **Condominios con datos incompletos**. El número entre paréntesis dice cuántos condominios tienen algún dato pendiente. Al entrar, el bloque está cerrado y solo se ve el título. Pulsa el título y se abre la lista:
+
+  ![Bloque Condominios con datos incompletos, abierto](../assets/comprobantes_condominios_incompletos.png)
+
+  Cada línea es un condominio: primero su nombre, en azul, y después los datos que le faltan. Pulsa el nombre para ir directamente a su formulario y completarlo. Pulsa otra vez el título para cerrar la lista.
 
 **Consideraciones**
 
@@ -366,6 +404,14 @@ Cuando a un condominio le falta alguno de esos cuatro datos, el sistema también
 1. Busca el comprobante en el listado y mira su **Estado**. Si está en *Pendiente*, todavía no se ha enviado: espera un par de minutos.
 2. Si está en *Generado*, abre el detalle y mira el bloque **Correo**: dice a qué dirección se envió y si salió.
 3. Si la dirección está mal o el correo no salió, pulsa **Reenviar correo** (ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo)).
+
+**Al residente le llegó el correo en inglés**
+
+No es un error. El residente tiene la app puesta en inglés, y por eso el correo y el aviso del teléfono le llegan en ese idioma. El PDF adjunto sí está en español. Si prefiere el español, puede cambiarlo él mismo en la app, en **Cuenta** (ver [En qué idioma le llega al residente](#en-qué-idioma-le-llega-al-residente)).
+
+**El código del comprobante sale como «no encontrado»**
+
+Busca el comprobante en el listado. Si está en *Pendiente* o *Fallido*, todavía no tiene PDF, y por eso la página de verificación no lo reconoce. Cuando pase a *Generado*, la verificación funcionará (ver [Si un comprobante falló](#si-un-comprobante-falló)).
 
 **Los datos del comprobante están mal**
 
