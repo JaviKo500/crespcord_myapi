@@ -39,7 +39,7 @@ Reúne los accesos a todas las pantallas. Las de este manual están al final del
 
 **Consideraciones**
 
-- **Comprobantes de pago** y **Datos de facturación** están justo debajo de **Reporte pagos registrador**. La captura es anterior a esos dos enlaces y no los muestra.
+- **Comprobantes de pago** y **Datos de facturación** (en el recuadro naranja de la captura) están justo debajo de **Reporte pagos registrador**. Son los dos enlaces más nuevos del menú.
 - No confundas **Reporte pagos registrador** (el de este manual, al final del menú) con **Reporte Pagos** (más arriba): son pantallas distintas.
 
 ## Menú de administrador edificio
