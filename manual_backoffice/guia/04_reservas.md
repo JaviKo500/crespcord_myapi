@@ -18,17 +18,17 @@ Menú **Navegación** → **Listado de reservas**.
 
 ![Listado de reservas confirmadas](../assets/reservas_listado.png)
 
-1. **Filtros**:
+- **Filtros**:
    - **Condominio**.
    - **Área**: se activa al elegir un condominio.
    - **Estado**: *Confirmada* o *Cancelada*.
    - **Fecha de reserva desde / hasta**.
 
    Pulsa **Filtrar** para aplicarlos.
-2. **Tabla**: ID, Fecha, Horario, Área, Condominio, Vivienda, Solicitante y Estado.
-3. **Cancelación**: en una reserva cancelada indica quién la canceló (*Usuario* o *Admin*) y el motivo.
-4. **Creada**: cuándo se hizo la reserva.
-5. **ID**: abre la reserva.
+- **Tabla**: ID, Fecha, Horario, Área, Condominio, Vivienda, Solicitante y Estado.
+- **Cancelación**: en una reserva cancelada indica quién la canceló (*Usuario* o *Admin*) y el motivo.
+- **Creada**: cuándo se hizo la reserva.
+- **ID**: abre la reserva.
 
 **Consideraciones**
 
@@ -46,16 +46,16 @@ Menú **Navegación** → **Calendario reservas**.
 
 ![Calendario de reservas, vista por mes](../assets/calendario_mes.png)
 
-1. **Filtros**:
+- **Filtros**:
    - **Condominio**.
    - **Área**: muestra *«- Elige un condominio -»* hasta que eliges uno.
    - **Estado**: *Confirmadas*, *Canceladas* o *Todas*.
    - **Fecha de referencia**: el día que quieres ver.
 
    Pulsa **Filtrar** para aplicarlos.
-2. **‹ hoy ›**: semana o mes anterior, vuelta a hoy y semana o mes siguiente.
-3. **Mes / Semana**: cambia la vista.
-4. **Reservas**: cada una con su horario y su área, en un color por área. Una reserva que termina al día siguiente lleva **+1** y, en el día siguiente, una flecha **↪**.
+- **‹ hoy ›**: semana o mes anterior, vuelta a hoy y semana o mes siguiente.
+- **Mes / Semana**: cambia la vista.
+- **Reservas**: cada una con su horario y su área, en un color por área. Una reserva que termina al día siguiente lleva **+1** y, en el día siguiente, una flecha **↪**.
 
 **Cómo utilizarla**
 
@@ -86,11 +86,13 @@ En **Listado de reservas**, pulsa el **ID** de la reserva. También desde el cal
 
 **Interfaz**
 
-![Reserva a punto de cancelarse (resaltados los tres campos)](../assets/reserva_cancelar.png)
+![Reserva a punto de cancelarse, con el estado, el motivo y el botón Guardar resaltados](../assets/reserva_cancelar.png)
 
-1. **Estado de la reserva**: *Confirmada* o *Cancelada*.
-2. **Motivo de cancelación**: texto libre. Es obligatorio para cancelar: al elegir *Cancelada* aparece el asterisco rojo.
-3. **Guardar**.
+Los tres elementos que vas a usar están al final del formulario, resaltados en naranja en la captura:
+
+- **Estado de la reserva**: *Confirmada* o *Cancelada*.
+- **Motivo de cancelación**: texto libre. Es obligatorio para cancelar: al elegir *Cancelada* aparece un asterisco (**\***) junto a su nombre.
+- **Guardar**: el botón verde.
 
 **Cómo utilizarla**
 
@@ -109,11 +111,11 @@ Aparece el aviso *«Reserva … ha sido actualizado»*. En **Listado de reservas
 - Sin **Motivo de cancelación** la reserva no se guarda: aparece el aviso *«Escriba el motivo de cancelación: es obligatorio para cancelar una reserva»*. El residente ve ese motivo.
 - **Cancelada por** no se elige: el sistema anota *Admin* al cancelar desde aquí y *Usuario* cuando el residente cancela desde la app. El campo no aparece hasta que la reserva queda guardada como cancelada; a partir de entonces se muestra bloqueado, solo para consulta.
 - Si vuelves a poner una reserva cancelada en *Confirmada*, **Cancelada por** se vacía.
-- Cancela en lugar de borrar: la reserva cancelada queda en el historial con su motivo. El administrador edificio solo tiene los botones **Guardar** y **Vista previa**, sin **Eliminar**.
+- Cancela en lugar de borrar: la reserva cancelada queda en el historial con su motivo. El administrador edificio solo tiene los botones **Guardar** y **Vista previa** (como en la captura); backend ve además un botón rojo **Eliminar**, que no se debe usar para cancelar.
 
 ## Crear una reserva
 
-> Backend y administrador edificio. Las capturas son de backend; el administrador edificio ve un menú más corto.
+> Backend y administrador edificio. El formulario es el mismo para los dos roles.
 
 **¿Para qué sirve?**
 Para reservar un área en nombre de un residente.
@@ -125,18 +127,18 @@ Menú **Navegación** → **Nuevo** → **Reserva**.
 
 ![Formulario Crear Reserva, con el autocompletado de Condominio](../assets/ae_reserva_nueva.png)
 
-1. **Título**.
-2. **Condominio**, **Vivienda**, **Solicitante** y **Área**: se rellenan escribiendo y eligiendo una sugerencia de la lista. Si eres administrador edificio, solo aparecen los de tus condominios. En la captura, al escribir *prue* salen los dos condominios de prueba.
+- **Título**.
+- **Condominio**, **Vivienda**, **Solicitante** y **Área**: se rellenan escribiendo y eligiendo una sugerencia de la lista. Si eres administrador edificio, solo aparecen los de tus condominios. En la captura, al escribir *prue* salen los dos condominios de prueba.
    - **Vivienda** y **Área** están bloqueadas hasta que eliges el **Condominio**, y solo ofrecen las de ese condominio.
    - **Solicitante** está bloqueado hasta que eliges la **Vivienda**, y solo ofrece al propietario y a los ocupantes de esa vivienda. Se busca por su nombre de usuario.
-3. **Fecha**: año, mes y día.
-4. **Hora de inicio** y **Hora de fin**: dos listas con las horas del área elegida, en formato de 24 horas (*13:00*, *17:00*). Están bloqueadas hasta que eliges el **Área**.
-5. **Estado de la reserva** y **Motivo de cancelación**: para una reserva nueva, deja *Confirmada* y el motivo vacío.
+- **Fecha**: año, mes y día. Las tres listas tienen el nombre en inglés: *Year* (año), *Month* (mes) y *Day* (día).
+- **Hora de inicio** y **Hora de fin**: dos listas con las horas del área elegida, en formato de 24 horas (*13:00*, *17:00*). Están bloqueadas hasta que eliges el **Área**.
+- **Estado de la reserva** y **Motivo de cancelación**: para una reserva nueva, deja *Confirmada* y el motivo vacío.
 
 **Cómo utilizarla**
 
 1. Escribe el **Título**.
-2. En **Condominio**, escribe unas letras y elige de la lista. Haz lo mismo, en este orden, con **Vivienda**, **Solicitante** y **Área**.
+2. En **Condominio**, escribe unas letras y elige de la lista. Haz lo mismo, en este orden, con **Vivienda**, **Solicitante** y **Área**. Al elegir, el sistema añade un número entre paréntesis detrás del nombre (por ejemplo, *Asadero (529800)*): es normal, déjalo como está.
 3. Elige la **Fecha**, luego la **Hora de inicio** y después la **Hora de fin** (por ejemplo, *10:00* y *11:00*).
 
    ![Formulario de reserva relleno](../assets/ae_reserva_llena.png)
@@ -149,16 +151,26 @@ Aparece el aviso *«Reserva … se ha creado»* y se abre la reserva, en estado 
 
 ![Reserva creada](../assets/ae_reserva_creada.png)
 
+La captura corresponde a otra reserva de prueba, hecha en otro condominio; por eso el condominio no coincide con el de la captura anterior.
+
 **Consideraciones**
+
+*Lo más importante*
 
 - Si te equivocas, no la puedes borrar: cancélala (ver [Cancelar una reserva](#cancelar-una-reserva)).
 - Elige siempre una sugerencia de la lista: si escribes el nombre a mano sin elegirlo, los campos que dependen de él siguen bloqueados.
 - Si cambias el **Condominio**, se vacían **Vivienda**, **Solicitante** y **Área**. Si cambias la **Vivienda**, se vacía el **Solicitante**.
 - Si la vivienda o el área no son del condominio, o el solicitante no vive en la vivienda, la reserva no se guarda y el formulario marca el campo en rojo.
+
+*Sobre las horas*
+
 - Las horas que ofrecen las listas salen del área: van desde su **Hora de apertura** hasta su **Hora de cierre**, de bloque en bloque (**Tamaño del bloque**). La **Hora de fin** solo ofrece horas posteriores a la de inicio y dentro de la **Duración máxima** del área.
 - Si cambias el **Área**, o la **Hora de inicio**, se vacía la hora que ya no esté entre las nuevas opciones: vuelve a elegirla.
 - Al abrir una reserva antigua cuya hora no coincide con los bloques del área (por ejemplo, *16:20*), la hora se conserva y aparece al final de la lista.
 - Si el área no tiene bien puestos su horario o su tamaño de bloque, en lugar de las listas aparecen los cuadros de texto de antes: escribe la hora en formato **HH:MM** de 24 horas (*8:00* o *24:00* no son válidas).
+
+*Si el formulario no deja guardar*
+
 - La reserva tiene que cumplir las reglas del área, igual que si el residente la hiciera desde la app. No se guarda, y el formulario marca el campo en rojo, si:
   - el área no está **activa**;
   - la fecha y la hora de inicio ya pasaron;
@@ -168,6 +180,9 @@ Aparece el aviso *«Reserva … se ha creado»* y se abre la reserva, en estado 
   - la vivienda ya tiene otra reserva **activa** en esa área;
   - el área es solo para propietarios (o solo para inquilinos) y el solicitante no lo es.
 - La única diferencia con la app: desde aquí **sí** puedes reservar para una vivienda con saldo pendiente.
+
+*Casos poco frecuentes*
+
 - Estas reglas se revisan al crear la reserva, al cambiarle la vivienda, el solicitante, el área, la fecha o las horas, y al volver a poner en *Confirmada* una reserva cancelada. **Cancelar** una reserva nunca las revisa.
 - Si el formulario marca dos problemas en el mismo campo, muestra el primero; al corregirlo y guardar, muestra el siguiente.
 - Si otra persona reserva el mismo horario a la vez (desde aquí o desde la app), solo entra una de las dos: la otra ve el aviso de que el horario se cruza con una reserva existente.
@@ -187,13 +202,14 @@ Menú **Navegación** → **Nuevo** → **Área**.
 
 ![Formulario Crear Área](../assets/ae_area_nueva.png)
 
-1. **Nombre del área** y **Condominio** (obligatorio, con autocompletado).
-2. **Imagen**: PNG o JPG.
-3. **Hora de apertura** y **Hora de cierre**: cada una con dos listas, la hora (00 a 23) y los minutos (de 5 en 5, más *59* para poder cerrar a las *23:59*).
-4. **Tamaño del bloque (min)**: viene en 60. **Duración máxima (min)**: viene en 120.
-5. **Estado del área**: *Activo*, *Cerrado* o *En Mantenimiento*.
-6. **Quién puede reservar**: *Ambos*, *Propietario* o *Arrendatario*.
-7. Más abajo están **Antelación mínima para cancelar (min)**, **Categoría del área**, **Instrucciones o notas** (el texto que la app muestra al residente antes de reservar) y **Reservas simultáneas permitidas**.
+- **Nombre del área** y **Condominio** (obligatorio, con autocompletado).
+- **Imagen**: PNG o JPG.
+- **Hora de apertura** y **Hora de cierre**: cada una con dos listas, la hora (00 a 23) y los minutos (de 5 en 5, más *59* para poder cerrar a las *23:59*).
+- **Tamaño del bloque (min)**: cada cuántos minutos se puede empezar una reserva; viene en 60. **Duración máxima (min)**: lo máximo que puede durar una reserva; viene en 120.
+- **Estado del área**: *Activo*, *Cerrado* o *En Mantenimiento*.
+- **Quién puede reservar**: *Ambos*, *Propietario* o *Arrendatario*.
+- **Antelación mínima para cancelar (min)**: con cuántos minutos de antelación puede cancelar el residente; viene en 120.
+- Más abajo, fuera de la captura, están **Categoría del área** (obligatoria), **Instrucciones o notas** (el texto que la app muestra al residente antes de reservar) y **Reservas simultáneas permitidas**.
 
 **Cómo utilizarla**
 

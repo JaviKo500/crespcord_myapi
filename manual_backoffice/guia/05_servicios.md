@@ -4,6 +4,8 @@
 
 Desde la app, los residentes piden servicios para su hogar (jardinería, carpintería, limpieza…). Los proveedores envían ofertas, el residente elige una y, al terminar, califica al proveedor. Todo eso pasa en la app. Aquí la administración lo **supervisa**.
 
+> En el menú de backend, tres de estas pantallas están «dentro» de **Proveedores**: hay que pulsar **Proveedores** y después **Proveedores ▾** para ver sus enlaces (ver [Menú de backend](01_acceso_y_menu.md#menú-de-backend)).
+
 > **Backend** ve las cuatro pantallas de este capítulo. **Administrador edificio** solo ve [Solicitudes a proveedores](#solicitudes-a-proveedores), y solo las de sus condominios.
 
 ## Solicitudes a proveedores
@@ -12,21 +14,21 @@ Desde la app, los residentes piden servicios para su hogar (jardinería, carpint
 Para ver todas las solicitudes de servicio y en qué punto está cada una.
 
 **Cómo acceder**
-Menú **Navegación** → **Solicitudes a proveedores**.
+Menú **Navegación** → **Proveedores** y, cuando aparezca la flechita, **Proveedores ▾** → **Solicitudes a proveedores**. Si eres administrador edificio y tienes el enlace, está directamente en tu menú.
 
 **Interfaz**
 
 ![Listado de solicitudes de servicio](../assets/solicitudes_listado.png)
 
-1. **Filtros**:
+- **Filtros**:
    - **Condominio**.
    - **Estado**: Abierta, Proveedor directo, Con ofertas, Asignada, Cerrada o Cancelada.
    - **Categoría**.
    - **Fecha de creación desde / hasta**.
 
    Pulsa **Filtrar** para aplicarlos.
-2. **Tabla**: ID, Título, Condominio, Estado, Solicitante, Fecha de creación, **Fecha deseada** (cuándo quiere el servicio el residente), Categoría y **Proveedor adjudicado** (vacío hasta que el residente elige una oferta).
-3. **ID**: abre el detalle de supervisión.
+- **Tabla**: ID, Título, Condominio, Estado, Solicitante, Fecha de creación, **Fecha deseada** (cuándo quiere el servicio el residente), Categoría y **Proveedor adjudicado** (vacío hasta que el residente elige una oferta).
+- **ID**: el número azul de la primera columna. Abre el detalle de la solicitud, la página que se describe a continuación.
 
 **Consideraciones**
 
@@ -44,16 +46,16 @@ En **Solicitudes a proveedores**, pulsa el **ID**.
 
 ![Detalle de una solicitud: datos](../assets/solicitud_detalle.png)
 
-1. **Volver al listado**.
-2. **Datos de la solicitud**: título, estado, condominio, vivienda, solicitante, categoría, fechas, proveedor y oferta adjudicados, y la descripción del residente.
+- **Volver al listado**.
+- **Datos de la solicitud**: título, estado, condominio, vivienda, solicitante, categoría, fechas, proveedor y oferta adjudicados, y la descripción del residente.
 
 Más abajo:
 
 ![Detalle de una solicitud: línea de tiempo, ofertas y adjuntos](../assets/solicitud_detalle_ofertas.png)
 
-3. **Línea de tiempo de transacciones**: cada cambio de estado, el más reciente arriba. Por ejemplo: *Abierta* → *Con ofertas* → *Asignada* → *Cerrada*.
-4. **Ofertas recibidas**: cada oferta con su proveedor, estado (*Seleccionada*, *Rechazada*, *Retirada*…), importe, tipo de importe, validez, mensaje y fecha.
-5. **Adjuntos**: los archivos de la solicitud. Si no hay, lo indica.
+- **Línea de tiempo de transacciones**: cada cambio de estado, el más reciente arriba. Por ejemplo: *Abierta* → *Con ofertas* → *Asignada* → *Cerrada*. La columna **Autor** puede estar vacía: son cambios que hizo el sistema o que llegaron desde la app.
+- **Ofertas recibidas**: cada oferta con su proveedor, estado (*Seleccionada*, *Rechazada*, *Retirada*…), importe, tipo de importe, hasta cuándo vale (**Válida hasta**), mensaje y fecha.
+- **Adjuntos**: los archivos de la solicitud. Si no hay, lo indica.
 
 **Consideraciones**
 
@@ -73,11 +75,11 @@ Menú **Navegación** → **Proveedores**.
 
 ![Directorio de proveedores](../assets/proveedores.png)
 
-1. **Filtros**: **Categoría** y **Situación**.
-2. **Tabla**: ID, Nombre comercial, Categorías, Teléfono, Usuarios asociados (las cuentas de usuario vinculadas al proveedor) y Habilitación vence.
-3. **Situación**: *Activo* en verde, *Habilitación vencida* en rojo, *Suspendido* en gris.
-4. **Calificación**: el promedio de estrellas y, entre paréntesis, cuántas calificaciones tiene. *Sin calificaciones* si aún no tiene.
-5. **Alta**: cuándo se registró.
+- **Filtros**: **Categoría** y **Situación**.
+- **Tabla**: ID, Nombre comercial, Categorías, Teléfono, Usuarios asociados (las cuentas de usuario vinculadas al proveedor) y Habilitación vence.
+- **Situación**: *Activo* en verde, *Habilitación vencida* en rojo, *Suspendido* en gris.
+- **Calificación**: el promedio de estrellas y, entre paréntesis, cuántas calificaciones tiene. *Sin calificaciones* si aún no tiene.
+- **Alta**: cuándo se registró.
 
 ## Dar de alta un proveedor
 
@@ -93,7 +95,9 @@ Para que una persona o empresa pueda recibir solicitudes y enviar ofertas desde 
 
 **Interfaz**
 
-![Formulario Añadir usuario con la lista de roles](../assets/usuario_nuevo_roles.png)
+![Formulario Añadir usuario, con el rol proveedor marcado](../assets/usuario_nuevo_roles.png)
+
+En la captura, los datos son inventados y el rol **proveedor** está resaltado en naranja.
 
 ![Formulario Crear Proveedor](../assets/proveedor_nuevo.png)
 
@@ -112,7 +116,8 @@ Si es una persona nueva:
 3. Deja el **Estado** en *Aprobado*.
 4. En **Roles**, marca **proveedor**.
 5. Si quieres que reciba un correo con sus datos de acceso, marca **Notificar al usuario acerca de su nueva cuenta**.
-6. Pulsa **Crear nueva cuenta**.
+6. En **Opciones de idioma**, deja *Español*, salvo que la persona prefiera el inglés.
+7. Pulsa **Crear nueva cuenta**, el botón verde del final.
 
 *Paso 2. La ficha del proveedor*
 
@@ -122,10 +127,10 @@ Si es una persona nueva:
    - **Usuarios asociados**: escribe el nombre, el usuario o el correo de la cuenta del paso 1 y elígela de la lista. Solo aparecen cuentas activas con el rol **proveedor**: si no sale, le falta el rol o la cuenta no existe. El enlace **Crear usuario** de la ayuda del campo abre **Añadir usuario** en otra pestaña sin perder lo que llevas escrito. Con **Añadir otro elemento** puedes vincular más cuentas si el proveedor tiene varias personas.
    - **Teléfono**.
    - **Descripción de servicios**: qué hace el proveedor.
-   - **Caducidad de la habilitación**: año, mes, día, hora y minuto hasta los que el proveedor puede trabajar. **Viene rellenada con la fecha y hora de ahora: cámbiala**, o el proveedor quedará vencido en cuanto lo guardes.
+   - **Caducidad de la habilitación**: año, mes, día, hora y minuto hasta los que el proveedor puede trabajar. Las listas tienen el nombre en inglés: *Year* (año), *Month* (mes), *Day* (día), *Hour* (hora) y *Minute* (minuto). **Viene rellenada con la fecha y hora de ahora: cámbiala**, o el proveedor quedará vencido en cuanto lo guardes.
    - **Categorías**: marca las que atiende. Solo verá las solicitudes de esas categorías.
 3. Si los tienes, completa los opcionales: **Dirección**, **Valor hora**, **Etiquetas**, **Descripción corta** (una línea para la tarjeta de la app), **Galería** (hasta 10 fotos) y **Logo**. Para las fotos, elige el archivo y pulsa **Subir al servidor**.
-4. Deja vacíos **Calificación promedio** y **Cantidad de calificaciones**: se llenan solos con las calificaciones de los residentes.
+4. Deja vacíos **Calificación promedio** y **Cantidad de calificaciones** (están debajo de **Categorías**): se llenan solos con las calificaciones de los residentes.
 5. Pulsa **Guardar**.
 
 **Resultado**
@@ -148,15 +153,15 @@ El proveedor aparece en **Navegación** → **Proveedores** con la situación *A
 Para revisar los presupuestos que envían los proveedores a las solicitudes de los residentes.
 
 **Cómo acceder**
-Menú **Navegación** → **Ofertas de proveedores**.
+Menú **Navegación** → **Proveedores** y, cuando aparezca la flechita, **Proveedores ▾** → **Ofertas de proveedores**.
 
 **Interfaz**
 
 ![Listado de ofertas](../assets/ofertas_proveedores.png)
 
-1. **Filtros**: Condominio, Proveedor, Estado y **Enviada desde / hasta**.
-2. **Tabla**: ID, **Solicitud** (enlace a la solicitud), Condominio, Proveedor, **Monto** (con su tipo, por ejemplo *Precio cerrado*), **Estado** (*Seleccionada*, *Rechazada*, *Retirada*…), Enviada y Válida hasta.
-3. **Último mensaje**: fecha del último mensaje del chat entre residente y proveedor, o *Sin chat*.
+- **Filtros**: Condominio, Proveedor, Estado y **Enviada desde / hasta**.
+- **Tabla**: ID, **Solicitud** (enlace a la solicitud), Condominio, Proveedor, **Monto** (con su tipo, por ejemplo *Precio cerrado*), **Estado** (*Seleccionada*, *Rechazada*, *Retirada*…), Enviada y Válida hasta.
+- **Último mensaje**: fecha del último mensaje del chat entre residente y proveedor, o *Sin chat*.
 
 ## Calificaciones de servicio
 
@@ -166,16 +171,16 @@ Menú **Navegación** → **Ofertas de proveedores**.
 Para leer las calificaciones que dejan los residentes al cerrar un servicio.
 
 **Cómo acceder**
-Menú **Navegación** → **Calificaciones de servicio**.
+Menú **Navegación** → **Proveedores** y, cuando aparezca la flechita, **Proveedores ▾** → **Calificaciones de servicio**.
 
 **Interfaz**
 
 ![Listado de calificaciones](../assets/calificaciones.png)
 
-1. **Filtros**: Proveedor, **Estrellas** y Fecha desde / hasta.
-2. **Tabla**: ID, Fecha, Proveedor, **Estrellas** (de 1 a 5) y **Comentario** del residente.
-3. **Solicitud**: enlace a la solicitud calificada. En algunas filas aparece *Proveedor directo* en lugar del enlace.
-4. **Vivienda**: quién calificó.
+- **Filtros**: Proveedor, **Estrellas** y Fecha desde / hasta.
+- **Tabla**: ID, Fecha, Proveedor, **Estrellas** (de 1 a 5) y **Comentario** del residente.
+- **Solicitud**: enlace a la solicitud calificada. En algunas filas puede aparecer *Proveedor directo* en lugar del enlace (no hay ninguna así en la captura).
+- **Vivienda**: la vivienda del residente que calificó (difuminada en la captura).
 
 **Cómo utilizarla**
 

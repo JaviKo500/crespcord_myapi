@@ -18,18 +18,18 @@ Menú **Navegación** → **Reclamos - Requerimientos**.
 
 ![Listado de reclamos](../assets/reclamos_listado.png)
 
-1. **Crear reclamo**: para registrar un reclamo en nombre de un residente (por ejemplo, uno que llegó por teléfono).
-2. **Filtros**:
+- **Crear reclamo**: para registrar un reclamo en nombre de un residente (por ejemplo, uno que llegó por teléfono).
+- **Filtros**:
    - **Condominio**.
    - **Estado**: Recibido, En proceso, Resuelto o Cerrado.
    - **Tipo**: Reclamo o Requerimiento.
    - **Fecha de recepción desde / hasta**.
 
    Pulsa **Filtrar** para aplicarlos.
-3. **Tabla**: ID, **Asunto**, Condominio, Estado, Tipo, Solicitante y Fecha de recepción.
-4. **Asunto**: abre el reclamo para atenderlo.
+- **Tabla**: ID, **Asunto**, Condominio, Estado, Tipo, Solicitante y Fecha de recepción.
+- **Asunto**: abre el reclamo para atenderlo.
 
-Así lo ve un administrador edificio: el filtro **Condominio** solo ofrece sus condominios.
+Así lo ve un administrador edificio. La pantalla se titula solo *Reclamos* y, al abrir la lista **Condominio**, solo ofrece sus condominios.
 
 ![Listado de reclamos de un administrador edificio](../assets/ae_reclamos.png)
 
@@ -45,18 +45,18 @@ En el listado, pulsa el **Asunto** del reclamo.
 
 ![Formulario de un reclamo](../assets/reclamo_editar.png)
 
-1. **Asunto**, **Condominio**, **Solicitante** y **Descripción**: lo que envió el residente.
-2. **Estado**: aparece en gris y **no se puede cambiar aquí**. El estado cambia creando una transacción (ver abajo).
-3. Más abajo están **Tipo**, **Fecha de recepción**, **Visibilidad** (*Privado* o *Público*), las **Imágenes** y el **Adjunto** que envió el residente.
+- **Asunto**, **Condominio**, **Solicitante** y **Descripción**: lo que envió el residente. Los textos en inglés que hay bajo el cuadro de **Descripción** (*Switch to plain text editor*, *Filtered HTML*) son opciones técnicas: no hace falta tocarlos.
+- **Estado**: aparece en gris y **no se puede cambiar aquí**. El estado cambia creando una transacción (ver abajo).
+- Más abajo, fuera de esta captura, están **Tipo**, **Fecha de recepción**, **Visibilidad** (*Privado* o *Público*), las **Imágenes** y el **Adjunto** que envió el residente. Junto a cada imagen o archivo hay un botón rojo **Eliminar**: no lo pulses, borraría lo que envió el residente.
 
 Al final del formulario está la **Línea de tiempo de transacciones**:
 
 ![Línea de tiempo de un reclamo](../assets/reclamo_linea_tiempo.png)
 
-1. **Guardar**: guarda los cambios de los campos de arriba.
-2. **Crear transacción**: para cambiar el estado del reclamo.
-3. **Tabla**: cada cambio de estado, con la fecha, el comentario y quién lo hizo. La primera fila (*Recibido*) la crea el sistema solo, en cuanto llega el reclamo.
-4. **Editar**: para corregir una transacción.
+- **Guardar**: guarda los cambios de los campos de arriba. **Vista previa**, a su lado, no guarda nada.
+- **Crear transacción**: para cambiar el estado del reclamo.
+- **Tabla**: cada cambio de estado, con la fecha, el comentario y quién lo hizo (**Autor**). El cambio más reciente está **arriba**. La fila de abajo del todo (*Recibido*) es la más antigua: la crea el sistema solo, en cuanto llega el reclamo, y por eso su **Autor** está vacío.
+- **Editar**: para corregir una transacción.
 
 ## Cambiar el estado (crear una transacción)
 
@@ -70,10 +70,10 @@ Abre el reclamo y, en **Línea de tiempo de transacciones**, pulsa **Crear trans
 
 ![Formulario Crear transacción](../assets/reclamo_crear_transaccion.png)
 
-1. **Estado**: el nuevo estado (Recibido, En proceso, Resuelto o Cerrado).
-2. **Fecha de estado**: viene con la fecha y la hora actuales. Respeta el formato **AAAA-MM-DD HH:MM** (por ejemplo, *2026-10-16 12:00*).
-3. **Comentario**: lo que quieres contar al residente. Es obligatorio.
-4. **Imágenes** y **Adjunto**: opcionales, por ejemplo una foto de la reparación.
+- **Estado**: el nuevo estado (Recibido, En proceso, Resuelto o Cerrado).
+- **Fecha de estado**: viene con la fecha y la hora actuales. Si la cambias, escríbela con el año delante: año, mes y día separados por guiones, un espacio y la hora (**AAAA-MM-DD HH:MM**; por ejemplo, *2026-10-16 12:00* es el 16 de octubre de 2026 a las 12:00).
+- **Comentario**: lo que quieres contar al residente. Es obligatorio.
+- **Imágenes** y **Adjunto**: opcionales, por ejemplo una foto de la reparación.
 
 **Cómo utilizarla**
 
@@ -85,7 +85,7 @@ Abre el reclamo y, en **Línea de tiempo de transacciones**, pulsa **Crear trans
 
 **Resultado**
 
-Vuelves al formulario del reclamo. La nueva transacción aparece la primera en la línea de tiempo, con tu usuario como **Autor**, y el **Estado** del reclamo cambia al que elegiste.
+Vuelves al formulario del reclamo. La nueva transacción aparece arriba del todo en la línea de tiempo, con tu usuario como **Autor** (difuminado en la captura), y el **Estado** del reclamo cambia al que elegiste. En la tabla la fecha se muestra al revés de como la escribiste, con el día delante: *16/10/2026 12:00*.
 
 ![Transacción En proceso añadida a la línea de tiempo](../assets/reclamo_transaccion_creada.png)
 

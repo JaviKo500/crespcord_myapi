@@ -2,7 +2,9 @@
 
 Esta guía explica, paso a paso y con capturas reales, cómo usar el sitio web de administración de CrespCord (el *back office*) para atender lo que los residentes hacen desde la app y desde el asistente de WhatsApp: verificar pagos, dar seguimiento a reclamos, revisar reservas, supervisar los servicios de proveedores, publicar boletines y consultar los comprobantes de pago que el sistema emite.
 
-> Las capturas se tomaron en el servidor de pruebas (**MOTORA-DESARROLLO**) con dos cuentas de prueba, una por rol. Los condominios *PRUEBAS MOTORA* y *Condominio jk*, los importes y los textos que empiezan por «E2E» o «[Prueba manual]» son datos de prueba. Los nombres, cédulas, teléfonos y correos aparecen difuminados. Los recuadros naranjas son resaltados añadidos para el manual.
+> Las capturas se tomaron en sitios de pruebas, con dos cuentas de prueba, una por rol; por eso en la esquina de algunas verás *MOTORA-DESARROLLO* y en otras *Crespcord*. Los condominios *PRUEBAS MOTORA* y *Condominio pruebas jk* (en algunas capturas, *Condominio jk*), los importes y los textos que empiezan por «E2E» o «[Prueba manual]» son datos de prueba. Los datos de personas y de condominios reales aparecen difuminados; los nombres, cédulas y correos que sí se leen son inventados. Los recuadros naranjas son resaltados añadidos para el manual.
+>
+> Casi todas las capturas muestran solo la parte derecha de la pantalla, sin el menú **Navegación**, para que la letra se lea mejor. En tu pantalla el menú sigue a la izquierda.
 
 ## ¿Qué rol tengo?
 
@@ -18,6 +20,21 @@ El back office muestra cosas distintas según el rol de tu usuario:
 | Reservas y áreas | Listado y calendario. Crea reservas y áreas. | Listado y calendario de sus condominios. Crea reservas y áreas. |
 | Servicios de proveedores | Solicitudes, proveedores, ofertas y calificaciones. | Solo consulta las solicitudes de sus condominios. |
 | Boletines | Crea boletines generales, por condominio o personalizados. | Crea boletines solo de tipo *Condominio*, para sus condominios. |
+
+## Palabras que usa este manual
+
+| Palabra | Qué significa |
+|---|---|
+| **Back office** | El sitio web de administración de CrespCord: el que abres en el navegador del ordenador. |
+| **Backend** | El rol de la administración central. No es una pantalla: es el tipo de usuario. |
+| **ID** | El número que identifica cada registro (un pago, una reserva, un reclamo…). Suele ser un enlace azul: al pulsarlo se abre ese registro. |
+| **Filtrar** | Elegir qué quieres ver (un condominio, unas fechas…) y pulsar el botón **Filtrar** para que la tabla muestre solo eso. |
+| **CSV** | Un archivo con los datos de una tabla, que se abre con Excel. |
+| **PDF** | Un documento que se ve igual en cualquier ordenador o teléfono y se puede imprimir. El comprobante de pago es un PDF. |
+| **Código QR** | El cuadrado de puntos negros del comprobante. Se lee con la cámara del teléfono. |
+| **RUC** | El número de identificación tributaria de una empresa o de un condominio (13 dígitos). |
+| **Transacción** | Cada cambio de estado de un reclamo o de una solicitud, con su fecha y su comentario. |
+| **Soporte** | El equipo técnico que mantiene el sistema. |
 
 ## Índice
 

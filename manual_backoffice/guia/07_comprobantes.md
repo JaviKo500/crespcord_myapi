@@ -6,7 +6,7 @@
 
 Cuando la administración verifica un pago, el sistema emite un **comprobante de pago**: un PDF con el número del comprobante, los datos de quien pagó y los del pago. Aquí se explica qué es, dónde verlo y qué hacer en cada caso.
 
-> En las capturas de este capítulo, el código de seguridad y el código QR aparecen difuminados a propósito.
+> En las capturas de este capítulo, el código de seguridad y el código QR aparecen difuminados a propósito, igual que los nombres de los condominios reales. Los nombres, cédulas y correos que se leen en los PDF de ejemplo son inventados.
 
 ## Qué es un comprobante
 
@@ -14,12 +14,13 @@ Es el documento que respalda un pago verificado. **Nadie lo crea a mano**: se em
 
 ![PDF de un comprobante de pago](../assets/comprobante_pdf.png)
 
-1. **Datos del condominio**: logo, nombre, RUC, teléfono y dirección (ver [Datos del condominio](#datos-del-condominio)).
-2. **N.º**: el número del comprobante. Cada condominio lleva su propia numeración: *000001*, *000002*…
-3. **Valor pagado**, en números y en letras, y la **Fecha de pago**.
-4. **Datos del propietario**: a nombre de quién sale el comprobante (ver [De dónde salen los datos del pagador](#de-dónde-salen-los-datos-del-pagador)).
-5. **Datos de la transacción**: forma de pago, banco, referencia y código del comprobante.
-6. **Código QR** y **código de barras**: sirven para comprobar que el comprobante es auténtico (ver [Verificar un comprobante](#verificar-un-comprobante)).
+- **Datos del condominio**: logo, nombre, RUC, teléfono y dirección (ver [Datos del condominio](#datos-del-condominio)).
+- **N.º**: el número del comprobante. Cada condominio lleva su propia numeración: *000001*, *000002*… Debajo sale el **Período** (el mes del pago).
+- **Valor pagado**, en números y en letras, y la **Fecha de pago**.
+- **Datos del propietario**: a nombre de quién sale el comprobante (ver [De dónde salen los datos del pagador](#de-dónde-salen-los-datos-del-pagador)). En el PDF, la cédula o RUC se llama *Identificación* y el correo, *Email*.
+- **Datos de la transacción**: fecha de pago, forma de pago, banco, referencia y **Código del comprobante**. Este código corto (por ejemplo, *16533-30*) es el mismo que aparece bajo el código de barras. Sirve para identificar el comprobante, pero **no** es el código de seguridad y **no** sirve para verificarlo.
+- **Código QR**: el cuadrado de puntos. Es lo que sirve para comprobar que el comprobante es auténtico: lleva dentro el código de seguridad (ver [Verificar un comprobante](#verificar-un-comprobante)).
+- **Código de barras**: repite el *Código del comprobante* para poder leerlo con un lector.
 
 El residente lo recibe de dos formas:
 
@@ -71,16 +72,16 @@ Menú **Navegación** → **Datos de facturación**.
 
 ![Listado de datos de facturación](../assets/datos_facturacion_listado.png)
 
-1. **Filtros**:
+- **Filtros**:
    - **Condominio** y **Vivienda**.
    - **Usuario**: busca por el nombre de usuario o el correo de la cuenta, y por los nombres, apellidos, cédula o RUC y correo de los datos de facturación.
-   - **Estado**: al entrar viene puesto en *Activo*. Elige *- Todos -* para ver todos los registros.
-2. **Filtrar**: aplica los filtros.
-3. **Limpiar**: quita los filtros y vuelve a mostrar solo los registros activos.
-4. **Tabla**, con una fila por cada registro guardado:
+   - **Estado**: al entrar viene puesto en *Activo (se usa en los comprobantes)*. Elige *- Todos -* para ver todos los registros.
+- **Filtrar**: aplica los filtros.
+- **Limpiar**: el texto azul junto a **Filtrar**. Quita los filtros y vuelve a mostrar solo los registros activos.
+- **Tabla**, con una fila por cada registro guardado:
    - **Usuario**: la cuenta que guardó los datos. Abre la ficha del usuario.
    - **Condominio** y **Vivienda**.
-   - **Facturar a**: los nombres, los apellidos y la cédula o RUC.
+   - **Facturar a**: los nombres, los apellidos y la cédula o RUC. Una raya (*—*) significa que ese dato no está guardado.
    - **Contacto**: el correo y el teléfono.
    - **Dirección**.
    - **Estado**:
@@ -126,22 +127,22 @@ Arriba de todo, en el recuadro naranja, puede aparecer el bloque **Condominios c
 
 Debajo están:
 
-1. **Filtros**:
+- **Filtros**:
    - **Pago (ID o referencia)**: el número de registro del pago o su referencia.
    - **Número**: el número del comprobante. Puedes escribirlo sin los ceros (*27* en vez de *000027*).
    - **Condominio** y **Vivienda**.
    - **Usuario**: busca por nombre, apellidos, cédula o correo, tanto en los datos impresos en el comprobante como en la cuenta del usuario.
    - **Estado**: ver [Qué significa cada estado](#qué-significa-cada-estado).
    - **Emitido desde / hasta**: la fecha en que se emitió el comprobante.
-2. **Filtrar**: aplica los filtros.
-3. **Limpiar**: quita todos los filtros y vuelve a mostrar todos los comprobantes.
-4. **Descargar CSV**: descarga en un archivo los comprobantes que cumplen los filtros.
-5. **Tabla**, con una fila por cada versión de cada comprobante:
+- **Filtrar**: aplica los filtros.
+- **Limpiar**: el texto azul junto a **Filtrar**. Quita todos los filtros y vuelve a mostrar todos los comprobantes.
+- **Descargar CSV**: el enlace azul de la derecha, encima de la tabla. Descarga en un archivo los comprobantes que cumplen los filtros.
+- **Tabla**, con una fila por cada versión de cada comprobante:
    - **Número**: abre el detalle del comprobante.
    - **Versión**: *1* la primera vez. Sube si el comprobante se vuelve a emitir (ver [Comprobante anulado y versiones](#comprobante-anulado-y-versiones)).
    - **Estado** y **Emitido** (fecha y hora).
    - **Condominio** y **Vivienda**.
-   - **Pago**: el ID del pago y su referencia.
+   - **Pago**: el ID del pago y su referencia, separados por un punto (por ejemplo, *#538432 · 121212*).
    - **Facturado a**: el nombre y la cédula o RUC que salen en el comprobante.
    - **PDF**: *Sí* cuando el PDF ya existe, *No* cuando todavía no.
 
@@ -174,19 +175,19 @@ En **Comprobantes de pago**, pulsa el **Número**. También puedes llegar desde 
 
 ![Detalle de un comprobante](../assets/comprobante_detalle.png)
 
-1. **← Volver al listado**.
-2. **Comprobante**: número, versión, estado, **código de seguridad**, fecha de emisión y condominio.
-3. **PDF**: el enlace **Abrir PDF** abre el comprobante en otra pestaña. Si el PDF todavía no existe, aquí dice *PDF no disponible*.
-4. **Correo**: a qué dirección se envió el comprobante, si salió y cuándo. Debajo, el enlace **Reenviar correo** (ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo)).
-5. **Datos de facturación usados**: los seis datos que se imprimieron en el comprobante.
-6. **Relacionados**: enlaces al **Pago**, a la **Vivienda** y al **Usuario**.
-7. **Otras versiones de este pago**: aparece solo si el comprobante se emitió más de una vez. Pulsa el número de **Versión** para abrir esa otra versión.
+- **← Volver al listado**.
+- **Comprobante**: número, versión, estado, **código de seguridad**, fecha de emisión y condominio.
+- **PDF**: el enlace **Abrir PDF** abre el comprobante en otra pestaña. Si el PDF todavía no existe, aquí dice *PDF no disponible*.
+- **Correo**: a qué dirección se envió el comprobante, si salió y cuándo. Debajo, el enlace **Reenviar correo** (ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo)).
+- **Datos de facturación usados**: los seis datos que se imprimieron en el comprobante (aquí el correo electrónico se llama solo *Correo*).
+- **Relacionados**: enlaces al **Pago**, a la **Vivienda** y al **Usuario**.
+- **Otras versiones de este pago**: aparece solo si el comprobante se emitió más de una vez. Pulsa el número de **Versión** para abrir esa otra versión.
 
 Cuando el PDF no se pudo generar, debajo de **Comprobante** aparecen además el bloque **Último error** y el enlace **Reintentar** (ver [Si un comprobante falló](#si-un-comprobante-falló)).
 
 **Consideraciones**
 
-- El **código de seguridad** es lo que demuestra que un comprobante es auténtico. No lo compartas con nadie que no sea el titular del comprobante.
+- El **código de seguridad** es una clave larga, de 20 letras y números, que demuestra que un comprobante es auténtico. Solo se ve aquí y va dentro del código QR del PDF. No es el *Código del comprobante* corto que está impreso en el PDF. No lo compartas con nadie que no sea el titular del comprobante.
 
 ## Qué significa cada estado
 
@@ -216,8 +217,8 @@ En el detalle, debajo del bloque **Comprobante**, aparece lo que está en el rec
 
 ![Comprobante fallido, con el bloque Último error y el enlace Reintentar](../assets/comprobante_ultimo_error.png)
 
-1. **Último error**: la fecha y la hora del último intento, y debajo, en un recuadro gris, un texto técnico (muchas veces en inglés) con el motivo. **No hace falta entenderlo.** Es el dato que te pedirá soporte si el problema continúa.
-2. **Reintentar**: el texto azul del final. Es un enlace: púlsalo para volver a generar el PDF.
+- **Último error**: la fecha y la hora del último intento, la frase *«No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle.»* y debajo, en un recuadro gris, un texto técnico (muchas veces en inglés) con el motivo; en la captura está difuminado. **No hace falta entenderlo.** Es el dato que te pedirá soporte si el problema continúa.
+- **Reintentar**: el texto azul del final. Es «el botón de abajo» del que habla la frase, aunque se ve como un enlace: púlsalo para volver a generar el PDF.
 
 **Cómo utilizarla**
 
@@ -251,7 +252,7 @@ Si una versión anterior muestra el bloque **Último error**, verás el texto *�
 
 - El comprobante conserva su **número** y su **código de seguridad**: solo se vuelve a crear el PDF.
 - Al generarse, el residente recibe el correo con el PDF y el aviso en la app, igual que con cualquier comprobante. Si el comprobante falló hace días, le llegarán ahora.
-- Los comprobantes que fallaron antes de que existiera esta función no muestran el bloque **Último error**, solo el botón.
+- Los comprobantes que fallaron antes de que existiera esta función no muestran el bloque **Último error**, solo el enlace **Reintentar**.
 - Si el mismo comprobante falla dos veces seguidas, no sigas reintentando: avisa a soporte.
 
 ## El residente no recibió el correo
@@ -266,8 +267,8 @@ En **Comprobantes de pago**, busca el comprobante y pulsa su **Número**.
 
 En el detalle, debajo del bloque **PDF**:
 
-1. **Correo**: el **Destinatario**, el **Estado** y la **Fecha** del último envío.
-2. **Reenviar correo**: el enlace para enviarlo otra vez.
+- **Correo**: el **Destinatario**, el **Estado** y la **Fecha** del último envío.
+- **Reenviar correo**: el enlace para enviarlo otra vez.
 
 | Estado del correo | Qué significa | Qué hacer |
 |---|---|---|
@@ -332,7 +333,9 @@ Para comprobar que un comprobante que alguien presenta es auténtico y sigue sie
 Hay dos formas:
 
 - **Escanear el código QR** del comprobante con la cámara del teléfono.
-- Abrir la página **/verificar** del sitio y escribir el **código del comprobante**.
+- Abrir la página **/verificar** del sitio y escribir el **código de seguridad** del comprobante: la clave de 20 letras y números. Ese código **no está impreso** en el PDF: solo lo tiene quien puede ver el [detalle del comprobante](#detalle-de-un-comprobante) en el back office. Por eso, para un residente o un tercero, la forma de verificar es el código QR.
+
+> **Atención:** la casilla de la página se llama *Código del comprobante*, igual que el código corto impreso en el PDF (por ejemplo, *16533-30*), pero **no son lo mismo**. Si escribes el código corto, la página responde *Comprobante no encontrado* aunque el comprobante sea auténtico.
 
 **Resultado**
 
@@ -342,13 +345,17 @@ Hay dos formas:
 |---|---|
 | **Comprobante válido** | El comprobante es auténtico y su pago sigue en pie. |
 | **Comprobante anulado** | El comprobante existió, pero ya no vale: el pago se anuló o hay una versión más nueva. |
-| **Comprobante no encontrado** | El código no corresponde a ningún comprobante, o el comprobante todavía no está listo (ver abajo). Revisa que esté bien escrito. |
+| **Comprobante no encontrado** | El código no corresponde a ningún comprobante, se escribió el código corto del PDF en lugar del código de seguridad, o el comprobante todavía no está listo (ver abajo). |
+
+La captura muestra el resultado de un comprobante válido. Debajo del resultado, la casilla **Verificar otro comprobante** y el botón **Verificar** sirven para comprobar otro código.
 
 Cuando el comprobante existe, la página muestra su número, la fecha de pago, la versión, la fecha de emisión, el importe y el condominio. Compara esos datos con los del documento que te presentan. La página **no** muestra el nombre ni la cédula del pagador.
 
 **Consideraciones**
 
 - Un comprobante que está **Pendiente** o **Fallido** (ver [Qué significa cada estado](#qué-significa-cada-estado)) todavía no tiene PDF, y la página responde **Comprobante no encontrado** aunque el código esté bien escrito. No significa que sea falso: búscalo en el [listado](#listado-de-comprobantes) y mira su estado. Cuando pase a **Generado**, la página ya dirá **Comprobante válido**.
+
+- La página se muestra en el idioma del teléfono o del navegador de quien la abre. Si está en inglés, los mensajes son *Valid receipt*, *Voided receipt* y *Receipt not found*: significan lo mismo.
 
 - Después de varios intentos seguidos, la página responde *«Demasiados intentos. Inténtalo de nuevo más tarde.»* Espera un rato y vuelve a probar.
 
@@ -364,12 +371,12 @@ Menú **Navegación** → **Reporte Condominios**, pulsa el nombre del condomini
 
 ![Campos del condominio que se imprimen en el comprobante](../assets/condominio_datos_comprobante.png)
 
-1. **Logo**: la imagen que sale arriba a la izquierda del comprobante.
-2. **RUC / Cédula**, **Dirección** y **Teléfono**: salen debajo del nombre del condominio.
-3. **Comprobantes de pago**: un bloque informativo, justo encima del número inicial.
-   - **Último comprobante emitido**: el número del último comprobante del condominio, por ejemplo *000026*. Si el condominio todavía no ha emitido ninguno, el bloque lo dice.
+- **Logo**: la imagen que sale arriba a la izquierda del comprobante.
+- **RUC / Cédula**, **Dirección** y **Teléfono**: salen debajo del nombre del condominio.
+- **Comprobantes de pago**: un bloque informativo, justo encima del número inicial.
+   - **Último comprobante emitido**: el número del último comprobante del condominio (*000010* en la captura). Si el condominio todavía no ha emitido ninguno, el bloque lo dice.
    - **Aviso de datos incompletos**: si falta el logo, el RUC, la dirección o el teléfono, el bloque dice cuáles, en letra negrita. En la captura faltan los cuatro: *«Los comprobantes de este condominio saldrán sin: RUC / Cédula, Dirección, Teléfono, Logo. Complete esos datos en este formulario.»*
-4. **Número inicial de comprobantes**: el número con el que empieza la numeración del condominio. Si lo dejas vacío, el primer comprobante es el *000001*.
+- **Número inicial de comprobantes**: el número con el que empieza la numeración del condominio. Si lo dejas vacío, el primer comprobante es el *000001*. Solo se puede escribir mientras el condominio no haya emitido ningún comprobante; en la captura ya aparece bloqueado, en gris.
 
 **Cómo utilizarla**
 
@@ -411,7 +418,9 @@ No es un error. El residente tiene la app puesta en inglés, y por eso el correo
 
 **El código del comprobante sale como «no encontrado»**
 
-Busca el comprobante en el listado. Si está en *Pendiente* o *Fallido*, todavía no tiene PDF, y por eso la página de verificación no lo reconoce. Cuando pase a *Generado*, la verificación funcionará (ver [Si un comprobante falló](#si-un-comprobante-falló)).
+Primero comprueba qué código se escribió: la página solo acepta el **código de seguridad** largo, no el código corto impreso en el PDF. Lo más fácil es escanear el código QR.
+
+Si el código era el correcto, busca el comprobante en el listado. Si está en *Pendiente* o *Fallido*, todavía no tiene PDF, y por eso la página de verificación no lo reconoce. Cuando pase a *Generado*, la verificación funcionará (ver [Si un comprobante falló](#si-un-comprobante-falló)).
 
 **Los datos del comprobante están mal**
 

@@ -18,13 +18,13 @@ Menú **Navegación** → **Nuevo** → **Boletin**.
 
 ![Formulario Crear Boletin](../assets/ae_boletin_nuevo.png)
 
-1. **Asunto**: el título que verán los residentes.
-2. **Mensaje**: el texto. La barra permite negritas, listas, enlaces, etc.
-3. **Tipo de boletin**: para el administrador edificio solo existe *Condominio*.
-4. **Condominio**: solo ofrece tus condominios.
-5. **Enviar a**: *Propietarios*, *Ocupantes* o *Todos*. Aparece al elegir el condominio.
-6. **Adjunto**: un archivo opcional (por ejemplo, el acta en PDF).
-7. **Guardar**.
+- **Asunto**: el título que verán los residentes.
+- **Mensaje**: el texto. La barra permite negritas, listas, enlaces, etc. Los textos en inglés de debajo (*Switch to plain text editor*, *Filtered HTML*) son opciones técnicas: no los toques.
+- **Tipo de boletin**: para el administrador edificio solo existe *Condominio*.
+- **Condominio**: solo ofrece tus condominios.
+- **Enviar a**: *Propietarios*, *Ocupantes* o *Todos*. Aparece al elegir el condominio. En la captura está elegido *Todos*.
+- **Adjunto**: un archivo opcional (por ejemplo, el acta en PDF).
+- **Guardar**.
 
 **Cómo utilizarla**
 
@@ -36,9 +36,9 @@ Menú **Navegación** → **Nuevo** → **Boletin**.
 
 **Resultado**
 
-Aparece el aviso *«Boletin … se ha creado»* y se abre el boletín con su mensaje, condominio y tipo.
+Aparece el aviso *«Boletin … se ha creado»* y se abre el boletín con su mensaje, condominio y tipo. La captura muestra solo esa parte: las pestañas **Ver** y **Editar** y los datos del boletín.
 
-![Boletín creado](../assets/ae_boletin_publicado.png)
+![Boletín creado: pestañas Ver y Editar, mensaje, condominio y tipo](../assets/ae_boletin_publicado.png)
 
 Para corregirlo después, usa la pestaña **Editar**.
 
@@ -54,11 +54,11 @@ Para corregirlo después, usa la pestaña **Editar**.
 
 ## Boletines con el rol backend
 
-El formulario es el mismo, con dos diferencias:
+El formulario es el mismo, con dos diferencias que se ven al abrir cada lista (en la captura las dos listas están cerradas):
 
 ![Formulario Crear Boletin de un usuario backend](../assets/boletin_backend.png)
 
-1. **Tipo de boletin** ofrece tres opciones: *General*, *Condominio* y *Personalizado*.
-2. **Condominio** ofrece todos los condominios, no solo algunos.
+- **Tipo de boletin**, al pulsarlo, ofrece tres opciones: *General*, *Condominio* y *Personalizado*.
+- **Condominio**, al pulsarlo, ofrece todos los condominios, no solo algunos.
 
 Tampoco tiene opción de borrador: el boletín queda publicado al guardar.
