@@ -114,7 +114,7 @@ Para decidir a nombre de quién sale el comprobante de un pago. Es un bloque del
 1. Abre el pago **antes de verificarlo**.
 2. Revisa el bloque. Según el caso, verás una de estas tres cosas:
    - **Los campos ya rellenos**, con la nota *«Son los datos de facturación que el usuario registró en la app para esta vivienda.»* Si están bien, no toques nada. (Este caso no sale en las capturas de este capítulo.)
-   - **Los campos vacíos** y, debajo, **Datos con los que se emitirá el comprobante**: una vista previa con los datos del perfil del usuario, **sin dirección**. Sale cuando el usuario no registró datos de facturación en la app.
+   - **Los campos vacíos** y, debajo, **Datos con los que se emitirá el comprobante**: una vista previa con los datos del perfil del usuario, **sin dirección**. Sale cuando el usuario no registró datos de facturación en la app. Si el pago lo registraste tú, ese usuario es el ocupante de la vivienda, no tú (ver [Quién recibe el comprobante](07_comprobantes.md#quién-recibe-el-comprobante)).
    - **Los campos vacíos, sin nada más**: pasa al crear un pago nuevo.
 3. Si el comprobante debe salir con otros datos, escríbelos en los seis campos, o pulsa **Usar los datos del último comprobante de esta vivienda** y revísalos.
 4. Pulsa **Guardar** al final del formulario.
@@ -176,7 +176,7 @@ Aparece el aviso *«… ha sido actualizado»* y el pago queda en estado **Compl
 
 En esta pantalla las fechas salen con el mes delante (*09/23/2026* es el 23 de septiembre). En el reporte de pagos, ese pago ya aparece como **Completado**.
 
-Al completarse, el sistema emite el **comprobante de pago**. El PDF tarda uno o dos minutos en generarse y se envía por correo al residente (ver [Comprobantes de pago](07_comprobantes.md)). A partir de ese momento, el bloque **Datos de facturación** del pago queda bloqueado y aparece el enlace **Ver comprobante**.
+Al completarse, el sistema emite el **comprobante de pago**. El PDF tarda uno o dos minutos en generarse y se envía por correo al residente (ver [Quién recibe el comprobante](07_comprobantes.md#quién-recibe-el-comprobante)). A partir de ese momento, el bloque **Datos de facturación** del pago queda bloqueado y aparece el enlace **Ver comprobante**.
 
 **Consideraciones**
 
@@ -206,5 +206,7 @@ Si el pago ya estaba aprobado y tenía comprobante, el comprobante pasa a **Anul
 
 **Consideraciones**
 
-- Lo normal es anular pagos que todavía **no** están aprobados (*Pendiente de verificar*). El sistema también deja anular un pago ya **Completado**, pero ese pago ya se aplicó a la cuenta de la vivienda: antes de anularlo, consúltalo con la administración.
+- Lo normal es anular pagos que todavía **no** están aprobados (*Pendiente de verificar*). El sistema también deja anular un pago ya **Completado**, pero ese pago ya se aplicó a la cuenta de la vivienda: antes de anularlo, consúltalo con la administración. Al anularlo, el importe vuelve a quedar pendiente en el saldo de la vivienda y se resta de la caja del condominio.
 - El pago anulado sigue apareciendo en el reporte y entra en el **Total** si no filtras por estado.
+- **Si anulaste un pago por error**, no lo pases directamente a **Completado**: saldría un comprobante válido, pero el importe no se descontaría del saldo de la vivienda. Cambia **Estado** a **Pendiente de verificar** y guarda; después cámbialo a **Nuevo** y vuelve a guardar, como al [verificar un pago](#verificar-un-pago).
+- **Anula en lugar de borrar.** Con backend no se pueden borrar pagos; solo puede hacerlo un administrador del sistema. Si borra un pago que tenía comprobante, el comprobante también queda **Anulado** (ver [Comprobante anulado y versiones](07_comprobantes.md#comprobante-anulado-y-versiones)).

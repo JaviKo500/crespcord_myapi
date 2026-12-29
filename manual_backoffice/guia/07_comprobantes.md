@@ -25,7 +25,22 @@ Es el documento que respalda un pago verificado. **Nadie lo crea a mano**: se em
 El residente lo recibe de dos formas:
 
 - **Por correo**: el PDF llega adjunto al correo de los datos de facturación.
-- **En la app**: puede descargarlo desde el pago.
+- **En la app**: recibe un aviso en el teléfono y puede descargarlo desde el pago.
+
+## Quién recibe el comprobante
+
+El aviso en la app y la descarga son **solo para una persona**, el pagador. Los demás residentes de la vivienda ven el pago, pero no el comprobante.
+
+| Caso | Quién es el pagador |
+|---|---|
+| El **Correo electrónico** escrito en el bloque **Datos de facturación** es el de la cuenta del propietario o de un ocupante de la vivienda | Esa persona |
+| El residente registró el pago en la app o por WhatsApp | Ese residente |
+| El pago lo registró la administración en el back office | El ocupante de la vivienda; si no tiene ocupante, el propietario |
+
+**Consideraciones**
+
+- Si registras tú el pago, el comprobante **no sale a tu nombre** ni te llega a ti. Solo ocurriría si la vivienda no tiene ni ocupante ni propietario: revísalo antes de verificar el pago.
+- El correo con el PDF va siempre a la dirección de los datos de facturación, aunque no sea la de la cuenta del pagador.
 
 ## En qué idioma le llega al residente
 
@@ -176,7 +191,7 @@ En **Comprobantes de pago**, pulsa el **Número**. También puedes llegar desde 
 ![Detalle de un comprobante](../assets/comprobante_detalle.png)
 
 - **← Volver al listado**.
-- **Comprobante**: número, versión, estado, **código de seguridad**, fecha de emisión y condominio.
+- **Comprobante**: número, versión, estado, **código de seguridad**, fecha de emisión y condominio. Si el comprobante se anuló porque se borró su pago, debajo del estado sale **Motivo de anulación**: *Pago borrado*.
 - **PDF**: el enlace **Abrir PDF** abre el comprobante en otra pestaña. Si el PDF todavía no existe, aquí dice *PDF no disponible*.
 - **Correo**: a qué dirección se envió el comprobante, si salió y cuándo. Debajo, el enlace **Reenviar correo** (ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo)).
 - **Datos de facturación usados**: los seis datos que se imprimieron en el comprobante (aquí el correo electrónico se llama solo *Correo*).
@@ -242,7 +257,7 @@ En el detalle, debajo del bloque **Comprobante**, aparece lo que está en el rec
 
 - En un comprobante **Fallido**.
 - En un comprobante **Pendiente**. Úsalo solo si lleva varios minutos sin pasar a *Generado*.
-- En un comprobante **Anulado** cuyo PDF dice *PDF no disponible*.
+- En un comprobante **Anulado** cuyo PDF dice *PDF no disponible*. Si su **Motivo de anulación** es *Pago borrado*, el reintento no funcionará, porque el pago ya no existe.
 
 No aparece en un comprobante **Generado**, ni en una versión anterior de un comprobante que se volvió a emitir.
 
@@ -253,7 +268,7 @@ Si una versión anterior muestra el bloque **Último error**, verás el texto *�
 - El comprobante conserva su **número** y su **código de seguridad**: solo se vuelve a crear el PDF.
 - Al generarse, el residente recibe el correo con el PDF y el aviso en la app, igual que con cualquier comprobante. Si el comprobante falló hace días, le llegarán ahora.
 - Los comprobantes que fallaron antes de que existiera esta función no muestran el bloque **Último error**, solo el enlace **Reintentar**.
-- El sistema intenta generar el PDF tres veces. Si las tres fallan, envía un correo a los administradores con el motivo y un enlace al comprobante.
+- El sistema intenta generar el PDF tres veces. Si las tres fallan, envía un correo con el motivo y un enlace al comprobante a los administradores del sistema. **A backend y al administrador edificio no les llega ese correo**: para enterarte, filtra el listado por **Estado** *Fallido*.
 - Si el mismo comprobante falla dos veces seguidas, no sigas reintentando: avisa a soporte.
 
 ## El residente no recibió el correo
@@ -318,11 +333,15 @@ El número del comprobante anulado no se vuelve a usar para otro pago.
 
 **Al borrar un pago**
 
-Si se borra un pago que ya tenía comprobante, el comprobante también pasa a **Anulado**. En su detalle, debajo de **Estado**, aparece **Motivo de anulación**: *Pago borrado*. El residente no recibe ningún aviso.
+Con backend no se pueden borrar pagos; solo puede hacerlo un administrador del sistema. Si borra un pago que ya tenía comprobante:
+
+- El comprobante pasa a **Anulado** y su PDF lleva la marca «ANULADO», igual que al anular el pago.
+- En su detalle, debajo de **Estado**, aparece **Motivo de anulación**: *Pago borrado*, y en **Relacionados** el pago sale como *Pago eliminado*.
+- El residente no recibe ningún aviso y deja de ver el pago en la app.
 
 **Si el pago vuelve a completarse**
 
-Si un pago anulado se aprueba otra vez y queda **Completado**, sale un comprobante nuevo con **el mismo número** y la **Versión** siguiente (*2*, *3*…). En el listado verás las dos filas:
+Si un pago anulado se aprueba otra vez y queda **Completado** (hazlo como se explica en [Anular un pago](02_pagos.md#anular-un-pago)), sale un comprobante nuevo con **el mismo número** y la **Versión** siguiente (*2*, *3*…). En el listado verás las dos filas:
 
 - La versión nueva, en **Generado**. Es la que vale.
 - La versión anterior, en **Anulado**, con su PDF marcado.
@@ -349,12 +368,12 @@ Hay dos formas:
 | Mensaje | Qué significa |
 |---|---|
 | **Comprobante válido** | El comprobante es auténtico y su pago sigue en pie. |
-| **Comprobante anulado** | El comprobante existió, pero ya no vale: el pago se anuló o hay una versión más nueva. |
+| **Comprobante anulado** | El comprobante existió, pero ya no vale: el pago se anuló o se borró, o hay una versión más nueva. |
 | **Comprobante no encontrado** | El código no corresponde a ningún comprobante, se escribió el código corto del PDF en lugar del código de seguridad, o el comprobante todavía no está listo (ver abajo). |
 
 La captura muestra el resultado de un comprobante válido. Debajo del resultado, la casilla **Verificar otro comprobante** y el botón **Verificar** sirven para comprobar otro código.
 
-Cuando el comprobante existe, la página muestra su número, la fecha de pago, la versión, la fecha de emisión, el importe y el condominio. Compara esos datos con los del documento que te presentan. La página **no** muestra el nombre ni la cédula del pagador.
+Cuando el comprobante existe, la página muestra su número, la fecha de pago, la versión, la fecha de emisión, el importe y el condominio. Compara esos datos con los del documento que te presentan. Si el pago se borró, la fecha de pago y el importe salen como «—». La página **no** muestra el nombre ni la cédula del pagador.
 
 **Consideraciones**
 
