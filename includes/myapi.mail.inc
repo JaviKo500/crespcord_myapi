@@ -839,6 +839,44 @@ function myapi_mail_payment_admin_html($params) {
   );
 }
 
+/**
+ * Formats the notice that a payment receipt could not be generated.
+ *
+ * Called from myapi_mail() for the 'payment_receipt_failed_admin' key,
+ * enqueued by myapi_payment_receipt_issue_notify_failure() for the
+ * 'administrator' role. The button opens the receipt's detail, where the
+ * "Reintentar" button is.
+ *
+ * @param array $message  Mail message array, altered by reference.
+ * @param array $params   'number', 'payment_nid', 'reference', 'condominium',
+ *                        'error' and 'url', already escaped.
+ */
+function myapi_mail_format_payment_receipt_failed_admin(&$message, $params) {
+  $title = 'Comprobante N.º ' . $params['number'];
+  $dash = function ($value) {
+    return $value !== '' ? $value : '—';
+  };
+
+  $message['subject'] = 'No se pudo generar el comprobante N.º ' . $params['number']
+    . ' — Pago #' . $params['payment_nid'];
+  $message['body'][] = myapi_mail_reservation_html(
+    $title,
+    'No se pudo generar un comprobante',
+    'El sistema intentó generar el PDF tres veces y falló. No lo volverá a intentar por su cuenta.',
+    array(
+      'Comprobante' => $params['number'],
+      'Condominio'  => $dash($params['condominium']),
+      'Pago'        => '#' . $params['payment_nid'],
+      'Referencia'  => $dash($params['reference']),
+      'Error'       => $params['error'],
+    ),
+    'Puede reintentarlo desde el detalle del comprobante. Si vuelve a fallar, avise a soporte.',
+    array('label' => 'Ver comprobante', 'url' => $params['url'])
+  );
+
+  $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
+}
+
 /* ---------------------------------------------------------------------------
  * Payment receipt email (SPEC 140).
  *

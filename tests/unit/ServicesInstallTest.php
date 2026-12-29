@@ -1097,6 +1097,9 @@ class ServicesInstallTest extends TestCase {
     //
     // 7058 IS SPEC 154's: it adds title_en and body_en to myapi_notifications.
     //
+    // 7059 adds myapi_payment_receipts.void_reason and registers the mail key
+    // of the receipt failure notice.
+    //
     // WHICH IS WHY THE ASSERTIONS BELOW EARN THEIR LINES. They are not
     // bookkeeping: each pins a number some site has already recorded as
     // applied, and a test that fails when somebody edits one of these hooks
@@ -1126,7 +1129,8 @@ class ServicesInstallTest extends TestCase {
     $this->assertStringContainsString('function myapi_update_7056()', $source);
     $this->assertStringContainsString('function myapi_update_7057()', $source);
     $this->assertStringContainsString('function myapi_update_7058()', $source);
-    $this->assertStringNotContainsString('function myapi_update_7059', $source);
+    $this->assertStringContainsString('function myapi_update_7059()', $source);
+    $this->assertStringNotContainsString('function myapi_update_7060', $source);
     // 7028 is still SPEC 81's, not this spec's.
     $this->assertStringContainsString(
       '_myapi_services_install();',

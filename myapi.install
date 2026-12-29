@@ -541,6 +541,12 @@ function myapi_schema() {
         'not null'    => TRUE,
         'default'     => 'pending',
       ],
+      'void_reason' => [
+        'description' => "Why the receipt was voided: 'payment_deleted', or NULL when the payment was cancelled or the receipt is not voided.",
+        'type'        => 'varchar',
+        'length'      => 32,
+        'not null'    => FALSE,
+      ],
       'last_error' => [
         'description' => 'Exception message of the last failed PDF attempt, cut to 255 characters (SPEC 149). NULL when no attempt failed or once a PDF is stored.',
         'type'        => 'varchar',
@@ -965,6 +971,7 @@ function myapi_html_mail_keys() {
     // SPEC 140. The payment receipt sent to the payer when its PDF is ready,
     // with the PDF attached.
     'myapi_payment_receipt',
+    'myapi_payment_receipt_failed_admin',
   ];
 }
 
@@ -6007,4 +6014,27 @@ function myapi_update_7058() {
   }
 
   return t('SPEC 154: columnas creadas en myapi_notifications: @fields.', ['@fields' => implode(', ', $added)]);
+}
+
+/**
+ * Adds myapi_payment_receipts.void_reason and maps the failure notice.
+ *
+ * void_reason says that a receipt was voided because its payment was deleted.
+ * Existing rows are not filled in: a voided row without a reason belongs to a
+ * cancelled payment. The new mail key, 'payment_receipt_failed_admin', is
+ * registered for MyapiHtmlMailSystem like the previous ones.
+ *
+ * Idempotent: the column is added only when it does not exist.
+ */
+function myapi_update_7059() {
+  myapi_mail_system_register();
+
+  if (db_field_exists('myapi_payment_receipts', 'void_reason')) {
+    return t('myapi_payment_receipts.void_reason ya existía; nada que hacer.');
+  }
+
+  $schema = drupal_get_schema_unprocessed('myapi', 'myapi_payment_receipts');
+  db_add_field('myapi_payment_receipts', 'void_reason', $schema['fields']['void_reason']);
+
+  return t('Columna myapi_payment_receipts.void_reason creada.');
 }

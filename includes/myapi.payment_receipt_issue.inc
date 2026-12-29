@@ -19,6 +19,14 @@
  */
 
 /**
+ * Mail key and audience of the "receipt could not be generated" notice.
+ *
+ * The role is matched by name, never by rid.
+ */
+define('MYAPI_PAYMENT_RECEIPT_FAILED_MAIL_KEY', 'payment_receipt_failed_admin');
+define('MYAPI_PAYMENT_RECEIPT_FAILED_NOTIFY_ROLE', 'administrator');
+
+/**
  * Name of the cron queue that renders receipt PDFs.
  *
  * Also defined in myapi.module (always loaded) so hook_cron_queue_info() does
@@ -805,7 +813,72 @@ function myapi_payment_receipt_issue_fail($receipt_id, array $item, $attempts, T
   }
   else {
     watchdog('myapi', 'Payment receipt @id PDF failed (attempt @n of @max), giving up: @message', $variables, WATCHDOG_ERROR);
+    myapi_payment_receipt_issue_notify_failure($receipt_id, $e);
   }
+}
+
+/**
+ * Mails the administrators that a receipt ran out of automatic attempts.
+ *
+ * One queue item per active user of MYAPI_PAYMENT_RECEIPT_FAILED_NOTIFY_ROLE.
+ * Only the queue worker gets here: an operator's failed retry shows its reason
+ * on the screen. A receipt whose payment was deleted notifies nobody, because
+ * there is nothing left to retry.
+ *
+ * Never throws.
+ *
+ * @param int $receipt_id
+ *   The receipt id.
+ * @param Throwable $e
+ *   What went wrong in the last attempt.
+ *
+ * @return int
+ *   Number of mails enqueued.
+ */
+function myapi_payment_receipt_issue_notify_failure($receipt_id, Throwable $e) {
+  $queued = 0;
+
+  try {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt');
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_workflow');
+    module_load_include('inc', 'myapi', 'includes/myapi.notification');
+    module_load_include('inc', 'myapi', 'includes/myapi.mail_queue');
+
+    $receipt = myapi_payment_receipt_load((int) $receipt_id);
+    $payment = $receipt ? node_load((int) $receipt->payment_nid) : FALSE;
+    if (!$payment) {
+      return 0;
+    }
+
+    $uids = myapi_notification_role_uids(MYAPI_PAYMENT_RECEIPT_FAILED_NOTIFY_ROLE);
+    if (!$uids) {
+      return 0;
+    }
+
+    $condominium = node_load((int) $receipt->condominium_nid);
+    $params = [
+      'number'      => check_plain(myapi_payment_receipt_number_label($receipt->number)),
+      'payment_nid' => (int) $receipt->payment_nid,
+      'reference'   => check_plain((string) myapi_payment_field_value($payment, 'field_referencia')),
+      'condominium' => $condominium && isset($condominium->title) ? check_plain((string) $condominium->title) : '',
+      'error'       => check_plain(myapi_payment_receipt_issue_error_text($e)),
+      'url'         => check_plain(myapi_payment_receipt_public_base_url() . '/admin/content/payment-receipts/' . (int) $receipt->id),
+    ];
+
+    foreach (user_load_multiple($uids) as $account) {
+      if (myapi_mail_queue_enqueue(MYAPI_PAYMENT_RECEIPT_FAILED_MAIL_KEY, (string) $account->mail, $params)) {
+        $queued++;
+      }
+    }
+  }
+  catch (Throwable $notify_error) {
+    watchdog('myapi', 'Payment receipt @id: the administrators could not be told it failed: @message', [
+      '@id'      => (int) $receipt_id,
+      '@message' => $notify_error->getMessage(),
+    ], WATCHDOG_ERROR);
+  }
+
+  return $queued;
 }
 
 /**

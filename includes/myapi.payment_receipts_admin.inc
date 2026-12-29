@@ -1121,7 +1121,7 @@ function myapi_payment_receipts_admin_detail_row($label, $value) {
  *   Rows for '#theme' => 'table'.
  */
 function myapi_payment_receipts_admin_detail_receipt_rows($receipt, $condominium_title) {
-  return [
+  $rows = [
     myapi_payment_receipts_admin_detail_row(t('Número'), check_plain(myapi_payment_receipt_number_label($receipt->number))),
     myapi_payment_receipts_admin_detail_row(t('Versión'), (string) (int) $receipt->version),
     myapi_payment_receipts_admin_detail_row(t('Estado'), myapi_payment_receipts_admin_status_label($receipt->status)),
@@ -1129,6 +1129,16 @@ function myapi_payment_receipts_admin_detail_receipt_rows($receipt, $condominium
     myapi_payment_receipts_admin_detail_row(t('Fecha de emisión'), check_plain(myapi_payment_receipts_admin_created_text($receipt))),
     myapi_payment_receipts_admin_detail_row(t('Condominio'), myapi_payments_admin_text_label($condominium_title)),
   ];
+
+  // Only a deleted payment stores a reason; it goes right after the status.
+  module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_void');
+  if (isset($receipt->void_reason) && $receipt->void_reason === MYAPI_PAYMENT_RECEIPT_VOID_REASON_PAYMENT_DELETED) {
+    array_splice($rows, 3, 0, [
+      myapi_payment_receipts_admin_detail_row(t('Motivo de anulación'), check_plain(t('Pago borrado'))),
+    ]);
+  }
+
+  return $rows;
 }
 
 /**

@@ -239,7 +239,7 @@ names no receipt, answers **404**.
 
 | Block | Content |
 |---|---|
-| Comprobante | Number, version, status, security code, issue date, condominium |
+| Comprobante | Number, version, status, security code, issue date, condominium. After the status, *Motivo de anulación*: "Pago borrado", only when `void_reason` is `payment_deleted` |
 | Último error | Only when `last_error` is not null (SPEC 149): the date of the attempt (`d/m/Y H:i`), a fixed sentence and the text of `last_error`, escaped. With the *Reintentar* button on the page the sentence is "No se pudo generar el PDF. Puede reintentarlo con el botón de abajo; si vuelve a fallar, avise a soporte con este detalle."; without it (an earlier version that holds an error), "No se pudo generar el PDF. Avise a soporte con este detalle." |
 | *Reintentar* | Only when the receipt may be retried (below). A link to the confirmation form |
 | PDF | "Abrir PDF", the `file_create_url()` of the file of `pdf_fid`. Without `pdf_fid`, or without its file: "PDF no disponible" |

@@ -93,6 +93,7 @@ One row per emitted version of a payment receipt.
 | `security_code` | varchar 20 | no | — | Code behind the QR: its verification URL (SPEC 147) |
 | `pdf_fid` | int unsigned | yes | — | `file_managed.fid`; `NULL` while there is no PDF |
 | `status` | varchar 16 | no | `pending` | See the receipt states below |
+| `void_reason` | varchar 32 | yes | — | `payment_deleted` when the receipt was voided because its payment was deleted. `NULL` on any other row, also on one voided by a cancellation. Added by `myapi_update_7059()` |
 | `last_error` | varchar 255 | yes | — | Exception message of the last failed PDF attempt, cut to 255 characters (SPEC 149). `NULL` when no attempt failed, and again once a PDF is stored. Added by `myapi_update_7056()` |
 | `last_error_time` | int | yes | — | Unix timestamp of that attempt. `NULL` together with `last_error`. Added by `myapi_update_7056()` |
 | `mail_to` | varchar 254 | yes | — | Address the receipt mail was last sent to, or tried on (SPEC 150). Added by `myapi_update_7057()` |
@@ -271,6 +272,25 @@ decision, not a technical failure.
   is voided.
 - There is no date or operator of the voiding, on the row or on the PDF.
 
+### Deleting the payment
+
+`hook_node_delete()` calls `myapi_payment_receipt_void_deleted($node)` for a
+`pagos` node. The current receipt becomes `voided` with
+`void_reason = 'payment_deleted'`, so its QR answers "Comprobante anulado".
+
+- **The PDF is rendered in the same request**, not by the queue. Drupal runs
+  the hook before removing the node, the last moment its amount, date and
+  reference can be read. Each deletion with a receipt therefore takes the time
+  of one PDF, which adds up when many payments are deleted at once.
+- **If the PDF fails, or the worker holds the lock,** the receipt stays
+  `voided` with a `NULL` `pdf_fid`: the unmarked original cannot be downloaded.
+  "Reintentar" cannot fix it, because the payment is gone.
+- **A payment cancelled before being deleted** keeps its receipt as it was,
+  with no `void_reason`. If its watermarked PDF was still in the queue, it is
+  rendered at that moment.
+- **Nobody is notified**, and a failure never stops the deletion.
+- Payments deleted before this existed keep their receipt as it was.
+
 ---
 
 ## `billing_snapshot`
@@ -392,6 +412,8 @@ The page behind that URL is documented in `docs/payment-receipt-verify.md`.
 - `myapi_update_7057()` (SPEC 150) adds `myapi_payment_receipts.mail_to`,
   `mail_status` and `mail_time`, each only when it does not exist. It writes
   no row.
+- `myapi_update_7059()` adds `myapi_payment_receipts.void_reason`, only when it
+  does not exist, and registers the `payment_receipt_failed_admin` mail key.
 - Running any of these updates again is a no-op, and a second `drush updb` reports no
   pending updates.
 

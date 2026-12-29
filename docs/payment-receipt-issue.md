@@ -176,6 +176,15 @@ retry (below).
   one that already has its PDF (a stale queue item must not leave a reason on
   a receipt that is complete). An empty message is stored as the class
   of the exception, and invalid UTF-8 is replaced before storing.
+- **Notice to the administrators.** After the third failed attempt,
+  `myapi_payment_receipt_issue_notify_failure()` enqueues one mail
+  (`payment_receipt_failed_admin`, in Spanish) per active user of the
+  `administrator` role, matched by name. It carries the receipt and payment
+  numbers, the reference, the condominium, the reason and a link to the
+  receipt's detail, whose base is `myapi_receipt_verify_base_url` because the
+  cron has no reliable `$base_url`. It is also sent for a `voided` receipt
+  whose watermarked PDF failed. It is not sent when the payment no longer
+  exists, nor for a failed "Reintentar". The payer is not told.
 - **Status changed during the render.** The final `UPDATE` is conditional on
   the status the row had when the worker started. If it matches no row, the
   payment was cancelled (or its receipt re-issued) meanwhile and the stored
@@ -596,6 +605,11 @@ An automatic sweep for this is out of scope.
    the watchdog. Rows from before the update show "Sin registro de envío" and
    can be resent.
 
+7. **`myapi_update_7059()`** adds `void_reason` and registers the mail key of
+   the failure notice. In a gap between the code and the update, a deleted
+   payment still voids its receipt, without the reason, and the notice's mail
+   goes through the site's default mail system.
+
 Locally, `make queue` drains the three queues in that order; the receipt
 queue's `queue-run` releases the parked retries first.
 
@@ -678,6 +692,11 @@ queue's `queue-run` releases the parked retries first.
   the push through the real OneSignal worker, and no `security_code`
   anywhere.
 
+- **Failure notice:** only after the third attempt, only to active
+  administrators, escaped, none without a payment, and it never throws.
+- **Payment deleted:** the receipt is voided with its reason and its PDF in the
+  same request, from any status; an already voided one; a failed PDF, a taken
+  lock and a failed write.
 - **Reason of the failure (SPEC 149):** a failed attempt stores `last_error`
   and `last_error_time`, on a `voided` row too; the next failure overwrites
   it; 255 characters, not bytes; an empty or broken message; never written on

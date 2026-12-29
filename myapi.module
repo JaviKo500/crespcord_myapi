@@ -1774,6 +1774,12 @@ function myapi_mail($key, &$message, $params) {
       myapi_mail_format_payment_receipt($message, $params);
       break;
 
+    // Enqueued by the payment receipt worker when the last automatic attempt
+    // to build a PDF fails, once per active user of the 'administrator' role.
+    case 'payment_receipt_failed_admin':
+      myapi_mail_format_payment_receipt_failed_admin($message, $params);
+      break;
+
     // SPEC 109. Both fire for POST /api/v1/service-requests only: a request
     // typed into the back office notifies nobody, the operator is already
     // there. The provider key goes out once per account of each notified
@@ -2179,8 +2185,9 @@ function myapi_node_update($node) {
  *
  * Glue only, and NEW IN SPEC 108 — this module had never implemented the hook.
  * Two branches:
- * - 'pagos' (SPEC 144): deletes the payment's billing row
- *   (includes/myapi.payment_billing.inc), which belongs to the payment.
+ * - 'pagos': voids the payment's receipt
+ *   (includes/myapi.payment_receipt_void.inc) and deletes its billing row
+ *   (SPEC 144, includes/myapi.payment_billing.inc), which belongs to it.
  * - 'service_rating': delegates to myapi_service_rating_sync_provider()
  *   (includes/myapi.service_rating.inc), the same function the 'service_rating'
  *   branches of myapi_node_insert() and myapi_node_update() call, so moderating
@@ -2206,6 +2213,8 @@ function myapi_node_update($node) {
  */
 function myapi_node_delete($node) {
   if ($node->type === 'pagos') {
+    module_load_include('inc', 'myapi', 'includes/myapi.payment_receipt_void');
+    myapi_payment_receipt_void_deleted($node);
     module_load_include('inc', 'myapi', 'includes/myapi.payment_billing');
     myapi_payment_billing_delete($node->nid);
     return;

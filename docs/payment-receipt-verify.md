@@ -70,7 +70,7 @@ upper-cased before matching. Anything that still does not match is answered
 | Code | Receipt status | Page |
 |------|----------------|------|
 | 200 | `generated` | "Comprobante válido", with its data |
-| 200 | `voided` | "Comprobante anulado", with its data |
+| 200 | `voided` | "Comprobante anulado", with its data. Also when the payment was deleted: its amount and payment date are then "—" |
 | 200 | `superseded` | "Reemplazado por una versión más reciente", with its data and no link to the newer version |
 | 404 | `pending`, `failed`, unknown code, malformed code, or anything after the code (`/verificar/{code}/x`) | "Comprobante no encontrado", without data |
 | 405 | — | Any method other than `GET` / `HEAD` (`Allow: GET, HEAD`) |

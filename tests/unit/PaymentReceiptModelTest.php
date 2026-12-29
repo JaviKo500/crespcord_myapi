@@ -272,4 +272,17 @@ class PaymentReceiptModelTest extends TestCase {
     $this->assertStringNotContainsString('db_update(', $body);
   }
 
+  public function testVoidReasonIsNullableAndItsUpdateIsGuarded() {
+    $field = myapi_schema()['myapi_payment_receipts']['fields']['void_reason'];
+    $this->assertSame('varchar', $field['type']);
+    $this->assertFalse($field['not null']);
+    $this->assertContains('myapi_payment_receipt_failed_admin', myapi_html_mail_keys());
+
+    $source = file_get_contents(__DIR__ . '/../../myapi.install');
+    $body = substr($source, strpos($source, 'function myapi_update_7059()'));
+    $this->assertStringContainsString('myapi_mail_system_register();', $body);
+    $this->assertStringContainsString("db_field_exists('myapi_payment_receipts', 'void_reason')", $body);
+    $this->assertStringNotContainsString('db_update(', $body);
+  }
+
 }

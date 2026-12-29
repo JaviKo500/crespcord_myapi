@@ -205,6 +205,11 @@ a `"Completado"` payment is deleted. Both live in the database
 the direct `"Anulado"` → `"Completado"` moves no balance: the payment ends up
 completed, with a valid receipt, and the unit still owes the amount.
 
+**Deletion.** Deleting a payment also voids its receipt, from
+`hook_node_delete()`: `myapi_payment_receipt_void_deleted($node)`. Nobody is
+notified. See
+[payment-receipt-model.md](payment-receipt-model.md#deleting-the-payment).
+
 Details: [payment-receipt-model.md](payment-receipt-model.md#voiding-and-re-issue-spec-145)
 and [payment-receipt-issue.md](payment-receipt-issue.md#re-issue-after-a-cancellation-spec-145).
 

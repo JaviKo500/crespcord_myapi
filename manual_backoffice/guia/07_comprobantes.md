@@ -196,7 +196,7 @@ Cuando el PDF no se pudo generar, debajo de **Comprobante** aparecen además el 
 | **Pendiente** | El pago está verificado y el PDF se está generando. | Esperar un par de minutos. Si sigue igual, ver [Si un comprobante falló](#si-un-comprobante-falló). |
 | **Generado** | El PDF existe y el correo se puso en cola. | Nada. Si el residente dice que no le llegó, ver [El residente no recibió el correo](#el-residente-no-recibió-el-correo). |
 | **Fallido** | El PDF no se pudo generar. | Reintentarlo (ver [Si un comprobante falló](#si-un-comprobante-falló)). |
-| **Anulado** | El pago se anuló. El PDF lleva la marca «ANULADO». | Nada. |
+| **Anulado** | El pago se anuló o se borró. El PDF lleva la marca «ANULADO». | Nada. |
 | **Reemplazado** | Hay una versión más nueva del mismo comprobante. | Abrir la versión nueva desde **Otras versiones de este pago**. |
 
 **Consideraciones**
@@ -253,6 +253,7 @@ Si una versión anterior muestra el bloque **Último error**, verás el texto *�
 - El comprobante conserva su **número** y su **código de seguridad**: solo se vuelve a crear el PDF.
 - Al generarse, el residente recibe el correo con el PDF y el aviso en la app, igual que con cualquier comprobante. Si el comprobante falló hace días, le llegarán ahora.
 - Los comprobantes que fallaron antes de que existiera esta función no muestran el bloque **Último error**, solo el enlace **Reintentar**.
+- El sistema intenta generar el PDF tres veces. Si las tres fallan, envía un correo a los administradores con el motivo y un enlace al comprobante.
 - Si el mismo comprobante falla dos veces seguidas, no sigas reintentando: avisa a soporte.
 
 ## El residente no recibió el correo
@@ -314,6 +315,10 @@ Si anulas un pago que ya tenía comprobante (ver [Anular un pago](02_pagos.md#an
 ![PDF de un comprobante anulado](../assets/comprobante_pdf_anulado.png)
 
 El número del comprobante anulado no se vuelve a usar para otro pago.
+
+**Al borrar un pago**
+
+Si se borra un pago que ya tenía comprobante, el comprobante también pasa a **Anulado**. En su detalle, debajo de **Estado**, aparece **Motivo de anulación**: *Pago borrado*. El residente no recibe ningún aviso.
 
 **Si el pago vuelve a completarse**
 

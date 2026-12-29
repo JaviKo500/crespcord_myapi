@@ -142,13 +142,20 @@ function myapi_payment_receipt_verify_url($security_code) {
     return '';
   }
 
-  $base = rtrim((string) variable_get('myapi_receipt_verify_base_url', MYAPI_PAYMENT_RECEIPT_VERIFY_BASE_URL), '/');
-  if ($base === '') {
-    // A variable set to an empty value must not print a relative URL.
-    $base = MYAPI_PAYMENT_RECEIPT_VERIFY_BASE_URL;
-  }
+  return myapi_payment_receipt_public_base_url() . '/verificar/' . rawurlencode($security_code);
+}
 
-  return $base . '/verificar/' . rawurlencode($security_code);
+/**
+ * The public base URL of the site, safe to use from the queue workers.
+ *
+ * @return string
+ *   Without a trailing slash.
+ */
+function myapi_payment_receipt_public_base_url() {
+  $base = rtrim((string) variable_get('myapi_receipt_verify_base_url', MYAPI_PAYMENT_RECEIPT_VERIFY_BASE_URL), '/');
+
+  // A variable set to an empty value must not print a relative URL.
+  return $base === '' ? MYAPI_PAYMENT_RECEIPT_VERIFY_BASE_URL : $base;
 }
 
 /**

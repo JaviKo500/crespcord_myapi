@@ -39,7 +39,7 @@
 - Regenerar un comprobante por otros motivos (cambio de datos de facturación, corrección del pago).
 - Editar el bloque de facturación del pago (SPEC 144) mientras su comprobante está `voided`: sigue bloqueado como con cualquier fila.
 - URL pública de verificación del código de seguridad.
-- Borrado del pago (`hook_node_delete`).
+- Borrado del pago (`hook_node_delete`). **Hecho después (2026-12-29):** borrar el pago anula su comprobante; ver `docs/payment-receipt-model.md`.
 
 ---
 

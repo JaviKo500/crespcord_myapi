@@ -45,7 +45,7 @@ existente, así que la app Flutter actual sigue funcionando.
 ### Despliegue (con el sitio en mantenimiento)
 
 - [ ] Ejecutar `scripts/deploy.sh --env prod`. Ya ejecuta `drush updb -y` y
-  `drush cc all`. Hay **8 updates nuevos**:
+  `drush cc all`. Hay **9 updates nuevos**:
 
   | Update | Qué hace |
   |---|---|
@@ -57,6 +57,7 @@ existente, así que la app Flutter actual sigue funcionando.
   | 7056 | Añade `last_error` y `last_error_time` (SPEC 149) |
   | 7057 | Añade `mail_to`, `mail_status` y `mail_time` (SPEC 150) |
   | 7058 | Textos en inglés de las notificaciones (SPEC 154) |
+  | 7059 | Añade `void_reason` y registra el correo `myapi_payment_receipt_failed_admin` |
 
   **Entre subir el código y ejecutar `updb` no puede pasar tiempo.** Si se
   completa un pago antes de que corran el 7054 y el 7056, se queda sin
@@ -96,6 +97,11 @@ existente, así que la app Flutter actual sigue funcionando.
   correo con el PDF y su QR abre `/verificar`.
 - [ ] Con el rol `backend` se ven los dos menús nuevos; con
   `administrador edificio`, no.
+- [ ] Borrar un pago de prueba con comprobante: el comprobante queda
+  **Anulado**, con *Motivo de anulación: Pago borrado*, y su QR responde
+  "Comprobante anulado".
+- [ ] Hay al menos un usuario activo con el rol `administrator` y un correo
+  válido: recibe el aviso cuando un comprobante falla tres veces.
 - [ ] Las notificaciones llegan en inglés cuando se pide con
   `Accept-Language: en`.
 

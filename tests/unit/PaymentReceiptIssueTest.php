@@ -948,6 +948,157 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertStringContainsString('giving up', end($GLOBALS['myapi_test_watchdog'])['text']);
   }
 
+  /**
+   * Two administrators, one blocked, and a backend operator.
+   */
+  private function seedAdministrators() {
+    $GLOBALS['myapi_test_db']['users'] = [
+      ['uid' => '1', 'status' => '1', 'r.name' => 'administrator'],
+      ['uid' => '3', 'status' => '1', 'r.name' => 'administrator'],
+      ['uid' => '4', 'status' => '0', 'r.name' => 'administrator'],
+      ['uid' => '2', 'status' => '1', 'r.name' => 'backend'],
+    ];
+    foreach ([1, 2, 3, 4] as $uid) {
+      $GLOBALS['myapi_test_users'][$uid] = ['uid' => $uid, 'status' => $uid === 4 ? 0 : 1, 'mail' => "user$uid@example.com"];
+    }
+  }
+
+  public function testTheThirdFailureIsMailedToTheAdministratorsOnly() {
+    $this->seedPendingReceipt(['billing_snapshot' => 'not <json>']);
+    $this->seedAdministrators();
+    DrupalQueue::get(MYAPI_PAYMENT_RECEIPT_QUEUE)->createItem(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->cronRun();
+    $this->cronRun();
+    $this->assertSame([], $this->mailItems(), 'nothing while attempts remain');
+    $this->cronRun();
+
+    $items = $this->mailItems();
+    $this->assertSame(['user1@example.com', 'user3@example.com'], array_column($items, 'to'));
+    $this->assertSame('payment_receipt_failed_admin', $items[0]['key']);
+    $this->assertSame(MYAPI_PAYMENT_RECEIPT_VERIFY_BASE_URL . '/admin/content/payment-receipts/' . self::RECEIPT, $items[0]['params']['url']);
+    $this->assertSame([], myapi_test_queue_items(MYAPI_ONESIGNAL_QUEUE), 'a mail, not a push');
+
+    $message = ['subject' => '', 'body' => [], 'headers' => []];
+    myapi_mail($items[0]['key'], $message, $items[0]['params']);
+    $this->assertSame('No se pudo generar el comprobante N.º 000277 — Pago #' . self::PAYMENT, $message['subject']);
+    $this->assertStringContainsString('Condominio Galicia', $message['body'][0]);
+    $this->assertStringContainsString($items[0]['params']['url'], $message['body'][0]);
+    $this->assertStringContainsString('text/html', $message['headers']['Content-Type']);
+  }
+
+  public function testTheReasonOfTheFailureTravelsEscaped() {
+    $this->seedPendingReceipt();
+    $this->seedAdministrators();
+
+    $this->assertSame(2, myapi_payment_receipt_issue_notify_failure(self::RECEIPT, new RuntimeException('<b>boom</b>')));
+
+    $this->assertSame('&lt;b&gt;boom&lt;/b&gt;', $this->mailItems()[0]['params']['error']);
+  }
+
+  public function testTheFailureOfAReceiptWithoutPaymentIsNotMailed() {
+    $this->seedPendingReceipt(['status' => 'voided']);
+    $this->seedAdministrators();
+    unset($GLOBALS['myapi_test_nodes'][self::PAYMENT]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 2]);
+
+    $this->assertSame([], $this->mailItems());
+  }
+
+  public function testAFailingFailureNoticeDoesNotThrow() {
+    $this->seedPendingReceipt(['billing_snapshot' => 'not json']);
+    myapi_test_db_fail_reads('users');
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 2]);
+
+    $this->assertSame('failed', $this->receipt()['status']);
+    $this->assertStringContainsString('could not be told', end($GLOBALS['myapi_test_watchdog'])['text']);
+  }
+
+  /* -------------------------------------------------------------------------
+   * Deleting the payment.
+   * ---------------------------------------------------------------------- */
+
+  /**
+   * @dataProvider provideStatusBeforeDeletion
+   */
+  public function testDeletingThePaymentVoidsItsReceiptAndRendersThePdfAtOnce($status, $pdf_fid) {
+    $this->seedPendingReceipt(['status' => $status, 'pdf_fid' => $pdf_fid]);
+
+    myapi_node_delete($GLOBALS['myapi_test_nodes'][self::PAYMENT]);
+
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status']);
+    $this->assertSame('payment_deleted', $row['void_reason']);
+    $this->assertSame(1, $row['pdf_fid'], 'the watermarked PDF, stored in this request');
+    $this->assertCount(1, $GLOBALS['myapi_test_saved_data']);
+    $this->assertStringEndsWith('/receipt-000277-v1.pdf', $GLOBALS['myapi_test_saved_data'][0]['uri'], 'over the original');
+    $this->assertSame([], myapi_test_queue_items(MYAPI_PAYMENT_RECEIPT_QUEUE), 'the queue could not draw a deleted payment');
+    $this->assertSame([], $this->mailItems());
+    $this->assertSame([], myapi_test_db_writes('myapi_notifications'));
+    $this->assertSame([], $GLOBALS['myapi_test_locks'] ?? [], 'the lock is released');
+  }
+
+  public static function provideStatusBeforeDeletion() {
+    return [
+      'generated' => ['generated', 77],
+      'pending'   => ['pending', NULL],
+      'failed'    => ['failed', NULL],
+    ];
+  }
+
+  public function testDeletingACancelledPaymentOnlyBuildsThePdfItWasOwed() {
+    $this->seedPendingReceipt(['status' => 'voided', 'pdf_fid' => NULL]);
+
+    myapi_node_delete($GLOBALS['myapi_test_nodes'][self::PAYMENT]);
+
+    $this->assertSame(1, $this->receipt()['pdf_fid']);
+    $this->assertArrayNotHasKey('void_reason', $this->receipt(), 'the cancellation voided it, not the deletion');
+  }
+
+  public function testDeletingACancelledPaymentWithItsPdfChangesNothing() {
+    $this->seedPendingReceipt(['status' => 'voided', 'pdf_fid' => 77]);
+
+    myapi_node_delete($GLOBALS['myapi_test_nodes'][self::PAYMENT]);
+
+    $this->assertSame(77, $this->receipt()['pdf_fid']);
+    $this->assertSame([], $GLOBALS['myapi_test_saved_data'] ?? []);
+  }
+
+  public function testAPdfThatFailsWhileDeletingLeavesTheReceiptVoidedWithoutIt() {
+    $this->seedPendingReceipt(['status' => 'generated', 'pdf_fid' => 77]);
+    $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;
+
+    myapi_node_delete($GLOBALS['myapi_test_nodes'][self::PAYMENT]);
+
+    $row = $this->receipt();
+    $this->assertSame('voided', $row['status']);
+    $this->assertNull($row['pdf_fid'], 'the unmarked original cannot be downloaded');
+    $this->assertNotEmpty($row['last_error']);
+    $this->assertSame([], $this->requeued());
+  }
+
+  public function testDeletingWhileTheWorkerHoldsTheLockStillVoids() {
+    $this->seedPendingReceipt();
+    $GLOBALS['myapi_test_locks_taken'] = [myapi_payment_receipt_issue_lock_name(self::RECEIPT)];
+
+    myapi_node_delete($GLOBALS['myapi_test_nodes'][self::PAYMENT]);
+
+    $this->assertSame('voided', $this->receipt()['status']);
+    $this->assertNull($this->receipt()['pdf_fid']);
+  }
+
+  public function testAFailingVoidDoesNotStopTheDeletion() {
+    $this->seedPendingReceipt(['status' => 'generated', 'pdf_fid' => 77]);
+    myapi_test_db_fail_writes('myapi_payment_receipts');
+
+    myapi_node_delete($GLOBALS['myapi_test_nodes'][self::PAYMENT]);
+
+    $this->assertSame('generated', $this->receipt()['status']);
+    $this->assertStringContainsString('not voided for deleted payment', $GLOBALS['myapi_test_watchdog'][0]['text']);
+  }
+
   public function testAFailureThatHealsIsGeneratedOnTheNextCron() {
     $this->seedPendingReceipt();
     $GLOBALS['myapi_test_file_prepare_fails'] = TRUE;

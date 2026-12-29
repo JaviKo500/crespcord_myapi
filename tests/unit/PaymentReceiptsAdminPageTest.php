@@ -786,6 +786,14 @@ class PaymentReceiptsAdminPageTest extends TestCase {
     $this->assertSame('—', $pairs['Condominio']);
   }
 
+  public function testTheReceiptBlockSaysWhenThePaymentWasDeleted() {
+    $rows = myapi_payment_receipts_admin_detail_receipt_rows($this->receipt(['status' => 'voided', 'void_reason' => 'payment_deleted']), NULL);
+    $this->assertSame('Pago borrado', $this->pairs($rows)['Motivo de anulación']);
+
+    $rows = myapi_payment_receipts_admin_detail_receipt_rows($this->receipt(['status' => 'voided', 'void_reason' => NULL]), NULL);
+    $this->assertArrayNotHasKey('Motivo de anulación', $this->pairs($rows));
+  }
+
   public function testTheBillingBlockCarriesTheSixSnapshotValues() {
     $this->assertSame([
       'Nombres'      => 'María',
