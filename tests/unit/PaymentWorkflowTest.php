@@ -80,6 +80,7 @@ class PaymentWorkflowTest extends TestCase {
       'method'    => 'transferencia',
       'date'      => '2026-06-15T00:00:00',
       'detail'    => NULL,
+      'channel'   => NULL,
       'created'   => 1780000000,
     ];
 
@@ -106,6 +107,9 @@ class PaymentWorkflowTest extends TestCase {
     }
     $node->field_forma_de_pago[LANGUAGE_NONE][0]['value'] = $spec['method'];
     $node->field_fecha_de_pago[LANGUAGE_NONE][0]['value'] = $spec['date'];
+    if ($spec['channel'] !== NULL) {
+      $node->field_canal[LANGUAGE_NONE][0]['value'] = $spec['channel'];
+    }
     if ($spec['detail'] !== NULL) {
       $node->field_detalle[LANGUAGE_NONE][0]['value'] = $spec['detail'];
     }
@@ -946,9 +950,9 @@ class PaymentWorkflowTest extends TestCase {
     ]);
   }
 
-  private function recipientsFor($author_uid) {
+  private function recipientsFor($author_uid, $channel = 'backoffice') {
     $uids = myapi_payment_notify_recipients(
-      $this->payment(MYAPI_PAYMENT_STATUS_COMPLETED, ['uid' => $author_uid]),
+      $this->payment(MYAPI_PAYMENT_STATUS_COMPLETED, ['uid' => $author_uid, 'channel' => $channel]),
       self::UNIT
     );
     sort($uids);
@@ -976,7 +980,7 @@ class PaymentWorkflowTest extends TestCase {
   public function testABlockedAccountIsNotTheOwner() {
     $this->seedBillingOwner('rosa@example.com', ['status' => 0]);
 
-    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::BACKEND_UID));
     $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID));
   }
 
@@ -984,7 +988,7 @@ class PaymentWorkflowTest extends TestCase {
     $this->seedBillingOwner('outsider@example.com');
     $GLOBALS['myapi_test_users'][30] = ['uid' => 30, 'mail' => 'outsider@example.com', 'status' => 1, 'roles' => []];
 
-    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::BACKEND_UID));
     $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID));
   }
 
@@ -992,7 +996,7 @@ class PaymentWorkflowTest extends TestCase {
     $this->seedBillingOwner();
     $GLOBALS['myapi_test_users'][8]['mail'] = 'rosa@example.com';
 
-    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::BACKEND_UID));
     $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID));
   }
 
@@ -1000,8 +1004,59 @@ class PaymentWorkflowTest extends TestCase {
     $this->seedBillingOwner();
     $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [];
 
-    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::BACKEND_UID));
     $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID), 'an administrator author still notifies the occupants');
+  }
+
+  /**
+   * The rule names no role: whoever types a payment in the back office for a
+   * unit they do not belong to is an operator.
+   */
+  public function testAnyRoleTypingABackOfficePaymentIsAnOperator() {
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [];
+    $GLOBALS['myapi_test_users'][40] = ['uid' => 40, 'mail' => 'new@example.com', 'status' => 1, 'roles' => [12 => 'a future role']];
+
+    $this->assertSame([8], $this->recipientsFor(40));
+  }
+
+  public function testAnOperatorEntryWithoutOccupantsGoesToTheOwner() {
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [];
+    $GLOBALS['myapi_test_db']['field_data_field_ocupantes'] = [];
+
+    $this->assertSame([self::OWNER_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([self::OWNER_UID], $this->recipientsFor(self::ADMIN_UID));
+  }
+
+  public function testAnOperatorEntryWithoutAnyMemberFallsBackToTheAuthor() {
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [];
+    $GLOBALS['myapi_test_db']['field_data_field_ocupantes'] = [];
+    $GLOBALS['myapi_test_db']['field_data_field_propietario'] = [];
+
+    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+  }
+
+  public function testAMemberOfTheUnitTypingTheirOwnPaymentIsTheRecipient() {
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [];
+
+    $this->assertSame([self::OWNER_UID], $this->recipientsFor(self::OWNER_UID));
+  }
+
+  /**
+   * A resident who left the unit before the approval: the payment is still
+   * theirs and must not reach the new occupant.
+   */
+  public function testAnAppOrBotPaymentStaysWithAnAuthorWhoLeftTheUnit() {
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [];
+    $GLOBALS['myapi_test_users'][50] = ['uid' => 50, 'mail' => 'left@example.com', 'status' => 1, 'roles' => []];
+
+    $this->assertSame([50], $this->recipientsFor(50, 'app'));
+    $this->assertSame([50], $this->recipientsFor(50, 'bot'));
+    $this->assertSame([50], $this->recipientsFor(50, NULL), 'nor without a channel');
   }
 
   /**
@@ -1037,7 +1092,7 @@ class PaymentWorkflowTest extends TestCase {
     $this->seedBillingOwner();
     myapi_test_db_fail_reads('myapi_payment_billing_data');
 
-    $this->assertSame([self::BACKEND_UID], $this->recipientsFor(self::BACKEND_UID));
+    $this->assertSame([8], $this->recipientsFor(self::BACKEND_UID));
     $this->assertSame([8], $this->recipientsFor(self::ADMIN_UID));
     $this->assertNotEmpty($GLOBALS['myapi_test_watchdog']);
     $this->assertStringContainsString('read failed', $GLOBALS['myapi_test_watchdog'][0]['text']);

@@ -293,8 +293,8 @@ function myapi_payment_receipt_issue_condominium_nid($unit_nid) {
  * The payer of a payment: the lowest uid among the "payment approved"
  * recipients (SPEC 27).
  *
- * That is the author, or, when the author is an administrator, the unit's
- * occupant with the lowest uid. Deterministic on purpose: the payer's data is
+ * That is the author, or, when an operator typed the payment, the unit's
+ * occupant (or owner, without occupants) with the lowest uid. Deterministic on purpose: the payer's data is
  * printed on the PDF and the PDF is mailed to the payer only.
  *
  * @param object $node
@@ -1299,9 +1299,9 @@ function myapi_payment_receipt_issue_code($receipt) {
 /**
  * Creates the "receipt generated" notification: inbox rows and push (SPEC 140).
  *
- * Goes to every recipient of "payment approved" (SPEC 27), not only the payer:
- * the push carries no personal data, only the reference and the code. The
- * inbox stores the Spanish text; the push carries both languages and OneSignal
+ * Goes to the payer only: nobody else can open the receipt in the app
+ * (SPEC 143). The payer is the one STORED on the row, like the mail's; a row
+ * without payer_uid (created before SPEC 140) resolves it now. The inbox stores the Spanish text; the push carries both languages and OneSignal
  * picks by the language of the OneSignal user (one per user in SDK v5, shared
  * by all their devices). The code is {condominium_nid}-{number}, never the security
  * code.
@@ -1326,6 +1326,9 @@ function myapi_payment_receipt_issue_notify($receipt) {
 
   $unit_nid = myapi_payment_receipt_issue_unit_nid($payment);
   $texts = myapi_payment_receipt_issue_push_texts($receipt, $payment);
+  $payer_uid = !empty($receipt->payer_uid)
+    ? (int) $receipt->payer_uid
+    : myapi_payment_receipt_issue_payer_uid($payment, $unit_nid);
 
   return myapi_notification_create([
     'source_type'      => MYAPI_NOTIFICATION_SOURCE_PAYMENT,
@@ -1339,7 +1342,7 @@ function myapi_payment_receipt_issue_notify($receipt) {
     'deep_link_id'     => (int) $payment->nid,
     'condominium_id'   => (int) $receipt->condominium_nid,
     'unit_id'          => $unit_nid,
-    'uids'             => myapi_payment_notify_recipients($payment, $unit_nid),
+    'uids'             => [$payer_uid],
   ]);
 }
 

@@ -222,5 +222,5 @@ Manuales en local (`make up`):
 
 ## Preguntas abiertas
 
-1. **Saldos.** Anular un pago "Completado" no revierte `field_saldo_actual` ni `field_saldo_caja` en este módulo. ¿Se revierte en una spec aparte, o lo hace hoy el operador a mano?
+1. **Saldos.** Anular un pago "Completado" no revierte `field_saldo_actual` ni `field_saldo_caja` en este módulo. ¿Se revierte en una spec aparte, o lo hace hoy el operador a mano? **Resuelta (2026-12-29):** los revierte la Rule de Drupal `rules_anular_pago`, activa en la base de datos. Lo que dice esta spec sobre un segundo descuento al re-completar no se cumple.
 2. **Correo de la versión regenerada** (decisión 6): ¿se envía?

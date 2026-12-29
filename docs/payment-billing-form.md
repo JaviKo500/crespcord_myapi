@@ -77,9 +77,9 @@ it:
   billing data and it has no address, so it would fail "all or nothing".
 - The block reflects the stored payment: changing the unit in the form does
   not reload it until the payment is saved.
-- The payer of a payment typed by a `backend` operator or a building admin is
-  the operator (see "Owner of the e-mail"), so the block shows the operator's
-  data: that is what the receipt would carry.
+- The payer of a payment typed by an operator is the unit's occupant, or its
+  owner (see [Recipients](payment-workflow.md#recipients)), so the block shows
+  the resident's data: that is what the receipt would carry.
 
 Code: `myapi_payment_billing_preview()`,
 `myapi_payment_billing_preview_markup()` and
@@ -258,10 +258,9 @@ whatever the author's role. That function decides every recipient, so:
 - The form does not tell the operator whether the e-mail belongs to a user.
 
 **Without an owner** (the e-mail belongs to nobody in the unit, or the block
-is empty) the rule is unchanged: only an `administrator` author switches to
-the occupants. With a `backend` operator or a building admin, the notice, the
-push and `payer_uid` stay the operator's. The PDF and its mail are still
-right. Fixing that belongs to another spec.
+is empty) the usual rule applies: a payment typed by an operator goes to the
+unit's occupants, or its owners, and any other to its author. See
+[Recipients](payment-workflow.md#recipients).
 
 ---
 

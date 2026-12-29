@@ -2251,7 +2251,7 @@ class PaymentReceiptIssueTest extends TestCase {
     $this->assertSame(self::UNIT, $row['unit_id']);
   }
 
-  public function testThePushGoesToEveryApprovedRecipient() {
+  public function testTheNoticeGoesToTheStoredPayerOnly() {
     $GLOBALS['myapi_test_users'] = [
       1  => ['uid' => 1, 'mail' => 'admin@example.com', 'status' => 1, 'roles' => [3 => 'administrator']],
       15 => ['uid' => 15, 'mail' => 'ana@example.com', 'status' => 1],
@@ -2266,10 +2266,42 @@ class PaymentReceiptIssueTest extends TestCase {
 
     myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
 
-    $uids = array_column(myapi_test_db_writes('myapi_notifications')[0]['rows'], 'uid');
-    sort($uids);
-    $this->assertSame([15, 22], $uids);
-    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE), 'but the mail only to the payer');
+    $this->assertSame([15], $this->notifiedUids('payment_receipt_generated'), 'not the other occupant');
+    $this->assertCount(1, myapi_test_queue_items(MYAPI_MAIL_QUEUE));
+  }
+
+  public function testTheNoticeGoesToTheStoredPayerEvenIfTheOccupantsChanged() {
+    $this->seedPendingReceipt();
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [];
+    $GLOBALS['myapi_test_nodes'][self::PAYMENT]->uid = 2;
+    $GLOBALS['myapi_test_nodes'][self::PAYMENT]->field_canal = [LANGUAGE_NONE => [['value' => 'backoffice']]];
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame([15], $this->notifiedUids('payment_receipt_generated'), 'not the current occupant (22)');
+  }
+
+  public function testTheNoticeOfARowWithoutPayerGoesToTheResolvedPayer() {
+    $this->seedPendingReceipt(['payer_uid' => NULL]);
+
+    myapi_payment_receipt_queue_worker(['receipt_id' => self::RECEIPT, 'attempts' => 0]);
+
+    $this->assertSame([15], $this->notifiedUids('payment_receipt_generated'));
+  }
+
+  public function testWithABackendAuthorThePayerIsTheResident() {
+    $this->seedTriggers();
+    $this->seedBillingOwner();
+    $GLOBALS['myapi_test_db']['myapi_payment_billing_data'] = [];
+    $node = $this->paymentNode('Nuevo', 'Pendiente de verificar');
+    $node->uid = 2;
+    $node->field_canal = [LANGUAGE_NONE => [['value' => 'backoffice']]];
+
+    myapi_payment_apply_verification($node);
+
+    $this->assertSame(22, ((array) $this->receiptRows()[0])['payer_uid']);
+    $this->assertSame([22], $this->notifiedUids('payment_approved'));
   }
 
   public function testThePushCarriesBothLanguagesAndNeverTheSecurityCode() {

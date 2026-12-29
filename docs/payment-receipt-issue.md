@@ -310,10 +310,10 @@ private://payment_receipts/{condominium_nid}/{Y}/{m}/receipt-{number}-v{version}
 
 | Who | Rule |
 |---|---|
-| **Payer** | The **lowest uid** of `myapi_payment_notify_recipients($node, $unit)`. That is the owner of the payment's billing e-mail when there is one (SPEC 144); otherwise the author, or, when the author is an `administrator`, the unit's occupant with the lowest uid. Resolved **once**, by `issue()`, and stored in `myapi_payment_receipts.payer_uid`. |
+| **Payer** | The **lowest uid** of `myapi_payment_notify_recipients($node, $unit)`. That is the owner of the payment's billing e-mail when there is one (SPEC 144); otherwise the author, or, when an operator typed the payment, the unit's occupant with the lowest uid (its owner when it has no occupant). See [Recipients](payment-workflow.md#recipients). Resolved **once**, by `issue()`, and stored in `myapi_payment_receipts.payer_uid`. |
 | **Snapshot** | `myapi_payment_receipt_billing_snapshot($payer_uid, $unit_nid, $payment_nid)` (`includes/myapi.payment_receipt.inc`). First match wins: the billing data an operator typed for the payment in the back-office form (`myapi_payment_billing_data`, SPEC 144, with `billing_data_id = NULL`); the payer's `active` billing row for the unit (its id in `billing_data_id`); or the profile (`first_name`, `last_name`, `dni` → `document_number`, `phone`), with `email` from the account, `address` as `''` and `billing_data_id = NULL`. No billing row is ever created. See [payment-billing-form.md](payment-billing-form.md#the-receipt). |
 | **E-mail** | The **stored** payer only (`payer_uid`), because the PDF carries their document number, phone and address. The worker never resolves the payer again: if the unit's occupants change between the emission and the cron, the PDF still goes to the person whose data it holds. It goes to the snapshot `email`, or to the `payer_uid` account's `mail` when that is empty. A row without `payer_uid` (created before SPEC 140) uses the snapshot `email` only. An invalid or empty address is skipped with a warning; the receipt stays `generated` and the push still goes. |
-| **Inbox and push** | Every uid of `myapi_payment_notify_recipients()`: the same audience as "Pago aprobado". The push carries no personal data. |
+| **Inbox and push** | The **stored** payer only, like the e-mail: nobody else can open the receipt in the app (SPEC 143). A row without `payer_uid` resolves the payer when notifying. "Pago aprobado" still goes to every recipient. |
 
 ---
 
@@ -637,7 +637,7 @@ queue's `queue-run` releases the parked retries first.
   logs an error; a failed render of a `voided` row never makes it `failed`.
 - **No emission:** no unit, or a unit with no condominium.
 - **Payer:** an `administrator` author with occupants 22 and 15 gives the
-  payer 15, stored in `payer_uid`.
+  payer 15, stored in `payer_uid`; a `backend` author gives the occupant.
 - **Errors:** an exception does not propagate; the code-collision detector.
 - **Worker:** `generated` with `pdf_fid`, the file URI, `REPLACE` and
   `file_usage`. A failure gives `failed`, parked with `attempts + 1` and
@@ -674,7 +674,7 @@ queue's `queue-run` releases the parked retries first.
   - a payment that stays pending;
   - a cancellation;
   - a re-save of a "Completado" payment.
-- **Notification:** the inbox row against the data model, every recipient,
+- **Notification:** the inbox row against the data model, only the payer,
   the push through the real OneSignal worker, and no `security_code`
   anywhere.
 

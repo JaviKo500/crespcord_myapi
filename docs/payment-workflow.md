@@ -112,17 +112,27 @@ body `Your payment of {amount} has been approved.\nReference: {reference}\nThank
 ### Recipients
 
 `myapi_payment_notify_recipients($node, $unit_id)` decides who gets "Pago
-aprobado", "Comprobante generado" and "Pago anulado", and the receipt's
-`payer_uid` is the lowest uid it returns. In this order:
+aprobado" and "Pago anulado", and the receipt's `payer_uid` is the lowest uid
+it returns. "Comprobante generado" goes to that payer only. In this order:
 
 1. **Owner of the billing e-mail (SPEC 144).** When the operator typed billing
    data for the payment in the back-office form and its e-mail belongs to
    exactly one active owner or occupant of the unit (case-insensitive), that
    user is the **only** recipient, whatever the author's role. See
    [payment-billing-form.md](payment-billing-form.md#owner-of-the-e-mail).
-2. **Administrator author.** The unit's occupants, or the author when none
-   resolve.
-3. **Anyone else.** The author (`node->uid`).
+2. **Typed by an operator** (`myapi_payment_is_operator_entry()`). The unit's
+   occupants; its owners when it has no occupant; the author when it has
+   neither. A payment counts as typed by an operator when:
+   - its author has the `administrator` role, even if they live in the unit; or
+   - its `field_canal` is `backoffice` and its author is neither an owner nor
+     an occupant of the unit. No role is named, so a role allowed to register
+     payments later needs no code change.
+3. **Anyone else.** The author (`node->uid`). A payment from the app or the bot
+   always stays with its author, even if they have left the unit since.
+
+Known limit: payments older than `field_canal` were all backfilled as
+`backoffice`. If the resident who registered one of them has left the unit,
+approving or cancelling it now notifies the current occupants.
 
 ## Receipt on completion ("Comprobante al completar", SPEC 140)
 
@@ -185,12 +195,15 @@ version with the same number when it is completed again:
 - `"Anulado"` → `"Pendiente de verificar"` → `"Nuevo"` is a regular
   verification, with its balances, its "Pago aprobado" and its receipt.
 
-**Balances are not reverted on cancellation.** Cancelling a `"Completado"`
-payment does not give the amount back to `field_saldo_actual` nor take it out
-of `field_saldo_caja`. So completing it again through
-"Pendiente de verificar" → "Nuevo" **discounts the amount a second time**;
-the direct `"Anulado"` → `"Completado"` moves no balance. Reverting balances
-is out of scope (SPEC 145, open question 1): today it is the operator's job.
+**Balances are reverted by a Drupal Rule, not by this module.** When a
+`"Completado"` payment moves to `"Anulado"`, the active Rule
+`rules_anular_pago` adds the amount back to `field_saldo_actual` and takes it
+out of `field_saldo_caja`. `rules_anular_pago_eiliminacion_` does the same when
+a `"Completado"` payment is deleted. Both live in the database
+(`rules_config`), not in this repository. So completing it again through
+"Pendiente de verificar" → "Nuevo" discounts the amount once, as expected, but
+the direct `"Anulado"` → `"Completado"` moves no balance: the payment ends up
+completed, with a valid receipt, and the unit still owes the amount.
 
 Details: [payment-receipt-model.md](payment-receipt-model.md#voiding-and-re-issue-spec-145)
 and [payment-receipt-issue.md](payment-receipt-issue.md#re-issue-after-a-cancellation-spec-145).
@@ -232,7 +245,7 @@ someone else's payment).
 
 | Field | Value |
 |-------|-------|
-| Recipient (`uids`) | `myapi_payment_notify_recipients($node, $unit_id)` — same resolution as the approval notification (see "Recipients" above): the owner of the payment's billing e-mail when there is one (SPEC 144); otherwise the payment's author (`node->uid`), unless the author has the `administrator` role, in which case the unit's occupant(s) are notified instead (falling back to the author if none resolve). |
+| Recipient (`uids`) | `myapi_payment_notify_recipients($node, $unit_id)` — same resolution as the approval notification (see "Recipients" above): the owner of the payment's billing e-mail when there is one (SPEC 144); the unit's occupants, or its owners, when an operator typed the payment; otherwise the payment's author (`node->uid`). |
 | `title` | `"Pago anulado — Ref. {reference}"` |
 | `body` (with `field_detalle`) | `"Tu pago de {amount} ha sido anulado.\nMotivo: {detalle}\nReferencia: {reference}"` |
 | `body` (without `field_detalle`) | `"Tu pago de {amount} ha sido anulado.\nReferencia: {reference}"` (no `Motivo:` line when `field_detalle` is `NULL` or empty after `trim()`) |
@@ -333,7 +346,7 @@ node has a nid, and on the first line of the `pagos` branch of
 ## Out of scope
 
 - A REST verification endpoint (`PUT /api/v1/payments/%/verify`).
-- Rejecting/cancelling a payment or **reverting** balances.
+- **Reverting** balances: the Rule `rules_anular_pago` does it.
 - Re-adjusting balances when editing a payment that is already `"Completado"`.
 - Creating or rescheduling reminders/penalties, or migrating `rules_scheduler`
   to custom code.

@@ -520,11 +520,10 @@ function myapi_payment_notify_cancelled($node) {
  * Resolves the recipient uid(s) of the "payment approved" notification.
  *
  * Normally the payment's own author (node->uid) is the recipient, since that
- * is the resident who registered it via the app. When the author has the
- * "administrator" Drupal role, the payment was created/completed on their
- * behalf from the Drupal back office, so node->uid is the admin, not the
- * actual payer: in that case the unit's occupant(s) are notified instead.
- * Falls back to node->uid if the unit has no resolvable occupant, so the
+ * is the resident who registered it via the app. When an operator typed the
+ * payment on the resident's behalf (myapi_payment_is_operator_entry()), the
+ * unit's occupant(s) are notified instead, or its owner(s) when it has no
+ * occupant. Falls back to node->uid if the unit has neither, so the
  * notification is never lost.
  *
  * Before all of that (SPEC 144): when an operator typed billing data for the
@@ -547,18 +546,49 @@ function myapi_payment_notify_recipients($node, $unit_id) {
     }
   }
 
-  $author = user_load($node->uid);
-  if ($author && !empty($author->roles) && in_array('administrator', $author->roles)) {
-    if ($unit_id !== NULL) {
-      module_load_include('inc', 'myapi', 'includes/myapi.unit_access');
-      $occupant_uids = myapi_unit_member_uids([$unit_id], 'ocupantes');
-      if (!empty($occupant_uids)) {
-        return $occupant_uids;
+  if ($unit_id !== NULL && myapi_payment_is_operator_entry($node, $unit_id)) {
+    module_load_include('inc', 'myapi', 'includes/myapi.unit_access');
+    foreach (['ocupantes', 'propietarios'] as $role) {
+      $member_uids = myapi_unit_member_uids([$unit_id], $role);
+      if (!empty($member_uids)) {
+        return $member_uids;
       }
     }
   }
 
   return [(int) $node->uid];
+}
+
+/**
+ * Whether a payment was typed by an operator on a resident's behalf.
+ *
+ * TRUE when the author has the "administrator" role, even if they live in the
+ * unit, or when the payment came in through the back office and its author is
+ * neither an owner nor an occupant of the unit. The second rule names no role
+ * on purpose: any role allowed to register payments later is covered.
+ *
+ * The channel matters. A payment from the app or the bot is always the
+ * resident's own, so a resident who leaves the unit before it is approved
+ * keeps their receipt instead of losing it to the new occupant.
+ *
+ * @param object $node     The 'pagos' node.
+ * @param int    $unit_id  The 'vivienda' nid.
+ *
+ * @return bool
+ */
+function myapi_payment_is_operator_entry($node, $unit_id) {
+  $author = user_load($node->uid);
+  if ($author && !empty($author->roles) && in_array('administrator', $author->roles)) {
+    return TRUE;
+  }
+
+  if (myapi_payment_field_value($node, MYAPI_PAYMENT_CHANNEL_FIELD) !== MYAPI_PAYMENT_CHANNEL_BACKOFFICE) {
+    return FALSE;
+  }
+
+  module_load_include('inc', 'myapi', 'includes/myapi.unit_access');
+
+  return !in_array((int) $node->uid, myapi_unit_member_uids([$unit_id], 'todos'), TRUE);
 }
 
 /**

@@ -529,7 +529,7 @@ notification of the same payment, on the next cron.
 |---|---|
 | `type` | `payment_receipt_generated` (`MYAPI_NOTIFICATION_TYPE_PAYMENT_RECEIPT_GENERATED`) |
 | `source_type` / `source_nid` | `payment` / the payment's nid |
-| Recipients | Every uid of `myapi_payment_notify_recipients()`, the same audience as `payment_approved` |
+| Recipients | The receipt's payer only (`payer_uid`): nobody else can open the receipt in the app |
 | `title` | `Comprobante N.º {number} generado`, with `{number}` padded to 6 digits |
 | `body` | `Tu comprobante de pago (Ref. {reference}) ya está disponible. Código: {condominium_nid}-{number}.` |
 | `deep_link` | `target = "payment"`, `id` = the payment's nid, plus the receipt's `unit` and `condominium` |
