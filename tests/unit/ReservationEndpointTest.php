@@ -17,7 +17,7 @@ require_once __DIR__ . '/../../includes/myapi.reservation_notification.inc';
 require_once __DIR__ . '/../../resources/reservation.resource.inc';
 
 /**
- * End-to-end unit tests for the four reservation endpoints (SPECS 34, 36, 37,
+ * End-to-end unit tests for the five reservation endpoints (SPECS 34, 36, 37,
  * 38, 43 and 50, covered by SPEC 121).
  *
  * THE MOST PRIVATE LISTING OF THE MODULE. Every other resource is scoped to a
@@ -239,6 +239,14 @@ class ReservationEndpointTest extends TestCase {
     });
   }
 
+  private function eligibilityRequest($unit_id = self::UNIT) {
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+
+    return myapi_test_capture(function () use ($unit_id) {
+      myapi_reservation_eligibility_dispatch($unit_id);
+    });
+  }
+
   private function detailsRequest($reservation_id = self::RESERVATION) {
     $_SERVER['REQUEST_METHOD'] = 'GET';
 
@@ -266,7 +274,7 @@ class ReservationEndpointTest extends TestCase {
   }
 
   /* -------------------------------------------------------------------------
-   * The four dispatchers.
+   * The five dispatchers.
    * ---------------------------------------------------------------------- */
 
   /**
@@ -276,6 +284,7 @@ class ReservationEndpointTest extends TestCase {
   public function testEachDispatcherAcceptsOnlyItsOwnVerb() {
     $cases = [
       'list'    => ['allowed' => 'GET', 'call' => function () { myapi_reservation_dispatch(ReservationEndpointTest::UNIT); }],
+      'eligibility' => ['allowed' => 'GET', 'call' => function () { myapi_reservation_eligibility_dispatch(ReservationEndpointTest::UNIT); }],
       'details' => ['allowed' => 'GET', 'call' => function () { myapi_reservation_details_dispatch(ReservationEndpointTest::RESERVATION); }],
       'create'  => ['allowed' => 'POST', 'call' => function () { myapi_reservation_create_dispatch(); }],
       'cancel'  => ['allowed' => 'PUT', 'call' => function () { myapi_reservation_cancel_dispatch(ReservationEndpointTest::RESERVATION); }],
@@ -299,11 +308,12 @@ class ReservationEndpointTest extends TestCase {
   }
 
   /**
-   * All four require a valid token.
+   * All five require a valid token.
    */
-  public function testAllFourEndpointsRequireAValidToken() {
+  public function testAllFiveEndpointsRequireAValidToken() {
     $requests = [
       'list'    => function () { return $this->listRequest(); },
+      'eligibility' => function () { return $this->eligibilityRequest(); },
       'details' => function () { return $this->detailsRequest(); },
       'cancel'  => function () { return $this->cancelRequest(); },
       'create'  => function () { return $this->createRequest(); },
@@ -1385,14 +1395,81 @@ class ReservationEndpointTest extends TestCase {
     $this->assertTrue(myapi_reservation_check_balance(self::UNIT));
   }
 
+  /* -------------------------------------------------------------------------
+   * GET /units/%/reservation-eligibility.
+   * ---------------------------------------------------------------------- */
+
   /**
-   * Every answer of the four endpoints carries the no-store headers.
+   * The answer is the balance rule, with the error_code of the POST as reason.
+   * $previous FALSE means the unit has no sent receipt.
+   */
+  public function testTheEligibilityAnswersTheBalanceRule() {
+    $allowed = ['can_reserve' => TRUE, 'reason' => NULL];
+    $blocked = ['can_reserve' => FALSE, 'reason' => 'insufficient_balance'];
+    $cases = [
+      'no balance row'            => [NULL, '80.00', 'Enviado', $allowed],
+      'balance zero'              => ['0.00', '80.00', 'Enviado', $allowed],
+      'credit'                    => ['-50.00', '80.00', 'Enviado', $allowed],
+      'debt, previous due'        => ['120.00', '80.00', 'Enviado', $blocked],
+      'debt, previous zero'       => ['120.00', '0.00', 'Enviado', $allowed],
+      'debt, previous credit'     => ['120.00', '-5.00', 'Enviado', $allowed],
+      'debt, no previous row'     => ['120.00', NULL, 'Enviado', $allowed],
+      'debt, receipt not sent'    => ['120.00', '80.00', 'Pendiente', $allowed],
+      'debt, no receipt'          => ['120.00', FALSE, 'Enviado', $allowed],
+    ];
+
+    foreach ($cases as $name => list($balance, $previous, $state, $expected)) {
+      $this->seed();
+      $unit = (object) ['nid' => self::UNIT, 'type' => 'vivienda', 'status' => 1];
+      if ($balance !== NULL) {
+        $unit->field_saldo_actual[LANGUAGE_NONE][0]['value'] = $balance;
+      }
+      myapi_test_node_seed([self::UNIT => $unit]);
+      if ($previous !== FALSE) {
+        $GLOBALS['myapi_test_db']['node'] = [[
+          'nid'                      => '1',
+          'type'                     => 'recibo',
+          'status'                   => '1',
+          'field_vivienda_target_id' => (string) self::UNIT,
+          'field_estado_value'       => $state,
+          'field_periodo_value'      => '2026-06-01',
+          'period_start'             => '2026-06-01',
+          'previous_balance'         => $previous,
+        ]];
+      }
+
+      $result = $this->eligibilityRequest();
+
+      $this->assertSame(200, $result['status'], $name);
+      $this->assertSame($expected, $result['json']['data'], $name);
+      $this->assertSame([], myapi_test_db_writes(), $name);
+    }
+  }
+
+  /**
+   * A foreign unit and a missing one are the same 403, and neither reveals
+   * anything about the unit's balance.
+   */
+  public function testTheEligibilityOfAForeignOrMissingUnitIsTheSame403() {
+    foreach ([46, 999999, 0, 'abc'] as $unit_id) {
+      $this->seed();
+
+      $result = $this->eligibilityRequest($unit_id);
+
+      $this->assertSame(403, $result['status'], (string) $unit_id);
+      $this->assertSame('unit_access_denied', $result['json']['error_code'], (string) $unit_id);
+      $this->assertSame([], myapi_test_db_queries('node'), (string) $unit_id);
+    }
+  }
+
+  /**
+   * Every answer of the reads carries the no-store headers.
    */
   public function testEveryAnswerIsUncacheable() {
     $this->seed([['id' => self::RESERVATION]]);
     myapi_test_node_seed([self::RESERVATION => $this->reservationNode(), self::AREA => $this->areaNode()]);
 
-    foreach ([$this->listRequest(), $this->detailsRequest()] as $result) {
+    foreach ([$this->listRequest(), $this->detailsRequest(), $this->eligibilityRequest()] as $result) {
       $this->assertStringContainsString('no-store', $result['headers']['Cache-Control']);
     }
   }

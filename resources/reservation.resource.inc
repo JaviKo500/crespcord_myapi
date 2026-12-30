@@ -44,6 +44,23 @@ function myapi_reservation_dispatch($unit_id) {
 }
 
 /**
+ * Dispatcher for /api/v1/units/%/reservation-eligibility.
+ *
+ * Routes by HTTP method. Only GET is supported.
+ *
+ * @param int $unit_id  The 'vivienda' nid from the route.
+ */
+function myapi_reservation_eligibility_dispatch($unit_id) {
+  $method = myapi_request_method();
+  if ($method === 'GET') {
+    myapi_reservation_eligibility($unit_id);
+  }
+  else {
+    myapi_error('method_not_allowed', 405);
+  }
+}
+
+/**
  * Dispatcher for /api/v1/reservations.
  *
  * Routes by HTTP method. Only POST is supported (create a reservation); any
@@ -499,6 +516,33 @@ function myapi_reservation_details($reservation_id) {
   $cancel_deadline_minutes = $area ? myapi_reservation_node_value($area, 'field_cancel_deadline_minutes') : NULL;
 
   myapi_respond(['reservation' => myapi_reservation_build_item_from_node($node, $area_title, $area_category, $cancel_deadline_minutes)], 200);
+}
+
+/**
+ * Handles GET /api/v1/units/%/reservation-eligibility.
+ *
+ * Tells whether the unit itself may reserve, so the app can warn before the
+ * user picks an area and a time. Only an early notice: it covers the rules of
+ * the unit (today, the balance) and none of the area's, and
+ * myapi_reservation_create() still validates everything. 'reason' is the
+ * error_code the creation would answer.
+ *
+ * @param int $unit_id  The 'vivienda' nid from the route.
+ */
+function myapi_reservation_eligibility($unit_id) {
+  $row = myapi_auth_require_access_token();
+
+  $unit_id = (int) $unit_id;
+  if (!in_array($unit_id, myapi_unit_related_nids($row->uid))) {
+    myapi_error('unit_access_denied', 403);
+  }
+
+  $can_reserve = myapi_reservation_check_balance($unit_id);
+
+  myapi_respond([
+    'can_reserve' => $can_reserve,
+    'reason'      => $can_reserve ? NULL : 'insufficient_balance',
+  ], 200);
 }
 
 /**

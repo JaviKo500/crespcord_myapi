@@ -306,6 +306,57 @@ curl -i -X GET 'https://host/api/v1/units/21/reservations?status=confirmed&date_
 
 ---
 
+## GET /api/v1/units/{unit_id}/reservation-eligibility
+
+Tells whether the unit may reserve at all, so the app can warn on entering
+Reservations instead of after the user has picked an area, a day and a time.
+Read-only, no parameters.
+
+It is an early notice, not a guarantee: it covers only the rules of the
+**unit** (today, the balance: validation 8 of `POST /api/v1/reservations`
+below). Role, schedule, capacity and active reservation depend on the area and
+are not evaluated. The `POST` validates everything again.
+
+**Authentication:** required (Bearer access token)
+
+**Headers**
+| Header | Value |
+|--------|-------|
+| Authorization | Bearer `<access_token>` |
+
+**Success response (200)**
+
+The unit may reserve:
+```json
+{ "success": true, "data": { "can_reserve": true, "reason": null } }
+```
+
+The unit is blocked:
+```json
+{ "success": true, "data": { "can_reserve": false, "reason": "insufficient_balance" } }
+```
+
+- `reason` is the `error_code` the `POST` would answer, or `null` when
+  `can_reserve` is `true`. It is a key, not a text: the app words the notice.
+  Another unit-level block would be another value, so treat an unknown one as
+  a generic block.
+
+**Possible errors**
+| Code | `error_code` | When |
+|------|--------------|------|
+| 401  | `missing_authorization` | `Authorization` header is absent or malformed. |
+| 401  | `invalid_token` | Access token not found, revoked, expired, or the user no longer exists/is blocked. |
+| 403  | `unit_access_denied` | `unit_id` is not owned/occupied by the authenticated user, or does not exist. Indistinguishable. |
+| 405  | `method_not_allowed` | Any HTTP method other than `GET`. |
+
+**Example:**
+```bash
+curl -i 'https://host/api/v1/units/21/reservation-eligibility' \
+  -H 'Authorization: Bearer <access_token>'
+```
+
+---
+
 ## POST /api/v1/reservations
 
 Creates a `reservation` node for a unit's common area, on behalf of the

@@ -185,6 +185,14 @@ function myapi_menu() {
     'file'             => 'resources/reservation.resource.inc',
   ];
 
+  $items['api/v1/units/%/reservation-eligibility'] = [
+    'page callback'    => 'myapi_reservation_eligibility_dispatch',
+    'page arguments'   => [3],
+    'access callback'  => TRUE,
+    'type'             => MENU_CALLBACK,
+    'file'             => 'resources/reservation.resource.inc',
+  ];
+
   $items['api/v1/reservations'] = [
     'page callback'    => 'myapi_reservation_create_dispatch',
     'page arguments'   => [],
