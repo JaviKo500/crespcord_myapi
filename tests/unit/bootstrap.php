@@ -2417,6 +2417,13 @@ class MyapiTestWriteQuery {
   }
 
   public function condition($field, $value = NULL, $operator = NULL) {
+    // A db_or() / db_and() group, as the scoped read-all UPDATE carries.
+    if ($field instanceof MyapiTestConditionGroup) {
+      $this->conditions[] = ['field' => NULL, 'value' => NULL, 'operator' => 'GROUP', 'group' => $field];
+
+      return $this;
+    }
+
     $this->conditions[] = [
       'field'    => $field,
       'value'    => $value,
@@ -2439,16 +2446,34 @@ class MyapiTestWriteQuery {
    */
   protected function matches(array $row) {
     foreach ($this->conditions as $condition) {
-      $column = $this->column($condition['field']);
-      if (!array_key_exists($column, $row)) {
-        return FALSE;
-      }
-      if (!$this->compare($row[$column], $condition['value'], $condition['operator'])) {
+      if (!$this->matchesCondition($row, $condition)) {
         return FALSE;
       }
     }
 
     return TRUE;
+  }
+
+  /**
+   * Whether one row satisfies one condition, recursing into a group. As strict
+   * as the rest of the write side: an unknown column does not match.
+   */
+  protected function matchesCondition(array $row, array $condition) {
+    if ($condition['operator'] === 'GROUP') {
+      $is_or = $condition['group']->conjunction() === 'OR';
+      foreach ($condition['group']->conditions() as $nested) {
+        if ($this->matchesCondition($row, $nested) === $is_or) {
+          return $is_or;
+        }
+      }
+
+      return !$is_or;
+    }
+
+    $column = $this->column((string) $condition['field']);
+
+    return array_key_exists($column, $row)
+      && $this->compare($row[$column], $condition['value'], $condition['operator']);
   }
 
   protected function compare($actual, $expected, $operator) {

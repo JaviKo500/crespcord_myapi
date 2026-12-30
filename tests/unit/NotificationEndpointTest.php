@@ -873,18 +873,73 @@ class NotificationEndpointTest extends TestCase {
   }
 
   /**
-   * READ-ALL IGNORES THE SCOPE. It is deliberately unscoped: the parameters of
-   * SPEC 26 narrow the LIST, and marking everything read means everything.
-   * Pinned so that adding a scope here becomes a decision.
+   * READ-ALL HONOURS THE SCOPE OF THE LIST. The app's button sits on a list
+   * narrowed to one unit; marking the other home's notices would clear an
+   * "unread" its owner never saw. What the list always shows — global rows,
+   * condominium-wide rows and provider notices — is marked too, so the badge
+   * of the same scope ends at 0.
    */
-  public function testReadAllIgnoresTheCondominiumScope() {
+  public function testReadAllMarksExactlyTheRequestedScope() {
     $this->seed([
-      ['id' => 1, 'condominium' => self::CONDOMINIUM, 'is_read' => 0],
-      ['id' => 2, 'condominium' => self::OTHER_CONDOMINIUM, 'is_read' => 0],
+      ['id' => 1, 'condominium' => self::CONDOMINIUM, 'unit' => self::UNIT],
+      ['id' => 2, 'condominium' => self::CONDOMINIUM, 'unit' => NULL],
+      ['id' => 3, 'condominium' => NULL],
+      ['id' => 4, 'condominium' => self::OTHER_CONDOMINIUM, 'target' => 'service_request_provider', 'provider' => 553],
+      ['id' => 5, 'condominium' => self::CONDOMINIUM, 'unit' => self::OTHER_UNIT],
+      ['id' => 6, 'condominium' => self::OTHER_CONDOMINIUM],
+      ['id' => 7, 'condominium' => self::OTHER_CONDOMINIUM, 'provider' => 553],
+      ['id' => 8, 'uid' => self::OTHER_UID, 'condominium' => self::CONDOMINIUM, 'unit' => self::UNIT],
+      ['id' => 9, 'uid' => self::OTHER_UID, 'condominium' => NULL],
+      ['id' => 10, 'uid' => self::OTHER_UID, 'condominium' => self::OTHER_CONDOMINIUM, 'target' => 'service_request_provider'],
     ]);
-    $_GET = ['condominium' => (string) self::CONDOMINIUM];
+    $_GET = ['condominium' => (string) self::CONDOMINIUM, 'unit' => (string) self::UNIT];
 
-    $this->assertSame(['marked' => 2], $this->readAllRequest()['json']['data']);
+    $this->assertSame(4, $this->listRequest()['json']['data']['unread_count']);
+    $this->assertSame(['marked' => 4], $this->readAllRequest()['json']['data']);
+
+    foreach ([1, 2, 3, 4] as $id) {
+      $this->assertSame('1', (string) $this->storedRow($id)['is_read'], 'in scope: ' . $id);
+    }
+    foreach ([5, 6, 7, 8, 9, 10] as $id) {
+      $this->assertSame('0', (string) $this->storedRow($id)['is_read'], 'out of scope: ' . $id);
+      $this->assertNull($this->storedRow($id)['read_at'], 'out of scope: ' . $id);
+    }
+
+    $this->assertSame(0, $this->listRequest()['json']['data']['unread_count']);
+  }
+
+  /**
+   * A condominium with no unit — or with a malformed one — covers all its
+   * units, as in the list.
+   */
+  public function testReadAllWithoutAUnitCoversTheWholeCondominium() {
+    foreach ([[], ['unit' => 'abc'], ['unit' => '0']] as $extra) {
+      $this->seed([
+        ['id' => 1, 'condominium' => self::CONDOMINIUM, 'unit' => self::UNIT],
+        ['id' => 2, 'condominium' => self::CONDOMINIUM, 'unit' => self::OTHER_UNIT],
+        ['id' => 3, 'condominium' => self::OTHER_CONDOMINIUM],
+      ]);
+      $_GET = ['condominium' => (string) self::CONDOMINIUM] + $extra;
+
+      $this->assertSame(['marked' => 2], $this->readAllRequest()['json']['data'], json_encode($extra));
+      $this->assertSame('0', (string) $this->storedRow(3)['is_read'], json_encode($extra));
+    }
+  }
+
+  /**
+   * No valid condominium means no scope: everything is marked, and a unit on
+   * its own is ignored.
+   */
+  public function testReadAllWithoutAValidCondominiumMarksEverything() {
+    foreach ([[], ['unit' => (string) self::UNIT], ['condominium' => 'abc'], ['condominium' => '-1']] as $params) {
+      $this->seed([
+        ['id' => 1, 'condominium' => self::CONDOMINIUM, 'unit' => self::OTHER_UNIT],
+        ['id' => 2, 'condominium' => self::OTHER_CONDOMINIUM],
+      ]);
+      $_GET = $params;
+
+      $this->assertSame(['marked' => 2], $this->readAllRequest()['json']['data'], json_encode($params));
+    }
   }
 
   /* -------------------------------------------------------------------------

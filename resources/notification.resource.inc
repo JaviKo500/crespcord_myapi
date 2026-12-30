@@ -7,7 +7,7 @@
  * Endpoints (all authenticated; a user only ever sees or touches its own rows):
  *   GET  /api/v1/notifications            paginated inbox + unread_count
  *   PUT  /api/v1/notifications/%/read     mark one as read (idempotent)
- *   PUT  /api/v1/notifications/read-all   mark every unread as read
+ *   PUT  /api/v1/notifications/read-all   mark every unread in scope as read
  */
 
 module_load_include('inc', 'myapi', 'includes/myapi.request');
@@ -95,11 +95,7 @@ function myapi_notification_list() {
 
   $unread_only = isset($_GET['unread']) && $_GET['unread'] === '1';
 
-  // Condominium/unit scope: both lax. Only a positive integer counts; anything
-  // else is treated as absent. Unit is meaningless without a condominium, so it
-  // is ignored when condominium is absent.
-  $condominium = myapi_parse_optional_id_param('condominium');
-  $unit = $condominium !== NULL ? myapi_parse_optional_id_param('unit') : NULL;
+  list($condominium, $unit) = myapi_notification_scope_params();
 
   // Total of the current (possibly filtered) set, for pagination.
   $count_query = db_select('myapi_notifications', 'n')->condition('uid', $uid);
@@ -200,26 +196,52 @@ function myapi_notification_mark_read($id) {
 /**
  * Handles PUT /api/v1/notifications/read-all.
  *
- * Marks every unread notification of the user as read and reports how many were
- * marked (0 if there were none).
+ * Marks the user's unread notifications as read and reports how many were marked
+ * (0 if there were none). Takes the same optional query params as the list:
+ *   - condominium optional condominium scope. Absent/invalid => every unread
+ *                 notification of the user (back-compat).
+ *   - unit        optional unit scope; only honoured when condominium is present.
+ *
+ * The scope is the one of the list, so after this call the unread_count of a
+ * GET with the same params is 0 and what the user has not seen stays unread.
  */
 function myapi_notification_mark_all_read() {
   $auth = myapi_auth_require_access_token();
   $uid = $auth->uid;
 
-  $marked = db_update('myapi_notifications')
+  list($condominium, $unit) = myapi_notification_scope_params();
+
+  $update = db_update('myapi_notifications')
     ->fields(['is_read' => 1, 'read_at' => REQUEST_TIME])
     ->condition('uid', $uid)
-    ->condition('is_read', 0)
-    ->execute();
+    ->condition('is_read', 0);
+  myapi_notification_apply_scope($update, $condominium, $unit);
+  $marked = $update->execute();
 
   myapi_respond(['marked' => (int) $marked], 200, 'notifications_marked_read');
 }
 
 /**
+ * Reads the condominium/unit scope from the query string.
+ *
+ * Both are lax: only a positive integer counts, anything else is treated as
+ * absent. A unit is meaningless without a condominium, so it is ignored when
+ * the condominium is absent.
+ *
+ * @return array  [condominium nid or NULL, unit nid or NULL].
+ */
+function myapi_notification_scope_params() {
+  $condominium = myapi_parse_optional_id_param('condominium');
+  $unit = $condominium !== NULL ? myapi_parse_optional_id_param('unit') : NULL;
+
+  return [$condominium, $unit];
+}
+
+/**
  * Applies the condominium/unit scope filter to a notifications query.
  *
- * Shared by the data, total and unread-count queries so the three always agree.
+ * Shared by the data, total and unread-count queries and by the read-all UPDATE,
+ * so the four always agree.
  * The visibility rules (a notification with no context is broader, not hidden):
  *   - A row with condominium_id NULL is always visible (global notification),
  *     regardless of the requested scope.
@@ -250,7 +272,7 @@ function myapi_notification_mark_all_read() {
  * and the full inbox is returned (back-compatible with callers that never send
  * the parameter).
  *
- * @param SelectQuery $query        The query to constrain (modified in place).
+ * @param SelectQuery|UpdateQuery $query  The query to constrain, in place.
  * @param int|null    $condominium  Requested condominium nid, or NULL for none.
  * @param int|null    $unit         Requested unit nid, or NULL for none.
  */

@@ -238,7 +238,8 @@ does not exist.
 
 ## PUT /api/v1/notifications/read-all
 
-Marks every unread notification of the user as read.
+Marks the user's unread notifications as read: all of them, or only those of the
+condominium/unit the app is showing.
 
 **Authentication:** required (Bearer access token)
 
@@ -246,6 +247,20 @@ Marks every unread notification of the user as read.
 | Header | Value |
 |--------|-------|
 | Authorization | Bearer `<access_token>` |
+
+**Query parameters** (both optional; there is no request body)
+| Param | Default | Notes |
+|-------|---------|-------|
+| `condominium` | absent = every unread notification | Positive-integer condominium nid. Any other value counts as absent (no `422`). |
+| `unit` | absent | Positive-integer unit (vivienda) nid. Only honoured when `condominium` is present and valid; ignored otherwise. |
+
+The scope is exactly the one of `GET /api/v1/notifications` (see
+"Condominium/unit scope" above). With
+`PUT /api/v1/notifications/read-all?condominium=333&unit=123`, notifications with
+no condominium, condominium-wide ones and provider notices are marked too;
+another unit's or another condominium's stay unread. The `unread_count` of a
+`GET` with the same parameters is then `0`, unless a new notification arrived in
+between.
 
 **Success response (200)**
 ```json
@@ -256,7 +271,8 @@ Marks every unread notification of the user as read.
 }
 ```
 
-- `marked` is how many rows were flipped to read (`0` if there were none).
+- `marked` is how many rows of that scope were flipped to read (`0` if there
+  were none).
 
 **Possible errors**
 | Code | When |
