@@ -43,6 +43,9 @@
  *       'name' => string, 'ruc' => string, 'phone' => string,
  *       'address' => string, 'logo_path' => string|NULL (local readable path),
  *     ],
+ *     'company' => [
+ *       'logo_path' => string|NULL (local readable path),
+ *     ],
  *     'payer' => [
  *       'first_name' => string, 'last_name' => string,
  *       'document_number' => string, 'email' => string,
@@ -145,6 +148,7 @@ function myapi_payment_receipt_pdf_data($receipt_id) {
       'status'        => myapi_payment_receipt_pdf_text(isset($receipt->status) ? $receipt->status : ''),
     ],
     'condominium' => $condominium_data,
+    'company'     => ['logo_path' => myapi_payment_receipt_pdf_company_logo_path()],
     'payer'       => $payer,
     'payment'     => $payment_data,
   ];
@@ -399,6 +403,21 @@ function myapi_payment_receipt_pdf_logo_path($condominium) {
 }
 
 /**
+ * Local readable path of the CrespCord logo, or NULL.
+ *
+ * The logo of the managing company, the same one the fee mails carry. It is
+ * versioned in the module (assets/crespcord-logo.jpg), so the receipt depends
+ * neither on the network nor on a file uploaded to the site.
+ *
+ * @return string|NULL
+ */
+function myapi_payment_receipt_pdf_company_logo_path() {
+  $path = dirname(__DIR__) . '/assets/crespcord-logo.jpg';
+
+  return myapi_payment_receipt_pdf_drawable_logo($path) ? $path : NULL;
+}
+
+/**
  * Whether GD can actually decode the image (no warning, returns bool).
  */
 function myapi_payment_receipt_pdf_image_loadable($path, $mime) {
@@ -455,7 +474,7 @@ function myapi_payment_receipt_pdf_render($receipt_id) {
  * Draws the receipt with TCPDF. Pure: no database access.
  *
  * A4 portrait, Spanish, single page. Missing optional text prints "S/N"; a
- * missing condominium logo leaves a blank slot; nothing here throws for
+ * missing condominium or company logo is left out; nothing here throws for
  * absent data. TCPDF is loaded with require_once inside this function, from
  * drupal_get_path('module', 'myapi') . '/lib/tcpdf/tcpdf.php'.
  *
@@ -470,6 +489,7 @@ function myapi_payment_receipt_pdf_build(array $data) {
   // --- Normalize input (every text a string; absent -> '') ---------------
   $receipt = isset($data['receipt']) && is_array($data['receipt']) ? $data['receipt'] : [];
   $condominium = isset($data['condominium']) && is_array($data['condominium']) ? $data['condominium'] : [];
+  $company = isset($data['company']) && is_array($data['company']) ? $data['company'] : [];
   $payer = isset($data['payer']) && is_array($data['payer']) ? $data['payer'] : [];
   $payment = isset($data['payment']) && is_array($data['payment']) ? $data['payment'] : [];
 
@@ -592,24 +612,43 @@ function myapi_payment_receipt_pdf_build(array $data) {
   $pdf->MultiCell($name_w, 3.6, 'RUC: ' . $t($condominium, 'ruc') . '  ·  Tel.: ' . $t($condominium, 'phone'), 0, 'L', FALSE, 1, $name_x, $cy, TRUE, 0, FALSE, TRUE, 3.6, 'T', FALSE);
   $pdf->MultiCell($name_w, 3.6, 'Dirección: ' . $t($condominium, 'address'), 0, 'L', FALSE, 1, $name_x, $cy + 3.8, TRUE, 0, FALSE, TRUE, 7.2, 'T', FALSE);
 
+  // ------------------------------------------------- header right: company
+  // The CrespCord logo in the top right corner, with the number below it. It
+  // pushes the number, the card and the tables down; without a usable logo
+  // nothing moves.
+  $company_logo = isset($company['logo_path']) ? $company['logo_path'] : NULL;
+  $shift = 0.0;
+  if (myapi_payment_receipt_pdf_drawable_logo($company_logo)) {
+    $logo_w = 27.0;
+    try {
+      // Same @ and fitbox as the condominium logo; 'RM' aligns it right.
+      @$pdf->Image($company_logo, $right - $logo_w, 11, $logo_w, 16, '', '', '', TRUE, 300, '', FALSE, FALSE, 0, 'RM', FALSE, FALSE);
+      $shift = 16.0;
+    }
+    catch (Throwable $e) {
+      // An image TCPDF cannot draw is left out, do not fail.
+    }
+  }
+
   // ------------------------------------------------- header right: number
   $rw = 60.0;
   $rx = $right - $rw;
-  myapi_payment_receipt_pdf_caps($pdf, $rx, $head_y, $rw, 'COMPROBANTE DE PAGO', 'R', $c['ink_soft']);
+  $number_y = $head_y + $shift;
+  myapi_payment_receipt_pdf_caps($pdf, $rx, $number_y, $rw, 'COMPROBANTE DE PAGO', 'R', $c['ink_soft']);
 
   $pdf->SetTextColorArray($c['ink']);
   $pdf->SetFont('dejavusans', 'B', 16);
-  $pdf->SetXY($rx, $head_y + 4);
+  $pdf->SetXY($rx, $number_y + 4);
   $pdf->Cell($rw, 8, 'N.º ' . myapi_payment_receipt_number_label($number), 0, 1, 'R');
 
   $period = myapi_payment_receipt_pdf_text(isset($payment['period']) ? $payment['period'] : '');
-  myapi_payment_receipt_pdf_label_value_right($pdf, $rx, $head_y + 13, $rw, 'Período: ', myapi_payment_receipt_pdf_or_dash($period), $c);
+  myapi_payment_receipt_pdf_label_value_right($pdf, $rx, $number_y + 13, $rw, 'Período: ', myapi_payment_receipt_pdf_or_dash($period), $c);
   if ($version >= 2) {
-    myapi_payment_receipt_pdf_label_value_right($pdf, $rx, $head_y + 17, $rw, 'Versión: ', (string) $version, $c);
+    myapi_payment_receipt_pdf_label_value_right($pdf, $rx, $number_y + 17, $rw, 'Versión: ', (string) $version, $c);
   }
 
   // ------------------------------------------------------------ amount card
-  $card_y = 46.0;
+  $card_y = 46.0 + $shift;
   $card_h = 34.0;
   $split = 100.0;
   $pdf->RoundedRect($left, $card_y, $width, $card_h, 2.5, '1111', 'D', ['width' => 0.25, 'color' => $c['border']]);
@@ -639,7 +678,7 @@ function myapi_payment_receipt_pdf_build(array $data) {
   // ------------------------------------------------------- the two tables
   $col_gap = 8.0;
   $col_w = ($width - $col_gap) / 2;
-  $table_y = 91.0;
+  $table_y = 91.0 + $shift;
   $owner_rows = [
     ['Nombre', myapi_payment_receipt_pdf_or_dash(trim($first . ' ' . $last))],
     ['Identificación', $t($payer, 'document_number')],

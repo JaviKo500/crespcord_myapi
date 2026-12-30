@@ -76,7 +76,7 @@ file_put_contents($some_private_path, $pdf_bytes); // storing it is point 3, not
 
 `myapi_payment_receipt_pdf_data()` returns exactly this; `myapi_payment_receipt_pdf_build()`
 accepts it. **Every text value is a `string`, never `NULL`; absent data is
-`''`.** Only `logo_path` is `string|NULL`; `number`/`version` are ints.
+`''`.** Only the two `logo_path` are `string|NULL`; `number`/`version` are ints.
 
 ```php
 [
@@ -94,6 +94,9 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
     'phone'     => '',                       // field_telefono
     'address'   => '',                       // field_direccion
     'logo_path' => NULL,                     // local readable path or NULL
+  ],
+  'company' => [
+    'logo_path' => '/…/assets/crespcord-logo.jpg', // local readable path or NULL
   ],
   'payer' => [                                // verbatim from billing_snapshot
     'first_name' => '…', 'last_name' => '…', 'document_number' => '…',
@@ -146,6 +149,10 @@ accepts it. **Every text value is a `string`, never `NULL`; absent data is
   or `image/jpeg`. A corrupt/unreadable image counts as no logo; the
   document is still generated. Size is fixed in the template; a huge image is
   scaled down.
+- **`company.logo_path`.** The CrespCord logo, versioned in the module as
+  `assets/crespcord-logo.jpg` (a copy of the one the fee mails carry). `NULL`
+  when it cannot be read: the document is generated without it and the number,
+  the card and the tables move up 16 mm.
 - **`version`.** "Versión: N" prints only when `version >= 2`.
 - **`status`.** Only `voided` changes the drawing (the watermark below). Any
   other value, or none, draws the regular receipt.
@@ -180,7 +187,8 @@ One page, drawn with TCPDF primitives (`Rect`, `RoundedRect`, `Line`,
   slot; beside it the condominium name (bold, up to 2 lines), then
   "RUC: … · Tel.: …" and "Dirección: …" in small grey text. With no usable
   logo there is no slot and the name starts at the left margin.
-- **Header right:** "COMPROBANTE DE PAGO" (small letter-spaced caps),
+- **Header right:** the CrespCord logo in the corner (27 × 16 mm) and, below
+  it, "COMPROBANTE DE PAGO" (small letter-spaced caps),
   **"N.º 000277"** (number zero-padded to 6), "Período: **Julio 2026**",
   and "Versión: **N**" only when `version >= 2`.
 - **Amount card:** left half on a light fill with "VALOR PAGADO",
@@ -266,7 +274,9 @@ unknown `id`; `RuntimeException` missing `pagos` / `condominio` /
 `billing_snapshot` invalid-or-missing-key; `barcode`; `2026-07-03 →
 Julio 2026`; no date → `''/''`; `field_valor 125.5 → 125.50`; empty
 condominium → `''` never `NULL`; `logo_path` `NULL` no-logo / nonexistent /
-non-PNG-JPEG. Drawing half: output starts `%PDF-` with full and with
+non-PNG-JPEG; `company.logo_path` is the module's asset. Drawing half: the
+company logo is embedded, and left out without failing when missing or
+corrupt; output starts `%PDF-` with full and with
 all-optional-empty `$data`; metadata title `Comprobante de pago 277`; creator
 `myapi`; `—`; amount in words; date formats; `version=2`; single page; no `Warning`/`Notice`/`Deprecated`
 (warnings-as-errors). Watermark (SPEC 145): `receipt.status` in the data; a

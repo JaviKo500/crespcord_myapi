@@ -414,6 +414,42 @@ class PaymentReceiptPdfTest extends TestCase {
     $this->assertStringStartsWith('%PDF-', $sparse);
   }
 
+  public function testDataCarriesTheCompanyLogoOfTheModule(): void {
+    $data = myapi_payment_receipt_pdf_data($this->seedValidScenario());
+    $this->assertSame(
+      realpath(__DIR__ . '/../../assets/crespcord-logo.jpg'),
+      realpath((string) $data['company']['logo_path'])
+    );
+  }
+
+  public function testCompanyLogoIsEmbeddedInOnePage(): void {
+    $data = $this->completeData();
+    $this->assertStringNotContainsString('/Subtype /Image', myapi_payment_receipt_pdf_build($data));
+
+    $data['company'] = ['logo_path' => myapi_payment_receipt_pdf_company_logo_path()];
+    $pdf = myapi_payment_receipt_pdf_build($data);
+    $this->assertStringContainsString('/Subtype /Image', $pdf);
+    $this->assertSame(1, preg_match_all('#/Type /Page\b(?!s)#', $pdf));
+    $this->assertTrue(self::pdfDrawsText($pdf, 'COMPROBANTE DE PAGO'));
+  }
+
+  public function testUnusableCompanyLogoIsLeftOut(): void {
+    $corrupt = tempnam(sys_get_temp_dir(), 'myapi_logo');
+    file_put_contents($corrupt, 'not an image');
+    try {
+      foreach ([NULL, '/does/not/exist.jpg', $corrupt] as $path) {
+        $data = $this->completeData();
+        $data['company'] = ['logo_path' => $path];
+        $pdf = myapi_payment_receipt_pdf_build($data);
+        $this->assertStringStartsWith('%PDF-', $pdf);
+        $this->assertStringNotContainsString('/Subtype /Image', $pdf);
+      }
+    }
+    finally {
+      unlink($corrupt);
+    }
+  }
+
   public function testBuildIsSinglePageA4(): void {
     // Can't introspect pages from raw bytes cheaply; assert a single %PDF-
     // document was produced and nothing threw. Page count is checked in the

@@ -15,7 +15,8 @@ Es el documento que respalda un pago verificado. **Nadie lo crea a mano**: se em
 ![PDF de un comprobante de pago](../assets/comprobante_pdf.png)
 
 - **Datos del condominio**: logo, nombre, RUC, teléfono y dirección (ver [Datos del condominio](#datos-del-condominio)).
-- **N.º**: el número del comprobante. Cada condominio lleva su propia numeración: *000001*, *000002*… Debajo sale el **Período** (el mes del pago).
+- **Logo de Crespcord**: sale arriba a la derecha en todos los comprobantes. Es fijo: no hay que subirlo ni configurarlo.
+- **N.º**: el número del comprobante, debajo del logo de Crespcord. Cada condominio lleva su propia numeración: *000001*, *000002*… Debajo sale el **Período** (el mes del pago).
 - **Valor pagado**, en números y en letras, y la **Fecha de pago**.
 - **Datos del propietario**: a nombre de quién sale el comprobante (ver [De dónde salen los datos del pagador](#de-dónde-salen-los-datos-del-pagador)). En el PDF, la cédula o RUC se llama *Identificación* y el correo, *Email*.
 - **Datos de la transacción**: fecha de pago, forma de pago, banco, referencia y **Código del comprobante**. Este código corto (por ejemplo, *16533-30*) es el mismo que aparece bajo el código de barras. Sirve para identificar el comprobante, pero **no** es el código de seguridad y **no** sirve para verificarlo.
