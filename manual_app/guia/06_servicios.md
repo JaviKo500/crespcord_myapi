@@ -9,14 +9,14 @@ En esta sección pides trabajos a proveedores, como jardinería, carpintería, l
 3. **Aceptas** la que prefieras y coordinas el trabajo por **chat**.
 4. Al terminar, **finalizas y calificas** al proveedor.
 
-## Pantalla Proveedores
+## Pantalla Servicios
 
 **Cómo acceder**
 Pulsa **Servicios** en la barra inferior, o la franja **¿Quieres un servicio para tu hogar?** de Inicio.
 
 **Interfaz**
 
-<img src="../assets/servicios.png" alt="Pantalla Proveedores" width="280"> <img src="../assets/servicios_categorias.png" alt="Categorías y destacados" width="280">
+<img src="../assets/servicios.png" alt="Pantalla Servicios" width="280"> <img src="../assets/servicios_categorias.png" alt="Categorías y destacados" width="280">
 
 1. **Mis solicitudes · Recientes**: tus últimas solicitudes con su estado (*Solicitada*, *Asignada*…). **Ver todo** abre el historial.
 2. **Categorías**: buscador y tarjetas de categoría. El número de cada tarjeta indica cuántos proveedores activos tiene.
@@ -67,7 +67,7 @@ Toca una categoría.
 5. Pulsa **Enviar solicitud**.
 
 **Resultado**
-Aparece **¡Solicitud enviada!** con el seguimiento: *Solicitud recibida → Ofertas de proveedores → Asignación de proveedor → Servicio completado*. Puedes ir a **Ver solicitud**, **Ver mis solicitudes** o **Volver a proveedores**.
+Aparece **¡Solicitud enviada!** con el seguimiento: *Solicitud recibida → Ofertas de proveedores → Asignación de proveedor → Servicio completado*. Puedes ir a **Ver solicitud**, **Ver mis solicitudes** o **Volver a Servicios**.
 
 <img src="../assets/solicitud_enviada.png" alt="Solicitud enviada" width="280"> <img src="../assets/solicitud_detalle.png" alt="Detalle de la solicitud recién creada" width="280">
 

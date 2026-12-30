@@ -14,11 +14,11 @@ Es la pantalla que aparece al iniciar sesión. Desde cualquier otra sección, pu
 
 <img src="../assets/inicio.png" alt="Pantalla de inicio, parte superior" width="280"> <img src="../assets/inicio_abajo.png" alt="Pantalla de inicio, parte inferior" width="280">
 
-1. **Campana** (arriba a la derecha): abre tus [notificaciones](#notificaciones). El número rojo indica cuántas tienes pendientes.
+1. **Campana** (arriba a la derecha): abre tus [notificaciones](#notificaciones). El número rojo indica cuántas tienes sin leer en la unidad activa. Si son más de 99, muestra **99+**.
 2. **Tarjeta de la vivienda**: muestra el condominio y la unidad activa. Púlsala para [cambiar de unidad](#cambiar-de-unidad).
 3. **Saldo total por pagar** y botón **Registrar pago**: lleva al [registro de un pago](03_alicuotas_y_pagos.md#registrar-un-pago).
 4. **Reservar · Áreas comunales**: abre [Reservas](04_reservas.md).
-5. **Reclamos · Reporta o sigue**: abre [Reclamos y requerimientos](05_reclamos.md).
+5. **Reclamos · Reporta o sigue**: abre [Reclamos](05_reclamos.md).
 6. **Mis pagos · Últimos registrados**: tus pagos más recientes con su estado (por ejemplo, *En revisión*, *Completado* o *Anulado*). **Ver todo** abre el historial completo.
 7. **¿Quieres un servicio para tu hogar?**: acceso directo a [Servicios](06_servicios.md).
 
@@ -61,6 +61,7 @@ Pulsa la **campana** de la cabecera.
 
 1. Cada aviso muestra el tipo (por ejemplo *Reclamo recibido* o *Nueva oferta recibida*), un resumen y la fecha y hora.
 2. El **punto rojo** de la derecha indica que el aviso no está leído.
+3. El **doble check** de la cabecera marca todos los avisos como leídos. Solo aparece si hay alguno sin leer.
 
 **Cómo utilizarla**
 
@@ -69,6 +70,9 @@ Pulsa la **campana** de la cabecera.
 
 **Resultado**
 Al abrirlo, el aviso se marca como leído y desaparece su punto rojo.
+
+**Marcar todas como leídas**
+Pulsa el **doble check** de la cabecera. Desaparecen todos los puntos rojos y el número de la campana. Los avisos siguen en la lista, y los que son solo de otra de tus viviendas continúan sin leer.
 
 ### Avisos en el teléfono
 

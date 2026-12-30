@@ -1,6 +1,6 @@
 [← Reservas](04_reservas.md) · [Índice](../USER_GUIDE.md) · [Siguiente: Servicios →](06_servicios.md)
 
-# 5. Reclamos y requerimientos
+# 5. Reclamos
 
 ## Lista de reclamos
 
@@ -10,27 +10,27 @@ Para informar a la administración de un problema (un **reclamo**) o pedirle alg
 **Cómo acceder**
 
 - Desde **Inicio**, con la tarjeta **Reclamos · Reporta o sigue**.
-- Desde **Cuenta**, con **Reclamos y requerimientos**.
+- Desde **Cuenta**, con **Reclamos**.
 
 **Interfaz**
 
-<img src="../assets/reclamos.png" alt="Lista de reclamos y solicitudes" width="280">
+<img src="../assets/reclamos.png" alt="Lista de reclamos" width="280">
 
-1. **Enviar reclamo o sugerencia** (o el **+** de la cabecera): crea una gestión nueva.
+1. **Enviar reclamo** (o el **+** de la cabecera): crea una gestión nueva.
 2. Pestañas **Activos**, **Resueltos** y **Todos**.
 3. Cada gestión muestra el título, el tipo (*Reclamo* o *Requerimiento*), la visibilidad (*Privado* o *Público*), el código (*REC-…*), la fecha y el estado (por ejemplo, **Recibido**).
 
 ## Enviar un reclamo
 
 **Cómo acceder**
-En la lista de reclamos, pulsa **Enviar reclamo o sugerencia**.
+En la lista de reclamos, pulsa **Enviar reclamo**.
 
 **Interfaz**
 
 <img src="../assets/reclamo_nuevo.png" alt="Formulario Nuevo reclamo" width="280"> <img src="../assets/reclamo_nuevo_lleno.png" alt="Formulario Nuevo reclamo completo" width="280">
 
 1. **Paso 1 · Tipo de gestión**: *Reclamo* o *Requerimiento*.
-2. **Paso 2 · Visibilidad**:
+2. **Paso 2 · Visibilidad**: ninguna viene elegida; tienes que escoger una para poder enviar.
    - **Pública**: todos los propietarios del condominio podrán verla, incluidas las imágenes y los archivos adjuntos.
    - **Privada**: solo la verás tú; no aparecerá para el resto de propietarios.
 3. **Paso 3 · Cuéntanos qué pasa**: **Título** y **Descripción** (hasta 400 caracteres).

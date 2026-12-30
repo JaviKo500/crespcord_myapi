@@ -77,30 +77,30 @@ Pulsa **Registrar pago** en la tarjeta *Saldo total por pagar* de **Inicio** o d
 
 **Interfaz**
 
-<img src="../assets/pago_resumen.png" alt="Pantalla Pago de alícuota" width="280"> <img src="../assets/pago_formulario.png" alt="Formulario Registrar pago vacío" width="280">
+<img src="../assets/pago_formulario.png" alt="Pantalla Pago de alícuota con el formulario vacío" width="280">
 
 1. **Total a pagar**: tu saldo pendiente.
 2. **Aviso informativo**: recuerda que primero debes hacer la transferencia o el depósito.
-3. **Registrar pago**: abre el formulario *Datos del comprobante*, con estos campos:
+3. **Datos del comprobante**: el formulario del pago, con estos campos:
    - **Valor que pagas**: viene relleno con el total, pero puedes cambiarlo.
-   - **Forma de pago** y **Banco**.
+   - **Forma de pago** y **Banco**. Con *Efectivo* no se pide el banco.
    - **Número de referencia** del comprobante.
-   - **Adjuntar comprobante**: PDF, JPG o PNG (opcional).
+   - **Adjuntar comprobante**: PDF, JPG o PNG. **Es obligatorio.**
+4. **Recibo a nombre de**: los datos con los que se emite el recibo. **Cambiar** permite elegir otros.
 
 **Cómo utilizarla**
 
-1. Pulsa **Registrar pago**.
-2. Revisa el **Valor que pagas**. Si pagas menos del total, aparece el aviso amarillo *«Abono parcial: quedará un saldo pendiente de …»*.
-3. Elige la **Forma de pago**: Cheque, Depósito, Efectivo o Transferencia.
+1. Revisa el **Valor que pagas**. Si pagas menos del total, aparece el aviso amarillo *«Abono parcial: quedará un saldo pendiente de …»*.
+2. Elige la **Forma de pago**: Cheque, Depósito, Efectivo o Transferencia.
 
    <img src="../assets/pago_forma_de_pago.png" alt="Lista de formas de pago" width="280">
 
-4. Elige el **Banco** y escribe el **Número de referencia**.
-5. Pulsa **Adjuntar comprobante** y selecciona el archivo. Su nombre aparece en verde dentro del formulario.
+3. Elige el **Banco** y escribe el **Número de referencia**.
+4. Pulsa **Adjuntar comprobante** y selecciona el archivo. Su nombre aparece en verde dentro del formulario.
 
    <img src="../assets/pago_formulario_lleno.png" alt="Formulario de pago completo" width="280">
 
-6. Pulsa **Confirmar registro**.
+5. Pulsa **Confirmar registro**. Si falta algún dato, la app lo señala en rojo debajo del campo.
 
 **Resultado**
 Aparece la pantalla **¡Pago registrado!** con el seguimiento del pago: *Pago registrado → En revisión → Pago confirmado*. Pulsa **Listo** para volver.
