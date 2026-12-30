@@ -308,6 +308,41 @@ function myapi_payment_is_recompletion($node) {
 }
 
 /**
+ * Locks a node's balance and returns its current committed value.
+ *
+ * Must run inside a transaction (node_save() opens it before presave): the
+ * lock lasts until it ends, so a second verification on the same unit or
+ * condominium waits here instead of overwriting the first one's balance.
+ *
+ * The value must be the one read here, never the one node_load() gives: under
+ * REPEATABLE READ a plain SELECT keeps answering the snapshot taken before the
+ * wait. A locking read answers the latest committed row. The {node} row is
+ * locked first because a node with no stored balance has no field row to lock.
+ *
+ * @param int $nid  The node that holds the balance.
+ * @param string $field  The balance field name.
+ *
+ * @return float  The balance; 0 when there is none.
+ */
+function myapi_payment_lock_balance($nid, $field) {
+  db_select('node', 'n')
+    ->fields('n', ['nid'])
+    ->condition('n.nid', (int) $nid)
+    ->forUpdate()
+    ->execute()
+    ->fetchField();
+
+  return (float) db_select('field_data_' . $field, 'b')
+    ->fields('b', [$field . '_value'])
+    ->condition('b.entity_type', 'node')
+    ->condition('b.entity_id', (int) $nid)
+    ->condition('b.deleted', 0)
+    ->forUpdate()
+    ->execute()
+    ->fetchField();
+}
+
+/**
  * Applies the verification workflow to a 'pagos' node in presave.
  *
  * Validates the preconditions and, only if they all pass, discounts the amount
@@ -345,16 +380,20 @@ function myapi_payment_apply_verification($node) {
     return;
   }
 
+  // Lock both balances before touching either, always unit first and then
+  // condominium (the order the legacy Rules write them in), so two
+  // simultaneous verifications queue up instead of losing one amount.
+  $saldo = myapi_payment_lock_balance($vivienda_nid, 'field_saldo_actual');
+  $caja = myapi_payment_lock_balance($condominio_nid, 'field_saldo_caja');
+
   // Discount the amount from the unit balance (NULL treated as 0) and save it
   // as a new revision.
-  $saldo = (float) myapi_payment_field_value($vivienda, 'field_saldo_actual');
   $vivienda->field_saldo_actual[LANGUAGE_NONE][0]['value'] = $saldo - (float) $amount;
   $vivienda->revision = 1;
   node_save($vivienda);
 
   // Add the amount to the condominium cash balance (NULL treated as 0) and save
   // it as a new revision.
-  $caja = (float) myapi_payment_field_value($condominio, 'field_saldo_caja');
   $condominio->field_saldo_caja[LANGUAGE_NONE][0]['value'] = $caja + (float) $amount;
   $condominio->revision = 1;
   node_save($condominio);

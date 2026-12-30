@@ -129,6 +129,18 @@ class PaymentWorkflowTest extends TestCase {
   }
 
   /**
+   * The balances as stored in the field tables, where the locking read looks.
+   * Adds to the fixture database instead of replacing it.
+   */
+  private function seedBalances($unit_balance, $cash) {
+    $row = function ($nid, $column, $value) {
+      return ['entity_type' => 'node', 'entity_id' => $nid, 'deleted' => 0, $column => $value];
+    };
+    $GLOBALS['myapi_test_db']['field_data_field_saldo_actual'] = $unit_balance === NULL ? [] : [$row(self::UNIT, 'field_saldo_actual_value', $unit_balance)];
+    $GLOBALS['myapi_test_db']['field_data_field_saldo_caja'] = $cash === NULL ? [] : [$row(self::CONDOMINIUM, 'field_saldo_caja_value', $cash)];
+  }
+
+  /**
    * The unit and its condominium, with their balances.
    */
   private function seedBuilding($unit_balance = '500.00', $cash = '1000.00', array $overrides = []) {
@@ -157,6 +169,7 @@ class PaymentWorkflowTest extends TestCase {
       self::UNIT        => $unit,
       self::CONDOMINIUM => $condominium,
     ]);
+    $this->seedBalances($unit_balance, $cash);
     myapi_test_write_reset();
     $GLOBALS['myapi_test_db_writes'] = [];
     myapi_test_queue_reset();
@@ -429,6 +442,26 @@ class PaymentWorkflowTest extends TestCase {
     $this->assertSame(1, $unit->revision, 'the unit is saved as a new revision');
     $this->assertSame(1, $condominium->revision);
     $this->assertSame(MYAPI_PAYMENT_STATUS_COMPLETED, $node->field_estado_pago[LANGUAGE_NONE][0]['value']);
+  }
+
+  /**
+   * The balances come from the locking read, not from the loaded nodes, which
+   * may be older than a verification that has just committed. Unit first, then
+   * condominium: a fixed order, so two verifications cannot deadlock on them.
+   */
+  public function testTheBalancesComeFromTheLockingRead() {
+    $this->seedBuilding('500.00', '1000.00');
+    $this->seedBalances('400.00', '1100.00');
+    $GLOBALS['myapi_test_db_locks'] = [];
+
+    myapi_payment_apply_verification($this->payment(MYAPI_PAYMENT_STATUS_TRIGGER, ['amount' => '100.00']));
+
+    $this->assertSame(300.0, $this->savedNode('vivienda')->field_saldo_actual[LANGUAGE_NONE][0]['value']);
+    $this->assertSame(1200.0, $this->savedNode('condominio')->field_saldo_caja[LANGUAGE_NONE][0]['value']);
+    $this->assertSame(
+      ['node', 'field_data_field_saldo_actual', 'node', 'field_data_field_saldo_caja'],
+      array_column($GLOBALS['myapi_test_db_locks'], 'table')
+    );
   }
 
   /**

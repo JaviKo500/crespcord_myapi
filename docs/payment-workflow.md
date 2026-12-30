@@ -55,6 +55,13 @@ Arithmetic is done in PHP `float` and stored in the field's `decimal`; the
 floating-point imprecision already assumed in specs 10 and 17 is accepted. No
 rounding beyond what `decimal(10,4)` / `decimal(10,2)` imposes.
 
+**Simultaneous verifications.** Both balances are read with
+`SELECT … FOR UPDATE` (`myapi_payment_lock_balance()`), unit first and then
+condominium, inside the transaction of the payment's `node_save()`. A second
+verification on the same unit or condominium waits for the first one to commit
+and starts from its result. The legacy Rules (payment created in `"Nuevo"`,
+cancellation, deletion) do **not** take this lock.
+
 ## Cancelled scheduled tasks
 
 After updating the balances, the four pending `rules_scheduler` rows for the
